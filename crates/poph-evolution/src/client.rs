@@ -1376,7 +1376,7 @@ pub(crate) fn is_expired_attachment(status: u16, message: &str) -> bool {
         || lowercase.contains("expired")
 }
 
-pub(crate) fn is_transient_download_error(error: &EvolutionError) -> bool {
+pub fn is_transient_download_error(error: &EvolutionError) -> bool {
     match error {
         EvolutionError::Response { status, message } if *status == 408 => true,
         EvolutionError::Response {

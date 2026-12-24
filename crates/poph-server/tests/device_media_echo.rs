@@ -8,6 +8,7 @@ use axum::Router;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::routing::post;
+use base64::Engine as _;
 use poph_agent::Backoff;
 use poph_evolution::{ATTACHMENT_CAP, ConfigEvolution, EvolutionClient, SECRET_HEADER};
 use poph_server::ServerState;
@@ -26,6 +27,7 @@ use tokio::sync::{Notify, oneshot};
 const KEY: &str = "media-echo-evolution-key";
 const SECRET: &str = "media-echo-webhook-secret";
 const PHONE: &str = "5511999990000";
+const PNG_B64: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
 
 #[derive(Clone)]
 struct SendGate {
@@ -44,6 +46,10 @@ async fn send_media(
     Json(json!({"key": {"id": gate.reply_id}}))
 }
 
+async fn download_media(Path(_instance): Path<String>, Json(_body): Json<Value>) -> Json<Value> {
+    Json(json!({"base64": PNG_B64, "mimetype": "image/png"}))
+}
+
 async fn start_fake_evolution(reply_id: &str) -> (String, SendGate, tokio::task::JoinHandle<()>) {
     let gate = SendGate {
         entered: Arc::new(Notify::new()),
@@ -52,6 +58,10 @@ async fn start_fake_evolution(reply_id: &str) -> (String, SendGate, tokio::task:
     };
     let router = Router::new()
         .route("/message/sendMedia/{instance}", post(send_media))
+        .route(
+            "/chat/getBase64FromMediaMessage/{instance}",
+            post(download_media),
+        )
         .with_state(gate.clone());
     let listener = TcpListener::bind("127.0.0.1:0")
         .await
@@ -122,6 +132,36 @@ impl Harness {
             .expect("opens the database")
             .query_row(sql, [], |row| row.get(0))
             .expect("counts")
+    }
+
+    fn attachment_ready(&self, external_id: &str) -> bool {
+        let connection =
+            rusqlite::Connection::open(self.store.harness_path()).expect("opens the database");
+        let ready: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM attachments a
+                   JOIN messages m ON m.org_id = a.org_id AND m.id = a.message_id
+                  WHERE m.external_id = ?1 AND a.media_state = 'ready'
+                    AND a.stored_at IS NOT NULL AND a.blob_path <> ''",
+                [external_id],
+                |row| row.get(0),
+            )
+            .unwrap_or(0);
+        ready == 1
+    }
+
+    fn attachment_blob(&self, external_id: &str) -> String {
+        let connection =
+            rusqlite::Connection::open(self.store.harness_path()).expect("opens the database");
+        connection
+            .query_row(
+                "SELECT a.blob_path FROM attachments a
+                   JOIN messages m ON m.org_id = a.org_id AND m.id = a.message_id
+                  WHERE m.external_id = ?1 LIMIT 1",
+                [external_id],
+                |row| row.get(0),
+            )
+            .expect("attachment blob path")
     }
 
     fn refs(&self) -> Vec<(String, String)> {
@@ -462,4 +502,73 @@ async fn captionless_genuine_phone_media_defers_and_is_recorded() {
             .any(|(external, _)| external == "MSG-PHONE-MEDIA-3")
     );
     let _ = h.conversation;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn genuine_phone_media_is_stored_once_without_duplicating_console_send() {
+    let mut h = harness("device-file-console-send", "EVO-MEDIA-SEND-9", None).await;
+    let task = h.start_output();
+    h.gate.entered.notified().await;
+    let client = h.client.clone();
+    let base = h.base.clone();
+    let org = h.org;
+    let webhook = tokio::spawn(async move {
+        let response = client
+            .post(format!("{base}/webhook/evolution/{org}/loja"))
+            .header(SECRET_HEADER, SECRET)
+            .json(&image_event("MSG-PHONE-FILE-9", None))
+            .send()
+            .await
+            .expect("webhook response");
+        let status = response.status();
+        let value = response.json().await.unwrap_or(Value::Null);
+        (status, value)
+    });
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert_eq!(h.count("SELECT COUNT(*) FROM messages"), 1);
+    h.gate.release.notify_one();
+    task.await.expect("output task").expect("cycle");
+    let (status, body) = webhook.await.expect("webhook task");
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["effect"], "device", "{body}");
+    assert_eq!(body["situation"], "new", "{body}");
+    assert_eq!(h.count("SELECT COUNT(*) FROM messages"), 2);
+    assert_eq!(
+        h.count("SELECT COUNT(*) FROM messages WHERE origin = 'agent' AND direction = 'out'"),
+        1
+    );
+    assert_eq!(
+        h.count(
+            "SELECT COUNT(*) FROM messages WHERE external_id = 'MSG-PHONE-FILE-9'
+               AND origin = 'device' AND direction = 'out' AND turn_id IS NULL"
+        ),
+        1
+    );
+    assert_eq!(
+        h.count("SELECT COUNT(*) FROM conversations WHERE status = 'transferred'"),
+        1
+    );
+    for _ in 0..300 {
+        if h.attachment_ready("MSG-PHONE-FILE-9") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert!(
+        h.attachment_ready("MSG-PHONE-FILE-9"),
+        "device media attachment did not become ready"
+    );
+    let blob = h
+        .folder
+        .join("data")
+        .join("blobs")
+        .join(h.attachment_blob("MSG-PHONE-FILE-9"));
+    let expected = base64::engine::general_purpose::STANDARD
+        .decode(PNG_B64)
+        .expect("PNG fixture");
+    assert_eq!(fs::read(&blob).expect("stored blob"), expected);
+    assert_eq!(
+        h.count("SELECT COUNT(*) FROM outbox WHERE state = 'sent'"),
+        1
+    );
 }

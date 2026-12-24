@@ -132,9 +132,25 @@ async fn download_fake_media(
         .unwrap_or_default()
         .to_owned();
     let response = match message_id.as_str() {
-        "MSG-IMG-1" | "MSG-DELAY-1" => (
+        "MSG-IMG-1" | "MSG-DELAY-1" | "MSG-DEV-IMG-1" => (
             StatusCode::OK,
             Json(json!({"base64": PNG_B64, "mimetype": "image/png"})),
+        ),
+        "MSG-ZIP-1" => (
+            StatusCode::OK,
+            Json(
+                json!({"base64": "UEsDBGZha2UtemlwLWNvbnRlbnQ=", "mimetype": "application/zip", "fileName": "package.zip"}),
+            ),
+        ),
+        "MSG-DEV-AUDIO-1" => (
+            StatusCode::OK,
+            Json(json!({"base64": "T2dnUw==", "mimetype": "audio/ogg"})),
+        ),
+        "MSG-DEV-DOC-1" => (
+            StatusCode::OK,
+            Json(
+                json!({"base64": "JVBERi0xLjQKMSAwIG9iago8PD4+CmVuZG9iagp0cmFpbGVyCjw8Pj4KJSVFT0YK", "mimetype": "application/pdf"}),
+            ),
         ),
         "MSG-RETRY-1" => {
             let attempt = evo.retry_calls.fetch_add(1, Ordering::SeqCst);
@@ -546,6 +562,64 @@ impl Scenario {
             .parse()
             .expect("id de mensagem")
     }
+
+    fn attachments(&self, message: MessageId) -> Vec<poph_store::AttachmentRecord> {
+        self.store
+            .messages()
+            .attachments(self.org, message)
+            .expect("lists attachments")
+    }
+
+    async fn wait_attachments(
+        &self,
+        message: MessageId,
+        expected: impl Fn(&[poph_store::AttachmentRecord]) -> bool,
+    ) -> Vec<poph_store::AttachmentRecord> {
+        for _ in 0..500 {
+            let attachments = self.attachments(message);
+            if expected(&attachments) {
+                return attachments;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!(
+            "attachments did not reach the expected state: {:?}",
+            self.attachments(message)
+        );
+    }
+
+    async fn wait_ready(&self, message: MessageId) -> poph_store::AttachmentRecord {
+        let attachments = self
+            .wait_attachments(message, |items| {
+                items.len() == 1 && items[0].media_state == "ready"
+            })
+            .await;
+        attachments[0].clone()
+    }
+
+    async fn wait_failed(&self, message: MessageId, reason: &str) -> poph_store::AttachmentRecord {
+        let attachments = self
+            .wait_attachments(message, |items| {
+                items.len() == 1
+                    && items[0].media_state == "failed"
+                    && items[0].media_reason.as_deref() == Some(reason)
+            })
+            .await;
+        attachments[0].clone()
+    }
+
+    async fn wait_downloads(&self, minimum: usize) {
+        for _ in 0..500 {
+            if self.downloads.load(Ordering::SeqCst) >= minimum {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!(
+            "download calls stayed at {}; expected at least {minimum}",
+            self.downloads.load(Ordering::SeqCst)
+        );
+    }
 }
 
 impl Drop for Scenario {
@@ -837,20 +911,18 @@ async fn image_becomes_attachment_with_blob_on_disk_and_redelivery_does_not_down
     let c = Scenario::new("imagem").await;
     let first = c.deliver(image_event("MSG-IMG-1", "product photo")).await;
     assert_eq!(first.status, StatusCode::OK, "{}", first.raw);
-    assert_eq!(c.downloads.load(Ordering::SeqCst), 1, "one media download");
-
     let message = Scenario::message_id(&first);
-    let attachments = c
-        .store
-        .messages()
-        .attachments(c.org, message)
-        .expect("lists attachments");
-    assert_eq!(attachments.len(), 1, "a imagem virou um anexo");
-    assert_eq!(attachments[0].mime, "image/png");
-    assert_eq!(attachments[0].extraction_status, "skipped");
-    assert!(attachments[0].size_bytes > 0);
+    let initial = c.attachments(message);
+    assert_eq!(initial.len(), 1);
+    assert_eq!(initial[0].media_state, "pending");
+    c.wait_downloads(1).await;
+
+    let attachments = c.wait_ready(message).await;
+    assert_eq!(attachments.mime, "image/png");
+    assert_eq!(attachments.extraction_status, "pending");
+    assert!(attachments.size_bytes > 0);
     assert!(
-        attachments[0].stored_at.is_some(),
+        attachments.stored_at.is_some(),
         "the local copy is the store on the disk backend"
     );
 
@@ -858,11 +930,11 @@ async fn image_becomes_attachment_with_blob_on_disk_and_redelivery_does_not_down
         .folder
         .join("dados")
         .join("blobs")
-        .join(&attachments[0].blob_path);
+        .join(&attachments.blob_path);
     assert!(blob.is_file(), "blob written in {}", blob.display());
     assert_eq!(
         fs::metadata(&blob).expect("metadados do blob").len(),
-        attachments[0].size_bytes
+        attachments.size_bytes
     );
 
     let text = c
@@ -883,14 +955,7 @@ async fn image_becomes_attachment_with_blob_on_disk_and_redelivery_does_not_down
         1,
         "the redelivery does not download again"
     );
-    assert_eq!(
-        c.store
-            .messages()
-            .attachments(c.org, message)
-            .expect("lists attachments")
-            .len(),
-        1
-    );
+    assert_eq!(c.attachments(message).len(), 1);
     let payload = c.one_row(
         "SELECT payload_json FROM inbox WHERE external_message_id = ?1",
         "MSG-IMG-1",
@@ -907,7 +972,7 @@ async fn image_becomes_attachment_with_blob_on_disk_and_redelivery_does_not_down
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn expired_media_keeps_caption_and_adds_file_unavailable_history() {
+async fn expired_media_keeps_caption_and_marks_expired() {
     let c = Scenario::new("expirada").await;
     let response = c
         .deliver(image_event(
@@ -917,33 +982,19 @@ async fn expired_media_keeps_caption_and_adds_file_unavailable_history() {
         .await;
     assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
     assert_eq!(response.body["situation"], "new");
-    assert_eq!(
-        c.downloads.load(Ordering::SeqCst),
-        1,
-        "it tried to download once"
-    );
-
     let message = Scenario::message_id(&response);
+    let failed = c.wait_failed(message, "expired").await;
+    assert_eq!(failed.kind, "image");
+    c.wait_downloads(1).await;
+    assert_eq!(c.downloads.load(Ordering::SeqCst), 1);
+
     let stored = c
         .store
         .messages()
         .get(c.org, c.conversations()[0].id, message)
         .expect("reads the message");
-    assert_eq!(
-        stored.text,
-        format!(
-            "the caption follows even without the image\n{}",
-            poph_types::UnsupportedContent::FileUnavailable.history_text()
-        )
-    );
-    assert!(
-        c.store
-            .messages()
-            .attachments(c.org, message)
-            .expect("lists attachments")
-            .is_empty(),
-        "without an attachment when the media expired"
-    );
+    assert_eq!(stored.text, "the caption follows even without the image");
+    assert_eq!(c.attachments(message).len(), 1);
     assert_eq!(c.pending_count(), 1, "the message entered the inbox");
 }
 
@@ -955,30 +1006,21 @@ async fn retried_media_fetch_failure_stores_attachment_and_keeps_caption() {
         .await;
     assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
     assert_eq!(response.body["situation"], "new");
+    let message = Scenario::message_id(&response);
+    let ready = c.wait_ready(message).await;
     assert_eq!(
         c.downloads.load(Ordering::SeqCst),
         2,
         "the media fetch failure was retried once"
     );
-    let message = Scenario::message_id(&response);
-    let attachments = c
-        .store
-        .messages()
-        .attachments(c.org, message)
-        .expect("lists attachments");
-    assert_eq!(attachments.len(), 1);
-    assert_eq!(attachments[0].mime, "image/png");
-    assert_eq!(attachments[0].extraction_status, "skipped");
-    assert!(attachments[0].stored_at.is_some());
-    let blob = c
-        .folder
-        .join("dados")
-        .join("blobs")
-        .join(&attachments[0].blob_path);
+    assert_eq!(ready.mime, "image/png");
+    assert_eq!(ready.extraction_status, "pending");
+    assert!(ready.stored_at.is_some());
+    let blob = c.folder.join("dados").join("blobs").join(&ready.blob_path);
     assert!(blob.is_file());
     assert_eq!(
         fs::metadata(&blob).expect("blob metadata").len(),
-        attachments[0].size_bytes
+        ready.size_bytes
     );
     let stored = c
         .store
@@ -990,78 +1032,66 @@ async fn retried_media_fetch_failure_stores_attachment_and_keeps_caption() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn exhausted_media_fetch_failure_records_history_after_bounded_attempts() {
+async fn exhausted_media_fetch_failure_schedules_retry() {
     let c = Scenario::new("media-fetch-exhausted").await;
     let response = c
         .deliver(image_event("MSG-EXHAUST-1", "could not be fetched"))
         .await;
     assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
     assert_eq!(response.body["situation"], "new");
+    let message = Scenario::message_id(&response);
+    c.wait_downloads(poph_evolution::client::MEDIA_DOWNLOAD_RETRIES as usize + 1)
+        .await;
+    let pending = c
+        .wait_attachments(message, |items| {
+            items.len() == 1 && items[0].download_attempts >= 1
+        })
+        .await;
     assert_eq!(
         c.downloads.load(Ordering::SeqCst),
         poph_evolution::client::MEDIA_DOWNLOAD_RETRIES as usize + 1,
         "the retries are bounded"
     );
-    let message = Scenario::message_id(&response);
+    assert_eq!(pending[0].media_state, "pending");
+    assert_eq!(pending[0].media_reason, None);
+    assert!(pending[0].download_next_attempt_at.is_some());
     let stored = c
         .store
         .messages()
         .get(c.org, c.conversations()[0].id, message)
         .expect("reads the message");
-    assert_eq!(
-        stored.text,
-        format!(
-            "could not be fetched\n{}",
-            poph_types::UnsupportedContent::FileUnavailable.history_text()
-        )
-    );
-    assert!(
-        c.store
-            .messages()
-            .attachments(c.org, message)
-            .expect("lists attachments")
-            .is_empty()
-    );
+    assert_eq!(stored.text, "could not be fetched");
+    assert_eq!(c.attachments(message).len(), 1);
     assert_eq!(c.pending_count(), 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn permanent_media_400_is_not_retried_and_records_history() {
+async fn permanent_media_400_is_not_retried_and_marks_failed() {
     let c = Scenario::new("media-permanent-400").await;
     let response = c
         .deliver(image_event("MSG-PERMANENT-400", "invalid media"))
         .await;
     assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
     assert_eq!(response.body["situation"], "new");
+    let message = Scenario::message_id(&response);
+    let failed = c.wait_failed(message, "download_failed").await;
+    assert_eq!(failed.download_attempts, 1);
     assert_eq!(
         c.downloads.load(Ordering::SeqCst),
         1,
         "the unrelated 400 is not retried"
     );
-    let message = Scenario::message_id(&response);
     let stored = c
         .store
         .messages()
         .get(c.org, c.conversations()[0].id, message)
         .expect("reads the message");
-    assert_eq!(
-        stored.text,
-        format!(
-            "invalid media\n{}",
-            poph_types::UnsupportedContent::FileUnavailable.history_text()
-        )
-    );
-    assert!(
-        c.store
-            .messages()
-            .attachments(c.org, message)
-            .expect("lists attachments")
-            .is_empty()
-    );
+    assert_eq!(stored.text, "invalid media");
+    assert_eq!(c.attachments(message).len(), 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn unaccepted_document_becomes_file_history_without_download() {
+async fn any_document_extension_is_downloaded_and_stored() {
     let c = Scenario::new("documento-recusado").await;
     let response = c
         .deliver(document_event(
@@ -1073,31 +1103,20 @@ async fn unaccepted_document_becomes_file_history_without_download() {
         .await;
     assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
     assert_eq!(response.body["situation"], "new");
-    assert_eq!(
-        c.downloads.load(Ordering::SeqCst),
-        0,
-        "an unaccepted document is not downloaded"
-    );
     let message = Scenario::message_id(&response);
+    let ready = c.wait_ready(message).await;
+    assert_eq!(ready.kind, "document");
+    assert_eq!(ready.mime, "application/zip");
+    assert_eq!(ready.name, "package.zip");
+    assert!(!ready.dangerous);
+    assert!(ready.stored_at.is_some());
+    assert_eq!(c.downloads.load(Ordering::SeqCst), 1);
     let stored = c
         .store
         .messages()
         .get(c.org, c.conversations()[0].id, message)
         .expect("reads the message");
-    assert_eq!(
-        stored.text,
-        format!(
-            "the archive\n{}",
-            poph_types::UnsupportedContent::File.history_text()
-        )
-    );
-    assert!(
-        c.store
-            .messages()
-            .attachments(c.org, message)
-            .expect("lists attachments")
-            .is_empty()
-    );
+    assert_eq!(stored.text, "the archive");
     assert_eq!(c.pending_count(), 1);
     for forbidden in ["mmg.", "directPath", "mediaKey", "fake-media-key"] {
         assert!(!response.raw.contains(forbidden));
@@ -1105,38 +1124,28 @@ async fn unaccepted_document_becomes_file_history_without_download() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn declared_size_above_limit_is_not_downloaded_and_adds_history() {
+async fn declared_size_above_limit_is_not_downloaded_and_marks_failed() {
     let c = Scenario::new("declarado-grande").await;
     let mut event = image_event("MSG-BIG-1", "too large to fetch");
     event["data"]["message"]["imageMessage"]["fileLength"] = json!(104_857_601u64);
     let response = c.deliver(event).await;
     assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
     assert_eq!(response.body["situation"], "new");
+    let message = Scenario::message_id(&response);
+    let failed = c.wait_failed(message, "too_large").await;
+    assert_eq!(failed.kind, "image");
     assert_eq!(
         c.downloads.load(Ordering::SeqCst),
         0,
         "the declared size above the configured limit skips the download"
     );
-    let message = Scenario::message_id(&response);
     let stored = c
         .store
         .messages()
         .get(c.org, c.conversations()[0].id, message)
         .expect("reads the message");
-    assert_eq!(
-        stored.text,
-        format!(
-            "too large to fetch\n{}",
-            poph_types::UnsupportedContent::FileTooLarge.history_text()
-        )
-    );
-    assert!(
-        c.store
-            .messages()
-            .attachments(c.org, message)
-            .expect("lists attachments")
-            .is_empty()
-    );
+    assert_eq!(stored.text, "too large to fetch");
+    assert_eq!(c.attachments(message).len(), 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -2009,7 +2018,7 @@ async fn device_echo_guards_hold_without_matrix() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn device_image_without_caption_records_placeholder_without_download() {
+async fn device_image_without_caption_stores_the_file_without_placeholder() {
     let c = Scenario::new("device-image").await;
     let mut body = image_event("MSG-DEV-IMG-1", "");
     body["data"]["key"]["fromMe"] = json!(true);
@@ -2024,19 +2033,20 @@ async fn device_image_without_caption_records_placeholder_without_download() {
     assert_eq!(message[1].as_deref(), Some("assistant"));
     assert_eq!(message[2].as_deref(), Some("device"));
     assert_eq!(message[3], None);
-    assert_eq!(
-        message[4].as_deref(),
-        Some(poph_types::UnsupportedContent::File.history_text())
-    );
-    assert!(
-        !message[4].as_deref().unwrap_or_default().is_empty(),
-        "never an empty bubble"
-    );
-    assert_eq!(
-        c.downloads.load(Ordering::SeqCst),
-        0,
-        "the device path does not download media"
-    );
+    assert_eq!(message[4].as_deref(), Some(""));
+    let message_id: MessageId = c.one_row(
+        "SELECT id FROM messages WHERE external_id = ?1",
+        "MSG-DEV-IMG-1",
+    )[0]
+    .as_deref()
+    .expect("message id")
+    .parse()
+    .expect("message id");
+    let ready = c.wait_ready(message_id).await;
+    assert_eq!(ready.kind, "image");
+    assert_eq!(ready.name, "media.png");
+    assert!(ready.stored_at.is_some());
+    assert_eq!(c.downloads.load(Ordering::SeqCst), 1);
     assert_eq!(c.pending_count(), 0);
     assert_eq!(c.count("SELECT COUNT(*) FROM outbox"), 0);
     let conversation = c.conversations()[0].id.to_string();
@@ -2048,7 +2058,7 @@ async fn device_image_without_caption_records_placeholder_without_download() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn device_audio_records_placeholder_text() {
+async fn device_audio_without_name_stores_the_file_without_placeholder() {
     let c = Scenario::new("device-audio").await;
     let body = json!({
         "event": "messages.upsert",
@@ -2062,7 +2072,7 @@ async fn device_audio_records_placeholder_text() {
                 "fromMe": true
             },
             "messageType": "audioMessage",
-            "message": {"audioMessage": {"mimetype": "audio/ogg"}},
+            "message": {"audioMessage": {"mimetype": "audio/ogg", "ptt": true, "seconds": 5}},
             "messageTimestamp": 1795177000
         }
     });
@@ -2076,12 +2086,73 @@ async fn device_audio_records_placeholder_text() {
     assert_eq!(message[0].as_deref(), Some("out"));
     assert_eq!(message[1].as_deref(), Some("assistant"));
     assert_eq!(message[2].as_deref(), Some("device"));
-    assert_eq!(
-        message[3].as_deref(),
-        Some(poph_types::UnsupportedContent::Audio.history_text())
-    );
+    assert_eq!(message[3].as_deref(), Some(""));
+    let message_id: MessageId = c.one_row(
+        "SELECT id FROM messages WHERE external_id = ?1",
+        "MSG-DEV-AUDIO-1",
+    )[0]
+    .as_deref()
+    .expect("message id")
+    .parse()
+    .expect("message id");
+    let ready = c.wait_ready(message_id).await;
+    assert_eq!(ready.kind, "audio");
+    assert_eq!(ready.name, "media.ogg");
+    assert!(ready.voice);
+    assert_eq!(ready.duration_ms, Some(5_000));
+    assert_eq!(ready.transcription_status, "pending");
+    assert_eq!(c.downloads.load(Ordering::SeqCst), 1);
     assert_eq!(c.count("SELECT COUNT(*) FROM turns"), 0);
     assert_eq!(c.count("SELECT COUNT(*) FROM inbox"), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn device_document_without_name_stores_the_file_without_placeholder() {
+    let c = Scenario::new("device-document").await;
+    let body = json!({
+        "event": "messages.upsert",
+        "instance": "loja",
+        "apikey": EVOLUTION_KEY,
+        "destination": "http://harness.test/webhook/evolution/x/store",
+        "data": {
+            "key": {
+                "id": "MSG-DEV-DOC-1",
+                "remoteJid": format!("{PHONE}@s.whatsapp.net"),
+                "fromMe": true
+            },
+            "messageType": "documentMessage",
+            "message": {"documentMessage": {"mimetype": "application/pdf"}},
+            "messageTimestamp": 1795177000
+        }
+    });
+    let response = c.deliver(body).await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    assert_eq!(response.body["effect"], "device", "{}", response.raw);
+    let message = c.one_row(
+        "SELECT direction, role, origin, text FROM messages WHERE external_id = ?1",
+        "MSG-DEV-DOC-1",
+    );
+    assert_eq!(message[0].as_deref(), Some("out"));
+    assert_eq!(message[1].as_deref(), Some("assistant"));
+    assert_eq!(message[2].as_deref(), Some("device"));
+    assert_eq!(message[3].as_deref(), Some(""));
+    let message_id: MessageId = c.one_row(
+        "SELECT id FROM messages WHERE external_id = ?1",
+        "MSG-DEV-DOC-1",
+    )[0]
+    .as_deref()
+    .expect("message id")
+    .parse()
+    .expect("message id");
+    let ready = c.wait_ready(message_id).await;
+    assert_eq!(ready.kind, "document");
+    assert_eq!(ready.mime, "application/pdf");
+    assert_eq!(ready.name, "media.pdf");
+    assert!(ready.stored_at.is_some());
+    assert_eq!(c.downloads.load(Ordering::SeqCst), 1);
+    assert_eq!(c.count("SELECT COUNT(*) FROM turns"), 0);
+    assert_eq!(c.count("SELECT COUNT(*) FROM inbox"), 0);
+    assert_eq!(c.count("SELECT COUNT(*) FROM outbox"), 0);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -3382,10 +3453,9 @@ async fn webhook_on_no_assistant_channel_lands_in_queue_without_turn_or_outbox()
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn assistant_switch_during_media_download_routes_inbound_to_no_assistant() {
+async fn media_download_continues_after_integration_switch() {
     let c = Scenario::new_without_assistant("media-switch").await;
     let department = c.department.expect("department");
-    let anchor = c.anchor.expect("anchor");
     let secret = "media-switch-token";
     let created = c
         .store
@@ -3399,20 +3469,12 @@ async fn assistant_switch_during_media_download_routes_inbound_to_no_assistant()
         .expect("reads the integration")
         .version;
     let (entered, release) = c.block_next_download("MSG-DELAY-1");
-    let client = c.client.clone();
-    let url = format!("{}/webhook/evolution/{}/loja", c.base, c.org);
-    let deliver = tokio::spawn(async move {
-        let response = client
-            .post(url)
-            .header("X-Evolution-Webhook-Secret", WEBHOOK_SECRET)
-            .json(&image_event("MSG-DELAY-1", "photo during switch"))
-            .send()
-            .await
-            .expect("webhook request");
-        let status = response.status();
-        let raw = response.text().await.unwrap_or_default();
-        (status, raw)
-    });
+    let response = c
+        .deliver(image_event("MSG-DELAY-1", "photo during switch"))
+        .await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    assert_eq!(response.body["situation"], "new", "{}", response.raw);
+    let message_id = Scenario::message_id(&response);
     entered.notified().await;
     let patch = c
         .client
@@ -3436,15 +3498,11 @@ async fn assistant_switch_during_media_download_routes_inbound_to_no_assistant()
     let patch_raw = patch.text().await.unwrap_or_default();
     assert_eq!(patch_status, StatusCode::OK, "{patch_raw}");
     release.notify_one();
-    let (status, raw) = deliver.await.expect("webhook task");
-    assert_eq!(status, StatusCode::OK, "{raw}");
-    let body: Value = serde_json::from_str(&raw).unwrap_or(Value::Null);
-    assert_eq!(body["received"], true, "{raw}");
-    assert_eq!(body["situation"], "new", "{raw}");
-    let message_id = body["message_id"].as_str().expect("message id");
+    let ready = c.wait_ready(message_id).await;
+    assert!(ready.stored_at.is_some());
     let conversation_id: ConversationId = c.one_row(
         "SELECT conversation_id FROM messages WHERE id = ?1",
-        message_id,
+        &message_id.to_string(),
     )[0]
     .as_deref()
     .expect("conversation id")
@@ -3455,17 +3513,7 @@ async fn assistant_switch_during_media_download_routes_inbound_to_no_assistant()
         .conversations()
         .get(c.org, conversation_id)
         .expect("reads the conversation");
-    assert_eq!(conversation.agent_id, anchor);
-    assert_ne!(conversation.agent_id, c.agent);
-    assert_eq!(conversation.status, ConversationStatus::Transferred);
-    assert_eq!(conversation.target_department, Some(department));
-    assert!(
-        c.conversations()
-            .iter()
-            .all(|item| item.agent_id != c.agent),
-        "no conversation is created under the old assistant"
-    );
-    assert_eq!(c.pending_count(), 0, "assistant-less inbox is processed");
+    assert_eq!(conversation.agent_id, c.anchor.expect("anchor"));
     assert_eq!(c.downloads.load(Ordering::SeqCst), 1);
 }
 

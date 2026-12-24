@@ -134,6 +134,7 @@ struct FakeData {
     find_messages_requests: Vec<(String, Value)>,
     find_messages_failures: usize,
     find_messages_gate: Option<FindGate>,
+    owner_phone_gate: Option<FindGate>,
     sockets: Vec<mpsc::UnboundedSender<SocketCommand>>,
 }
 
@@ -158,6 +159,7 @@ impl FakeData {
             find_messages_requests: Vec::new(),
             find_messages_failures: 0,
             find_messages_gate: None,
+            owner_phone_gate: None,
             sockets: Vec::new(),
         }
     }
@@ -227,6 +229,18 @@ impl FakeEvolution {
         let release = Arc::new(Notify::new());
         self.with(|data| {
             data.find_messages_gate = Some(FindGate {
+                entered: Arc::clone(&entered),
+                release: Arc::clone(&release),
+            });
+        });
+        (entered, release)
+    }
+
+    fn gate_owner_phone(&self) -> (Arc<Notify>, Arc<Notify>) {
+        let entered = Arc::new(Notify::new());
+        let release = Arc::new(Notify::new());
+        self.with(|data| {
+            data.owner_phone_gate = Some(FindGate {
                 entered: Arc::clone(&entered),
                 release: Arc::clone(&release),
             });
@@ -586,7 +600,16 @@ async fn fetch_instances(
         .get("instanceName")
         .cloned()
         .unwrap_or_else(|| "store-a".to_owned());
-    fake.with(|data| data.fetch_instances.push(name.clone()));
+    let gate = fake.with(|data| {
+        data.fetch_instances.push(name.clone());
+        data.owner_phone_gate
+            .take()
+            .map(|gate| (gate.entered, gate.release))
+    });
+    if let Some((entered, release)) = gate {
+        entered.notify_one();
+        release.notified().await;
+    }
     (
         StatusCode::OK,
         Json(json!([{
@@ -1144,6 +1167,36 @@ impl Scenario {
             .query_map([], |row| row.get::<_, String>(0))
             .expect("queries inbox ids");
         rows.map(|row| row.expect("inbox id")).collect()
+    }
+
+    fn attachment_ready(&self, org: OrgId, external_id: &str) -> bool {
+        let connection =
+            rusqlite::Connection::open(self.store.harness_path()).expect("opens the database");
+        let ready: i64 = connection
+            .query_row(
+                "SELECT COUNT(*) FROM attachments a
+                   JOIN messages m ON m.org_id = a.org_id AND m.id = a.message_id
+                  WHERE a.org_id = ?1 AND m.external_id = ?2 AND a.media_state = 'ready'",
+                rusqlite::params![org.to_string(), external_id],
+                |row| row.get(0),
+            )
+            .unwrap_or(0);
+        ready == 1
+    }
+
+    fn attachment_state(&self, org: OrgId, external_id: &str) -> Option<String> {
+        let connection =
+            rusqlite::Connection::open(self.store.harness_path()).expect("opens the database");
+        connection
+            .query_row(
+                "SELECT a.media_state FROM attachments a
+                   JOIN messages m ON m.org_id = a.org_id AND m.id = a.message_id
+                  WHERE a.org_id = ?1 AND m.external_id = ?2
+                  ORDER BY a.created_at, a.id LIMIT 1",
+                rusqlite::params![org.to_string(), external_id],
+                |row| row.get(0),
+            )
+            .ok()
     }
 
     fn conversation_count(&self, org: OrgId) -> usize {
@@ -2015,14 +2068,18 @@ async fn slow_attachment_on_one_instance_does_not_delay_another() {
     let first = scenario.member(0).clone();
     let second = scenario.member(1).clone();
     let (entered, release) = scenario.evo.gate_download("MSG-SLOW-IMG");
+    let started = std::time::Instant::now();
     scenario.evo.emit(
         "messages.upsert",
         image_event("store-a", "MSG-SLOW-IMG", "slow"),
     );
+    wait_for("first instance row while its download is held", || {
+        scenario.pending(first.org) == 1
+    })
+    .await;
     tokio::time::timeout(Duration::from_secs(5), entered.notified())
         .await
         .expect("download started");
-
     scenario.evo.emit(
         "messages.upsert",
         message_event("store-b", "MSG-FAST-1", "fast"),
@@ -2031,23 +2088,29 @@ async fn slow_attachment_on_one_instance_does_not_delay_another() {
         scenario.pending(second.org) == 1
     })
     .await;
-    assert_eq!(
-        scenario.pending(first.org),
-        0,
-        "first instance still blocked"
+    assert!(
+        started.elapsed() < Duration::from_secs(1),
+        "websocket recorded the messages in {:?} while the file was held",
+        started.elapsed()
     );
-    assert_eq!(scenario.inbox_rows(), 1);
-
-    release.notify_one();
-    wait_for("first instance inbox row after release", || {
-        scenario.pending(first.org) == 1
-    })
-    .await;
     assert_eq!(scenario.inbox_rows(), 2);
     assert_eq!(
-        scenario.external_ids(),
-        vec!["MSG-FAST-1".to_owned(), "MSG-SLOW-IMG".to_owned()]
+        scenario
+            .attachment_state(first.org, "MSG-SLOW-IMG")
+            .as_deref(),
+        Some("pending")
     );
+
+    release.notify_one();
+    wait_for("first instance media ready after release", || {
+        scenario.attachment_ready(first.org, "MSG-SLOW-IMG")
+    })
+    .await;
+    let ids = scenario.external_ids();
+    assert!(ids.contains(&"MSG-SLOW-IMG".to_owned()));
+    assert!(ids.contains(&"MSG-FAST-1".to_owned()));
+    assert_eq!(scenario.pending(first.org), 1);
+    assert_eq!(scenario.pending(second.org), 1);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -2216,7 +2279,7 @@ async fn integration_rename_drops_old_instance_immediately_and_routes_new_name()
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn renamed_integration_discards_queued_stale_job_after_gate() {
+async fn renamed_integration_keeps_media_recorded_before_the_rename() {
     let scenario = build(
         "rename-gate",
         EvolutionInbound::Websocket,
@@ -2237,31 +2300,41 @@ async fn renamed_integration_discards_queued_stale_job_after_gate() {
         "messages.upsert",
         image_event("gate-x", "MSG-GATE-IMG", "gated"),
     );
+    wait_for("gated media row", || scenario.pending(org_a) == 1).await;
     tokio::time::timeout(Duration::from_secs(5), entered.notified())
         .await
         .expect("download started");
     scenario.evo.emit(
         "messages.upsert",
-        message_event("gate-x", "MSG-GATE-QUEUED", "queued behind gate"),
+        message_event("gate-b", "MSG-GATE-B", "marker"),
+    );
+    wait_for("marker instance row", || scenario.pending(org_b) == 1).await;
+
+    rename_integration_via_api(&scenario, org_a, agent_a, integration_a, "gate-x", "gate-y").await;
+    scenario.evo.emit(
+        "messages.upsert",
+        message_event("gate-x", "MSG-GATE-STALE", "stale"),
     );
     scenario.evo.emit(
         "messages.upsert",
-        message_event("gate-b", "MSG-GATE-B", "marker"),
+        message_event("gate-y", "MSG-GATE-NEW", "new name"),
     );
-    wait_for("marker instance row", || scenario.inbox_rows() == 1).await;
-    assert_eq!(scenario.pending(org_b), 1);
-
-    rename_integration_via_api(&scenario, org_a, agent_a, integration_a, "gate-x", "gate-y").await;
-    scenario.state.refresh_evolution_socket().await;
+    wait_for("new name row after rename", || scenario.inbox_rows() >= 3).await;
     assert!(
-        dropped_log(&scenario, "gate-x", "stale_route"),
-        "old worker route must be retired with a reason"
+        dropped_log(&scenario, "gate-x", "unknown_instance")
+            || dropped_log(&scenario, "gate-x", "stale_route"),
+        "old route must be retired with a reason"
     );
     release.notify_one();
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    assert_eq!(scenario.inbox_rows(), 1);
-    assert_eq!(scenario.external_ids(), vec!["MSG-GATE-B".to_owned()]);
-    assert_eq!(scenario.pending(org_a), 0);
+    wait_for("media recorded before rename finishes downloading", || {
+        scenario.attachment_ready(org_a, "MSG-GATE-IMG")
+    })
+    .await;
+    let ids = scenario.external_ids();
+    assert!(ids.contains(&"MSG-GATE-IMG".to_owned()));
+    assert!(ids.contains(&"MSG-GATE-B".to_owned()));
+    assert!(ids.contains(&"MSG-GATE-NEW".to_owned()));
+    assert!(!ids.contains(&"MSG-GATE-STALE".to_owned()));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -2340,8 +2413,8 @@ async fn cluster_reload_assigns_org_to_local_and_accepts_immediately() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn saturated_queue_does_not_block_other_instances_or_heartbeat() {
-    let mut scenario = build(
+async fn gated_attachment_does_not_block_other_instances_or_heartbeat() {
+    let scenario = build(
         "saturation",
         EvolutionInbound::Websocket,
         &[("a", "sat-a"), ("b", "sat-b")],
@@ -2359,10 +2432,11 @@ async fn saturated_queue_does_not_block_other_instances_or_heartbeat() {
         "messages.upsert",
         image_event("sat-a", "MSG-SAT-IMG", "gated"),
     );
+    wait_for("gated instance row", || scenario.pending(first.org) == 1).await;
     tokio::time::timeout(Duration::from_secs(5), entered.notified())
         .await
         .expect("download started");
-    for index in 0..260 {
+    for index in 0..4 {
         scenario.evo.emit(
             "messages.upsert",
             message_event("sat-a", &format!("MSG-SAT-{index}"), "queued"),
@@ -2373,11 +2447,11 @@ async fn saturated_queue_does_not_block_other_instances_or_heartbeat() {
         "messages.upsert",
         message_event("sat-b", "MSG-SAT-B", "other instance"),
     );
-    wait_for("other instance row during saturation", || {
+    wait_for("other instance row during gated download", || {
         scenario.pending(second.org) == 1
     })
     .await;
-    wait_for("heartbeat pong during saturation", || {
+    wait_for("heartbeat pong during gated download", || {
         scenario
             .evo
             .client_frames()
@@ -2385,18 +2459,21 @@ async fn saturated_queue_does_not_block_other_instances_or_heartbeat() {
             .any(|frame| frame == "3")
     })
     .await;
-    wait_for("overflow warning log", || {
+    assert_eq!(scenario.inbox_rows(), 6);
+    assert_eq!(
         scenario
-            .has_log(|line| line.contains("queue_full") && log_has_field(line, "instance", "sat-a"))
+            .attachment_state(first.org, "MSG-SAT-IMG")
+            .as_deref(),
+        Some("pending")
+    );
+    release.notify_one();
+    wait_for("gated media ready", || {
+        scenario.attachment_ready(first.org, "MSG-SAT-IMG")
     })
     .await;
-    assert_eq!(scenario.pending(first.org), 0);
-    assert_eq!(scenario.inbox_rows(), 1);
-    scenario.shutdown().await;
-    release.notify_one();
-    assert!(!scenario.state.evolution_socket_active());
-    assert_eq!(scenario.inbox_rows(), 1);
-    assert_eq!(scenario.external_ids(), vec!["MSG-SAT-B".to_owned()]);
+    assert_eq!(scenario.inbox_rows(), 6);
+    assert!(!scenario
+        .has_log(|line| line.contains("queue_full") && log_has_field(line, "instance", "sat-a")));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -2442,7 +2519,7 @@ async fn ignored_event_does_not_advance_last_event_time() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn graceful_shutdown_cancels_gated_worker_and_queued_job() {
+async fn graceful_shutdown_keeps_recorded_messages_and_stops_gated_download() {
     let mut scenario = build(
         "shutdown",
         EvolutionInbound::Websocket,
@@ -2461,12 +2538,16 @@ async fn graceful_shutdown_cancels_gated_worker_and_queued_job() {
         "messages.upsert",
         image_event("shut-a", "MSG-SHUT-IMG", "gated"),
     );
+    wait_for("gated media row before shutdown", || {
+        scenario.pending(first.org) == 1
+    })
+    .await;
     tokio::time::timeout(Duration::from_secs(5), entered.notified())
         .await
         .expect("download started");
     scenario.evo.emit(
         "messages.upsert",
-        message_event("shut-a", "MSG-SHUT-QUEUED", "queued behind gate"),
+        message_event("shut-a", "MSG-SHUT-AFTER", "recorded before shutdown"),
     );
     scenario.evo.emit(
         "messages.upsert",
@@ -2476,17 +2557,26 @@ async fn graceful_shutdown_cancels_gated_worker_and_queued_job() {
         scenario.pending(second.org) == 1
     })
     .await;
+    wait_for("second row on the first instance", || {
+        scenario.inbox_rows() == 3
+    })
+    .await;
     scenario.shutdown().await;
     assert!(!scenario.state.evolution_socket_active());
-    assert_eq!(scenario.inbox_rows(), 1);
-    assert_eq!(scenario.external_ids(), vec!["MSG-SHUT-B".to_owned()]);
-    assert_eq!(scenario.pending(first.org), 0);
-    assert_eq!(scenario.turns_count(), 0);
+    assert_eq!(scenario.inbox_rows(), 3);
+    let ids = scenario.external_ids();
+    assert!(ids.contains(&"MSG-SHUT-IMG".to_owned()));
+    assert!(ids.contains(&"MSG-SHUT-AFTER".to_owned()));
+    assert!(ids.contains(&"MSG-SHUT-B".to_owned()));
     release.notify_one();
     tokio::time::sleep(Duration::from_millis(100)).await;
-    assert_eq!(scenario.inbox_rows(), 1);
-    assert_eq!(scenario.pending(first.org), 0);
-    assert_eq!(scenario.turns_count(), 0);
+    assert_eq!(scenario.inbox_rows(), 3);
+    assert_eq!(
+        scenario
+            .attachment_state(first.org, "MSG-SHUT-IMG")
+            .as_deref(),
+        Some("pending")
+    );
 }
 
 const CLOCK_BASE_MS: i64 = 1_797_900_000_000;
@@ -3061,16 +3151,20 @@ async fn ignored_events_before_open_do_not_move_watermark_past_gap() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn overflow_during_gated_attachment_preserves_earliest_gap_boundary() {
+async fn overflow_during_blocked_worker_preserves_earliest_gap_boundary() {
     let scenario = catchup_scenario("catchup-overflow", "overflow-a", None, CLOCK_BASE_MS).await;
-    let (entered, release) = scenario.evo.gate_download("MSG-OVER-GATE");
+    let (entered, release) = scenario.evo.gate_owner_phone();
     scenario.evo.emit(
-        "messages.upsert",
-        image_event_at("overflow-a", "MSG-OVER-GATE", "gated", CLOCK_BASE_SECS),
+        "connection.update",
+        json!({
+            "event": "connection.update",
+            "instance": "overflow-a",
+            "data": {"state": "open"}
+        }),
     );
     tokio::time::timeout(Duration::from_secs(5), entered.notified())
         .await
-        .expect("download started");
+        .expect("owner fetch started");
     for index in 0..256 {
         scenario.evo.emit(
             "send.message",
@@ -3112,7 +3206,7 @@ async fn overflow_during_gated_attachment_preserves_earliest_gap_boundary() {
         .evo
         .with(|data| data.find_messages_requests.clear());
     release.notify_one();
-    wait_for("recovered inbox rows", || scenario.inbox_rows() == 4).await;
+    wait_for("recovered inbox rows", || scenario.inbox_rows() == 3).await;
     let mut ids = scenario.external_ids();
     ids.sort();
     assert_eq!(
@@ -3121,7 +3215,6 @@ async fn overflow_during_gated_attachment_preserves_earliest_gap_boundary() {
             "MSG-OVER-DROP-0".to_owned(),
             "MSG-OVER-DROP-1".to_owned(),
             "MSG-OVER-DROP-2".to_owned(),
-            "MSG-OVER-GATE".to_owned(),
         ]
     );
     let expected_since = CLOCK_BASE_MS + 5_000 - 120_000;
@@ -3948,7 +4041,7 @@ async fn v2_p4_websocket_deferral_expiry_schedules_catchup_and_keeps_genuine_pho
         )
         .expect("device row");
     assert_eq!(origin, "device");
-    assert_eq!(text, poph_types::UnsupportedContent::File.history_text());
+    assert_eq!(text, "");
     let status: String = connection
         .query_row(
             "SELECT status FROM conversations WHERE id = ?1",

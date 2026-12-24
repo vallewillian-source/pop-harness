@@ -107,6 +107,8 @@ pub struct ServerState {
     pub(crate) mcp_cache: Arc<crate::mcp::settings::SettingsCache>,
     evolution_socket: Arc<crate::evolution_socket::SupervisorHandle>,
     inbound_reconciled: Arc<AtomicBool>,
+    media_download_wake: Arc<tokio::sync::Notify>,
+    disk_space_override: Arc<Mutex<Option<u64>>>,
 }
 
 pub const RESERVATION_TTL: Duration = Duration::from_secs(30 * 60);
@@ -329,6 +331,8 @@ impl ServerState {
             mcp_cache: Arc::new(crate::mcp::settings::SettingsCache::new()),
             evolution_socket: Arc::default(),
             inbound_reconciled: Arc::new(AtomicBool::new(false)),
+            media_download_wake: Arc::new(tokio::sync::Notify::new()),
+            disk_space_override: Arc::new(Mutex::new(None)),
         };
         if media_check.is_s3() {
             spawn_media_check(media_check);
@@ -338,6 +342,11 @@ impl ServerState {
 
     pub fn media(&self) -> MediaStore {
         self.media.clone()
+    }
+
+    pub fn with_media(mut self, media: MediaStore) -> Self {
+        self.media = media;
+        self
     }
 
     pub(crate) fn mcp_settings_cache(&self) -> &Arc<crate::mcp::settings::SettingsCache> {
@@ -350,6 +359,37 @@ impl ServerState {
 
     pub fn media_limit(&self) -> u64 {
         self.config.media.max_file_bytes
+    }
+
+    pub fn wake_media_download(&self) {
+        self.media_download_wake.notify_one();
+    }
+
+    pub(crate) fn media_download_wake(&self) -> Arc<tokio::sync::Notify> {
+        Arc::clone(&self.media_download_wake)
+    }
+
+    pub fn with_available_disk_bytes(mut self, bytes: u64) -> Self {
+        self.disk_space_override = Arc::new(Mutex::new(Some(bytes)));
+        self
+    }
+
+    pub fn set_available_disk_bytes(&self, bytes: u64) {
+        *self
+            .disk_space_override
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner()) = Some(bytes);
+    }
+
+    pub fn available_disk_bytes(&self) -> Option<u64> {
+        if let Some(bytes) = *self
+            .disk_space_override
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+        {
+            return Some(bytes);
+        }
+        crate::media_download::available_disk_bytes(&self.files.blob_folder)
     }
 
     pub fn avatar_sync(&self) -> &Arc<crate::avatar_sync::AvatarSync> {

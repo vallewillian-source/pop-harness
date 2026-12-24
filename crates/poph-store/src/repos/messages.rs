@@ -7,7 +7,8 @@ use crate::model::{
     AttachmentRecord, ConversationLastMedia, ConversationLastMessage, ConversationStatus,
     Direction, HumanMessage, HumanMessageOutcome, HumanRecording, HumanResponse,
     HumanResponseWithFile, Message, NewChannelAttachment, NewHumanFile, NewHumanMessage,
-    NewHumanResponse, NewMessage, NewOutboxItem, Origin, OutboxItem, Page, Role,
+    NewHumanResponse, NewMessage, NewOutboxItem, Origin, OutboxItem, Page, PendingMediaMetadata,
+    Role,
 };
 use crate::repos::boxes::{COLUMNS_OUTPUT, new_output_item, output_row};
 use crate::repos::conversations::{ReopenOutcome, ReopenSource, reopen_conversation_conn};
@@ -28,7 +29,7 @@ pub(crate) const ATTACHMENT_COLUMNS: &str = "id, message_id, name, mime, size_by
     voice, forwarded, dangerous, duration_ms, extraction_reason, extraction_truncated, \
     transcription_status, transcription_text, transcription_language, transcription_model, \
     transcription_cost_micros, download_origin, download_attempts, download_next_attempt_at, \
-    lease_kind, lease_owner, lease_until";
+    lease_kind, lease_owner, lease_until, created_at, declared_size";
 
 pub struct Messages<'a>(pub(crate) &'a Store);
 
@@ -283,6 +284,7 @@ impl Messages<'_> {
                     &id.to_string(),
                     attachment,
                     external_id.as_deref(),
+                    None,
                     now,
                 )?;
                 ids.push(attachment_id);
@@ -1687,6 +1689,10 @@ pub(crate) fn attachment_row(row: &Row<'_>) -> rusqlite::Result<AttachmentRecord
         lease_kind: row.get(27)?,
         lease_owner: row.get(28)?,
         lease_until: row.get(29)?,
+        created_at: row.get(30)?,
+        declared_size: row
+            .get::<_, Option<i64>>(31)?
+            .map(|value| value.max(0) as u64),
     })
 }
 
@@ -1696,9 +1702,13 @@ pub(crate) fn insert_channel_attachment(
     message_id: &str,
     attachment: &NewChannelAttachment,
     download_origin: Option<&str>,
+    metadata: Option<&PendingMediaMetadata>,
     now: i64,
 ) -> TransitionOutcome<String> {
     if attachment.sha256.is_empty() && attachment.blob_path.is_empty() {
+        let kind = metadata
+            .map(|metadata| metadata.kind.as_str())
+            .unwrap_or_else(|| crate::model::media_kind_from_mime(&attachment.mime));
         insert_attachment_row(
             conn,
             AttachmentInsert {
@@ -1713,9 +1723,13 @@ pub(crate) fn insert_channel_attachment(
                 extraction_status: attachment.extraction_status,
                 stored_at: None,
                 media_state: "pending",
-                kind: crate::model::media_kind_from_mime(&attachment.mime),
+                kind,
                 transcription_status: crate::model::TRANSCRIPTION_STATUS_NONE,
                 download_origin,
+                declared_size: metadata.and_then(|metadata| metadata.declared_size),
+                voice: metadata.is_some_and(|metadata| metadata.voice),
+                forwarded: metadata.is_some_and(|metadata| metadata.forwarded),
+                duration_ms: metadata.and_then(|metadata| metadata.duration_ms),
                 now,
             },
         )
@@ -1742,12 +1756,17 @@ pub(crate) fn insert_channel_attachment(
                     crate::model::TRANSCRIPTION_STATUS_NONE
                 },
                 download_origin: None,
+                declared_size: None,
+                voice: false,
+                forwarded: false,
+                duration_ms: None,
                 now,
             },
         )
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn insert_pending_attachment(
     conn: &rusqlite::Connection,
     org: &str,
@@ -1755,9 +1774,12 @@ pub(crate) fn insert_pending_attachment(
     name: &str,
     mime: &str,
     download_origin: Option<&str>,
+    metadata: Option<&PendingMediaMetadata>,
     now: i64,
 ) -> TransitionOutcome<String> {
-    let kind = crate::model::media_kind_from_mime(mime);
+    let kind = metadata
+        .map(|metadata| metadata.kind.as_str())
+        .unwrap_or_else(|| crate::model::media_kind_from_mime(mime));
     insert_attachment_row(
         conn,
         AttachmentInsert {
@@ -1775,6 +1797,10 @@ pub(crate) fn insert_pending_attachment(
             kind,
             transcription_status: crate::model::TRANSCRIPTION_STATUS_NONE,
             download_origin,
+            declared_size: metadata.and_then(|metadata| metadata.declared_size),
+            voice: metadata.is_some_and(|metadata| metadata.voice),
+            forwarded: metadata.is_some_and(|metadata| metadata.forwarded),
+            duration_ms: metadata.and_then(|metadata| metadata.duration_ms),
             now,
         },
     )
@@ -1796,6 +1822,10 @@ struct AttachmentInsert<'a> {
     kind: &'a str,
     transcription_status: &'a str,
     download_origin: Option<&'a str>,
+    declared_size: Option<u64>,
+    voice: bool,
+    forwarded: bool,
+    duration_ms: Option<i64>,
     now: i64,
 }
 
@@ -1808,8 +1838,9 @@ fn insert_attachment_row(
         "INSERT INTO attachments
             (id, org_id, message_id, name, mime, size_bytes, sha256, blob_path,
              extracted_text, extraction_status, created_at, stored_at,
-             media_state, kind, transcription_status, download_origin)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
+             media_state, kind, transcription_status, download_origin,
+             declared_size, voice, forwarded, duration_ms)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)",
         params![
             &attachment_id,
             insert.org,
@@ -1826,7 +1857,13 @@ fn insert_attachment_row(
             insert.media_state,
             insert.kind,
             insert.transcription_status,
-            insert.download_origin
+            insert.download_origin,
+            insert
+                .declared_size
+                .map(|value| i64::try_from(value).unwrap_or(i64::MAX)),
+            insert.voice,
+            insert.forwarded,
+            insert.duration_ms
         ],
     )
     .map_err(StoreError::from)?;

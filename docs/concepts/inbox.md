@@ -406,22 +406,37 @@ Exactly `limit` bytes pass everywhere; `limit + 1` fails everywhere.
 
 ### 6.2 Inbound from WhatsApp
 
-The webhook parses `imageMessage` and `documentMessage` and downloads the bytes **server-side**
-through Evolution `POST /chat/getBase64FromMediaMessage/{instance}`; the WhatsApp URL, the thumbnail,
-`directPath` and `mediaKey` are never persisted or returned. After the local copy and the store put,
-the attachment is stored with `stored_at` in the same transaction as the message. The webhook route
-itself never fails because a media file failed.
+The webhook (and the websocket) parses every media kind from `interpret_media` — image, audio and
+voice note, video and round video, sticker, and document of any extension — and records the message
+and its `pending` attachment in one transaction before answering immediately. The download runs in
+the background through Evolution `POST /chat/getBase64FromMediaMessage/{instance}`; the WhatsApp URL,
+the thumbnail, `directPath` and `mediaKey` are never persisted or returned. The attachment stores its
+safe descriptor atomically with the message (kind, declared size, duration, voice, forwarded); the
+worker downloads to a temporary file, stores the local blob, puts it in the media store (with
+`stored_at`) and marks the attachment `ready`, publishing `message.updated` from the same
+transaction. A media failure never loses the message: the reason is `expired`, `too_large`,
+`download_failed` or `storage_low`.
 
-- A failed download, an expired media (Evolution keeps received media for a few days), a file above
-  the limit or an unaccepted type does not lose the customer message: the message is recorded with
-  its caption plus one of the fixed history texts from `poph_types::UnsupportedContent` —
-  `File` (`[The customer sent a file, which the system cannot open]`), `FileTooLarge`
-  (`[The customer sent a file that is above the size limit, which the system cannot open]`) or
-  `FileUnavailable` (`[The customer sent a file that could not be downloaded, which the system cannot
-  open]`). An unaccepted document no longer makes the whole message ignored.
-- When the media store cannot be written, the attachment is recorded with `stored_at = NULL` and the
-  message and local copy stay; the reconciler uploads it later.
-- Audio, video, sticker, contact, location and poll remain history texts and are not downloaded.
+- Retries are scheduled with a growing delay for up to **24 h** and at most **12 attempts**; the
+  attempt count is advanced before any failed or rejected download is put back in the queue, and an
+  exhausted window or attempt ceiling marks the attachment `failed` with `download_failed` (or
+  `expired` when that was the cause) instead of cycling.
+- Downloads above **20 MiB** are serialized in the single large-transfer slot of each server, one
+  transfer at a time; files at or below 20 MiB keep up to 4 parallel slots. A large file waits for
+  the slot **without holding its lease**: the 30-minute lease starts only when the file is admitted
+  to the slot and the transfer begins, so queue wait does not consume the lease. An individual
+  transfer that runs longer than its 30-minute lease can still have its completion rejected; the
+  attempt guard then advances the count and schedules a retry or marks the attachment `failed` as
+  above.
+- When the media store is unavailable the local copy is kept, the attachment is marked `ready` with
+  `stored_at = NULL`, and the reconciler uploads it after recovery.
+- Contact, location and poll remain history texts (`[The customer sent a contact…]`,
+  `[The customer sent a location…]`, `[The customer sent a poll…]`). File messages no longer carry a
+  fixed `[The customer sent…]` text.
+- Before a download above 20 MiB (or of unknown declared size) the worker checks free space; below
+  10 GiB it waits with `storage_low` and a retry, and `poph doctor` warns. Device media keeps the echo
+  protection and the AI pause, and its descriptor is persisted in the same transaction after the echo
+  decision.
 
 **Evolution 2.3.7 measured rule (ARQ-00).** A document sent with `mediatype = "document"` preserves
 the exact source bytes and requires a `fileName` for base64 requests; a file sent with

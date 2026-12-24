@@ -1722,6 +1722,26 @@ pub struct DownloadedMedia {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingMediaMetadata {
+    pub kind: String,
+    pub voice: bool,
+    pub forwarded: bool,
+    pub duration_ms: Option<i64>,
+    pub declared_size: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AttachmentContext {
+    pub message_id: MessageId,
+    pub conversation_id: ConversationId,
+    pub integration_id: Option<IntegrationId>,
+    pub channel: String,
+    pub external_peer: Option<String>,
+    pub message_external_id: Option<String>,
+    pub message_origin: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReadingOutcome {
     pub status: String,
     pub reason: Option<String>,
@@ -1816,6 +1836,8 @@ pub struct AttachmentRecord {
     pub lease_kind: Option<String>,
     pub lease_owner: Option<String>,
     pub lease_until: Option<i64>,
+    pub created_at: i64,
+    pub declared_size: Option<u64>,
 }
 
 pub const LIMIT_ACTOR_ID: usize = 200;

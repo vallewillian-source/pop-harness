@@ -503,6 +503,8 @@ impl InternalChat<'_> {
             lease_kind: None,
             lease_owner: None,
             lease_until: None,
+            created_at: now,
+            declared_size: None,
         };
         let attachments_json = serde_json::json!([attachment_id.to_string()]).to_string();
         let stored = InternalMessage {

@@ -3,6 +3,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use poph_evolution::{DisconnectReason, EventSocket, SocketError, SocketEvent, SocketOptions};
+use poph_server::media_download::{MIN_FREE_DISK_BYTES, available_disk_bytes};
 use poph_types::config::EvolutionInbound;
 use poph_types::{HarnessConfig, Secret};
 use serde::Serialize;
@@ -73,6 +74,7 @@ pub fn generate(input: Input<'_>) -> Report {
                 detail: "valid values".to_owned(),
             });
             checks.push(data_folder(&config.data.directory));
+            checks.push(media_disk_check(&config.blobs()));
             checks.push(database_check("harness.db", &config.harness_db()));
             checks.push(database_check("rag.db", &config.rag_db()));
             checks.extend(flow_checks(&config.flows));
@@ -312,6 +314,34 @@ fn data_folder(directory: &Path) -> Check {
         name: "data folder".to_owned(),
         level,
         detail,
+    }
+}
+
+fn media_disk_check(blobs: &Path) -> Check {
+    media_disk_check_with(blobs, available_disk_bytes(blobs))
+}
+
+fn media_disk_check_with(blobs: &Path, available: Option<u64>) -> Check {
+    let path = std::path::absolute(blobs).unwrap_or_else(|_| blobs.to_path_buf());
+    match available {
+        Some(bytes) if bytes < MIN_FREE_DISK_BYTES => Check {
+            name: "media disk".to_owned(),
+            level: Level::Warning,
+            detail: format!(
+                "below 10 GiB available at {}; media files above 20 MiB wait for space",
+                path.display()
+            ),
+        },
+        Some(_) => Check {
+            name: "media disk".to_owned(),
+            level: Level::Ok,
+            detail: format!("at least 10 GiB available at {}", path.display()),
+        },
+        None => Check {
+            name: "media disk".to_owned(),
+            level: Level::Ok,
+            detail: format!("free space unknown at {}", path.display()),
+        },
     }
 }
 
@@ -1250,6 +1280,26 @@ mod tests {
             environment,
             agents_by_provider: None,
         })
+    }
+
+    #[test]
+    fn media_disk_check_warns_below_ten_gib_and_is_ok_above_it() {
+        let blobs = Path::new("/var/lib/poph/blobs");
+        let low = media_disk_check_with(blobs, Some(9 * 1024 * 1024 * 1024));
+        assert_eq!(low.name, "media disk");
+        assert_eq!(low.level, Level::Warning);
+        assert!(low.detail.contains("below 10 GiB"), "{}", low.detail);
+        assert!(low.detail.contains("wait for space"), "{}", low.detail);
+        let enough = media_disk_check_with(blobs, Some(11 * 1024 * 1024 * 1024));
+        assert_eq!(enough.level, Level::Ok);
+        assert!(
+            enough.detail.contains("at least 10 GiB"),
+            "{}",
+            enough.detail
+        );
+        let unknown = media_disk_check_with(blobs, None);
+        assert_eq!(unknown.level, Level::Ok);
+        assert!(unknown.detail.contains("unknown"), "{}", unknown.detail);
     }
 
     #[test]

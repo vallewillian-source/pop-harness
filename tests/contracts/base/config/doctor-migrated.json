@@ -28,9 +28,14 @@
       "detail": "<data_dir>/data exists and accepts writes"
     },
     {
+      "name": "media disk",
+      "level": "ok",
+      "detail": "at least 10 GiB available at <data_dir>/data/blobs"
+    },
+    {
       "name": "database harness.db",
       "level": "ok",
-      "detail": "SQLite format, schema version 43"
+      "detail": "SQLite format, schema version 44"
     },
     {
       "name": "database rag.db",
