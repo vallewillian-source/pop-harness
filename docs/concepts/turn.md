@@ -514,13 +514,18 @@ all read it. Nothing else reads only the stored `messages.text`.
   `dangerous`) has a localized warning; `extraction_truncated` adds a partial-read warning; `media_state = pending` and
   `failed` with `media_reason` (`expired`, `too_large`, `download_failed`, `storage_low`) tell the assistant the file is
   not available; video arrives as a short notice, and a sticker whose stored mime is not an image keeps its short
-  notice; a dangerous file says it can be dangerous and its content never enters. When the assistant cannot read a
+  notice; a GIF image (a real `image/gif`, or a WhatsApp GIF converted to its first frame on download) follows the
+  image path and adds the localized notice that the image was originally a GIF and only its first frame is shown;
+  a dangerous file says it can be dangerous and its content never enters. When the assistant cannot read a
   file, or reads only part of it, the prompt says so and tells it not to invent the content.
 - **Images.** An image attachment is read from the blob and prepared before going to the model: at most 2048 px on the
   longest side, EXIF orientation applied, at most 50 MP decoded, PNG/JPEG/GIF/WebP accepted. A sticker stored with an
   image mime (WhatsApp stickers are WebP) follows this same image path — including the vision modes, the per-response
   cap and the damaged/unsupported notices when its bytes cannot be prepared — while keeping kind `sticker` in the
-  store and in the Console. The preparation uses
+  store and in the Console. A GIF stored with mime `image/gif` also follows this path, decoding only the first frame,
+  and carries the localized GIF context line (pt-BR, en and es); a WhatsApp GIF that arrived as `videoMessage` with
+  `gifPlayback` is converted to that single-frame GIF on download, so it reaches the model through the same path and
+  keeps the same context. The preparation uses
   `poph-files` (`vision_image`) and `poph-extractor prepare-image vision` when the extractor is available. The original
   blob is never modified. At most **8 images per response** enter the prompt, counted over the conversation from the
   newest to the oldest; older images leave a short notice. The total image cost is estimated at 1,500 tokens per image

@@ -4,7 +4,8 @@ use std::time::Instant;
 use poph_files::extraction::MAX_EXTRACTION_INPUT_BYTES;
 use poph_files::isolation::limit_memory;
 use poph_files::readers::{Failure, Reason, extract};
-use poph_files::vision_image::{VisionImageError, prepare, prepare_on_white};
+use poph_files::video_frame::first_frame_png;
+use poph_files::vision_image::{VisionImageError, prepare, prepare_gif_frame, prepare_on_white};
 use serde_json::json;
 
 fn main() {
@@ -73,10 +74,10 @@ fn run_prepare(arguments: &[String]) -> Result<serde_json::Value, Failure> {
     let [mode, memory_cap, input_path, output_path] = arguments else {
         return Err(Failure::new(
             Reason::Damaged,
-            "usage: poph-extractor prepare-image <vision|white> <memory_cap> <input_path> <output_path>",
+            "usage: poph-extractor prepare-image <vision|white|gif> <memory_cap> <input_path> <output_path>",
         ));
     };
-    if mode != "vision" && mode != "white" {
+    if mode != "vision" && mode != "white" && mode != "gif" {
         return Err(Failure::new(
             Reason::Damaged,
             "invalid image preparation mode",
@@ -87,35 +88,47 @@ fn run_prepare(arguments: &[String]) -> Result<serde_json::Value, Failure> {
         .map_err(|_| Failure::new(Reason::Damaged, "invalid memory cap"))?;
     limit_memory(memory_cap).map_err(|message| Failure::new(Reason::Damaged, message))?;
 
-    let input = std::fs::File::open(input_path)
-        .map_err(|_| Failure::new(Reason::Damaged, "could not open the input image"))?;
-    let mut bytes = Vec::new();
-    input
-        .take(MAX_EXTRACTION_INPUT_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|_| Failure::new(Reason::Damaged, "could not read the input image"))?;
-    if bytes.len() as u64 > MAX_EXTRACTION_INPUT_BYTES {
-        return Err(Failure::new(
-            Reason::TooLarge,
-            "the file exceeds the intake limit",
-        ));
-    }
-    let input_bytes = bytes.len() as u64;
-
+    let input_bytes;
     let start = Instant::now();
-    let prepared = if mode == "white" {
-        prepare_on_white(&bytes)
+    let prepared = if mode == "gif" {
+        let metadata = std::fs::metadata(input_path)
+            .map_err(|_| Failure::new(Reason::Damaged, "could not open the input video"))?;
+        if !metadata.is_file() {
+            return Err(Failure::new(
+                Reason::Damaged,
+                "the input video is not a file",
+            ));
+        }
+        if metadata.len() > MAX_EXTRACTION_INPUT_BYTES {
+            return Err(Failure::new(
+                Reason::TooLarge,
+                "the file exceeds the intake limit",
+            ));
+        }
+        input_bytes = metadata.len();
+        let frame = first_frame_png(std::path::Path::new(input_path)).map_err(image_failure)?;
+        prepare_gif_frame(&frame).map_err(image_failure)?
     } else {
-        prepare(&bytes)
-    }
-    .map_err(|error| {
-        let reason = match error {
-            VisionImageError::TooManyPixels { .. } => Reason::TooLarge,
-            VisionImageError::Unsupported(_) => Reason::Unsupported,
-            _ => Reason::Damaged,
-        };
-        Failure::new(reason, error.to_string())
-    })?;
+        let input = std::fs::File::open(input_path)
+            .map_err(|_| Failure::new(Reason::Damaged, "could not open the input image"))?;
+        let mut bytes = Vec::new();
+        input
+            .take(MAX_EXTRACTION_INPUT_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| Failure::new(Reason::Damaged, "could not read the input image"))?;
+        if bytes.len() as u64 > MAX_EXTRACTION_INPUT_BYTES {
+            return Err(Failure::new(
+                Reason::TooLarge,
+                "the file exceeds the intake limit",
+            ));
+        }
+        input_bytes = bytes.len() as u64;
+        if mode == "white" {
+            prepare_on_white(&bytes).map_err(image_failure)?
+        } else {
+            prepare(&bytes).map_err(image_failure)?
+        }
+    };
     let elapsed_ms = start.elapsed().as_millis() as u64;
 
     std::fs::write(output_path, &prepared.bytes)
@@ -132,6 +145,15 @@ fn run_prepare(arguments: &[String]) -> Result<serde_json::Value, Failure> {
         "elapsed_ms": elapsed_ms,
         "peak_memory_kb": peak_memory_kb(),
     }))
+}
+
+fn image_failure(error: VisionImageError) -> Failure {
+    let reason = match error {
+        VisionImageError::TooManyPixels { .. } => Reason::TooLarge,
+        VisionImageError::Unsupported(_) => Reason::Unsupported,
+        _ => Reason::Damaged,
+    };
+    Failure::new(reason, error.to_string())
 }
 
 fn peak_memory_kb() -> Option<u64> {

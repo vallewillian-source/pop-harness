@@ -81,6 +81,16 @@ does not know the composer (which is still in `poph-core`).
 - **`zip` with `deflate` only, and no default features:** pure Rust. The default features pull `bzip2` and `zstd`
   written in C, which breaks the ARM build.
 - **`rlimit`:** sets the memory ceiling of the reading process (RLIMIT_AS), so the crate itself needs no `unsafe` code.
+- **`ffmpeg` (external binary, optional):** decodes the first frame of a WhatsApp GIF committed as an MP4 video.
+  No video-decoding crate is added to `Cargo.lock`; the binary is executed only inside `poph-extractor`
+  (`prepare-image gif`), with the same isolated process, memory cap and time limit as reading, and single-threaded
+  decoding to fit the cap. It is looked up at `/usr/bin/ffmpeg`, `/usr/local/bin/ffmpeg` and
+  `/opt/homebrew/bin/ffmpeg` (and in `PATH` when the extractor runs directly, as in tests). It is not bundled in the
+  binary, the release package (`scripts/build-dist.sh`) or the `poph` server image in the pop-atende repository
+  (`infra/prod/images/poph.Dockerfile`, which installs only `ca-certificates` and `curl`): a deployment must add
+  `ffmpeg` to the image or host to enable this feature in production. The GitHub CI test job installs it with
+  `apt-get`. When it is absent, `poph-extractor` answers `unsupported` and the download keeps the original video, so
+  the assistant receives the video notice; every other feature works unchanged.
 
 ### Configuration
 
@@ -105,15 +115,20 @@ message ("file reading program unavailable"); images do not depend on it.
 The same program also prepares images for the model (module `vision_image` in this crate), so the decode runs
 under the same memory ceiling as document reading:
 
-- `poph-extractor prepare-image <vision|white> <memory cap> <input path> <output path>` reads the image from the
-  input path, writes the prepared image to the output path and prints one JSON line with `ok`, `mode`,
+- `poph-extractor prepare-image <vision|white|gif> <memory cap> <input path> <output path>` reads the image from
+  the input path, writes the prepared image to the output path and prints one JSON line with `ok`, `mode`,
   `mime_type`, `width`, `height`, `input_bytes`, `output_bytes`, `elapsed_ms` and `peak_memory_kb`. On error it
   prints `ok: false` with `error` and `extraction_reason` (`damaged`, `too_large` or `unsupported`), the same
   shape as the reading operation. The input file is capped at the same 50 MB intake limit as reading.
 - `vision` reduces the image to at most 2048 px on the longest side (smaller images are not upscaled), applying
   the JPEG EXIF orientation first; a GIF contributes its first frame. Images with alpha stay PNG; the others
   come out as JPEG. `white` does the same reduction and additionally composites the image over white and encodes
-  JPEG, which is what sending a transparent PNG or WebP needs (WhatsApp shows transparency over black).
+  JPEG, which is what sending a transparent PNG or WebP needs (WhatsApp shows transparency over black). `gif`
+  extracts the first frame of a video file (a WhatsApp GIF arrives as an MP4 `videoMessage` with `gifPlayback`)
+  and encodes that frame as a single-frame GIF (`image/gif`), under the same memory cap and process isolation;
+  it uses the host `ffmpeg` binary, and returns `unsupported` without crashing when the tool is absent or the
+  input cannot be decoded. The download worker stores that GIF as an image; when the conversion fails, the
+  original video is stored with kind `video` and the assistant keeps the ordinary video notice.
 - An image whose header declares more than 50 megapixels is refused before it is decoded (the PNG dimensions are
   read from the IHDR chunk and the other formats from their headers, on top of the decoder limits), so a
   decompression bomb does not exhaust memory. The original file is never modified: preparation works on bytes

@@ -1,6 +1,6 @@
 use std::io::Cursor;
 
-use image::codecs::gif::GifDecoder;
+use image::codecs::gif::{GifDecoder, GifEncoder};
 use image::codecs::jpeg::JpegEncoder;
 use image::codecs::png::PngEncoder;
 use image::{AnimationDecoder, DynamicImage, ImageEncoder, ImageFormat, ImageReader, Limits};
@@ -66,6 +66,36 @@ pub fn prepare_on_white(bytes: &[u8]) -> Result<PreparedImage, VisionImageError>
             ..VisionOptions::default()
         },
     )
+}
+
+pub fn prepare_gif_frame(bytes: &[u8]) -> Result<PreparedImage, VisionImageError> {
+    prepare_gif_frame_with(bytes, VisionOptions::default())
+}
+
+pub fn prepare_gif_frame_with(
+    bytes: &[u8],
+    options: VisionOptions,
+) -> Result<PreparedImage, VisionImageError> {
+    if bytes.is_empty() {
+        return Err(VisionImageError::Empty);
+    }
+    let format = detected_format(bytes)?;
+    let (width, height) = header_dimensions(bytes)?;
+    check_pixels(width, height)?;
+    let decoded = decode(bytes, format)?;
+    check_pixels(decoded.width(), decoded.height())?;
+    let oriented = if format == ImageFormat::Jpeg {
+        apply_orientation(decoded, jpeg_orientation(bytes))
+    } else {
+        decoded
+    };
+    let resized = resize_to(oriented, options.max_dimension);
+    let flattened = if options.flatten_on_white {
+        flatten_on_white(resized)
+    } else {
+        resized
+    };
+    encode_gif(flattened)
 }
 
 pub fn prepare_with(
@@ -251,6 +281,24 @@ fn encode(image: DynamicImage, flattened: bool) -> Result<PreparedImage, VisionI
         width,
         height,
         mime_type,
+    })
+}
+
+fn encode_gif(image: DynamicImage) -> Result<PreparedImage, VisionImageError> {
+    let width = image.width();
+    let height = image.height();
+    let frame = image::Frame::new(image.to_rgba8());
+    let mut output = Vec::new();
+    let mut encoder = GifEncoder::new(&mut output);
+    encoder
+        .encode_frame(frame)
+        .map_err(|error| VisionImageError::Damaged(error.to_string()))?;
+    drop(encoder);
+    Ok(PreparedImage {
+        bytes: output,
+        width,
+        height,
+        mime_type: "image/gif",
     })
 }
 

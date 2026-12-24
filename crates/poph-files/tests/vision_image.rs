@@ -287,3 +287,70 @@ fn extractor_prepare_image_reports_corrupted_input() {
     assert!(value["error"].as_str().is_some_and(|text| !text.is_empty()));
     assert!(!output_path.exists());
 }
+
+fn fixture(name: &str) -> Vec<u8> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(name);
+    std::fs::read(&path).unwrap_or_else(|error| panic!("fixture {name}: {error}"))
+}
+
+#[test]
+fn extractor_prepares_first_frame_gif_from_video() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let input_path = directory.path().join("gif.mp4");
+    let output_path = directory.path().join("frame.gif");
+    std::fs::write(&input_path, fixture("gif-playback.mp4")).expect("write video");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_poph-extractor"))
+        .arg("prepare-image")
+        .arg("gif")
+        .arg((512 * 1024 * 1024).to_string())
+        .arg(&input_path)
+        .arg(&output_path)
+        .output()
+        .expect("run extractor");
+    assert!(
+        output.status.success(),
+        "extractor failed: {:?}",
+        output.status
+    );
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout).expect("extractor json");
+    assert_eq!(value["ok"], true, "extractor output: {value}");
+    assert_eq!(value["mime_type"], "image/gif");
+    let prepared = std::fs::read(&output_path).expect("prepared gif");
+    assert!(
+        prepared.starts_with(b"GIF89a") || prepared.starts_with(b"GIF87a"),
+        "expected a GIF file"
+    );
+    let decoded = decode(&prepared);
+    assert_eq!((decoded.width(), decoded.height()), (32, 32));
+    assert_close(pixel_at(&decoded, 16, 16), [230, 20, 20]);
+}
+
+#[test]
+fn extractor_gif_preparation_reports_corrupted_video() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let input_path = directory.path().join("broken.mp4");
+    let output_path = directory.path().join("frame.gif");
+    std::fs::write(&input_path, b"not a video").expect("write input");
+
+    let output = Command::new(env!("CARGO_BIN_EXE_poph-extractor"))
+        .arg("prepare-image")
+        .arg("gif")
+        .arg((512 * 1024 * 1024).to_string())
+        .arg(&input_path)
+        .arg(&output_path)
+        .output()
+        .expect("run extractor");
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout).expect("extractor json");
+    assert_eq!(value["ok"], false, "extractor output: {value}");
+    assert!(
+        matches!(
+            value["extraction_reason"].as_str(),
+            Some("damaged" | "unsupported")
+        ),
+        "extractor output: {value}"
+    );
+    assert!(!output_path.exists());
+}

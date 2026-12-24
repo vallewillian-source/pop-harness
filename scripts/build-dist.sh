@@ -73,6 +73,10 @@ Contents:
   poph-extractor     PDF and Office reader, called by poph (keep it in the same folder)
   SHA256SUMS        checksum of both executables (sha256sum -c SHA256SUMS)
 
+Runtime prerequisite (optional):
+  ffmpeg is not bundled. Install ffmpeg at /usr/bin, /usr/local/bin or /opt/homebrew/bin to process
+  WhatsApp GIFs as their first frame image; without it, GIFs keep the video notice. No other feature needs it.
+
 Embedding model (not part of the package, 118 MB):
   ./poph model install     downloads the model and checks the sha256. The destination is the model folder of the
                            configuration (default data/models, inside the data folder).

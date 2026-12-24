@@ -423,7 +423,15 @@ Exactly `limit` bytes pass everywhere; `limit + 1` fails everywhere.
 
 The webhook (and the websocket) parses every media kind from `interpret_media` — image, audio and
 voice note, video and round video, sticker, and document of any extension — and records the message
-and its `pending` attachment in one transaction before answering immediately. The download runs in
+and its `pending` attachment in one transaction before answering immediately. A WhatsApp GIF arrives
+as a `videoMessage` with `gifPlayback: true` and `mimetype: video/mp4` (Evolution 2.3.7 forwards the
+raw Baileys message content; `ptvMessage` is round video and stays a video). That attachment is
+converted on download to its first frame as a single-frame `image/gif` through the isolated
+`poph-extractor prepare-image gif` (host `ffmpeg`), so the assistant receives it as a customer image
+with the GIF first-frame context and the Console/App show the first frame; if the frame cannot be
+prepared (missing tool, corrupt file, unsupported codec or too large), the original MP4 is stored as
+`video` and the assistant keeps the ordinary video notice. Real GIF images (`image/gif`) keep the
+original bytes and follow the same image path with the same context note. The download runs in
 the background through Evolution `POST /chat/getBase64FromMediaMessage/{instance}`; the WhatsApp URL,
 the thumbnail, `directPath` and `mediaKey` are never persisted or returned. The attachment stores its
 safe descriptor atomically with the message (kind, declared size, duration, voice, forwarded); the

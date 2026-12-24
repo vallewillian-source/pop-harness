@@ -114,6 +114,7 @@ pub struct ReceivedMedia {
     pub duration_ms: Option<u64>,
     pub voice: bool,
     pub forwarded: bool,
+    pub gif: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -258,7 +259,9 @@ fn interpret_mode(
     let mut media: Option<ReceivedMedia> = None;
 
     if let Some((kind, value)) = media_content(&content)
-        && (decode_all_media || matches!(kind, MediaKind::Image | MediaKind::Document))
+        && (decode_all_media
+            || matches!(kind, MediaKind::Image | MediaKind::Document)
+            || is_gif_video(kind, value))
     {
         let descriptor = received_media(kind, value);
         let legacy_document_refused =
@@ -375,6 +378,19 @@ fn default_mime(kind: MediaKind) -> &'static str {
     }
 }
 
+fn is_gif_video(kind: MediaKind, content: &Value) -> bool {
+    if kind != MediaKind::Video {
+        return false;
+    }
+    if truthy(content.get("gifPlayback")) {
+        return true;
+    }
+    text_in(content, "mimetype").is_some_and(|mime| {
+        let base = mime.split(';').next().unwrap_or_default().trim();
+        base.eq_ignore_ascii_case("image/gif")
+    })
+}
+
 fn received_media(kind: MediaKind, content: &Value) -> ReceivedMedia {
     let mime = text_in(content, "mimetype").unwrap_or_else(|| default_mime(kind).to_owned());
     ReceivedMedia {
@@ -387,6 +403,7 @@ fn received_media(kind: MediaKind, content: &Value) -> ReceivedMedia {
         voice: kind == MediaKind::Audio
             && (truthy(content.get("ptt")) || truthy(content.get("voice"))),
         forwarded: is_forwarded(content),
+        gif: is_gif_video(kind, content),
     }
 }
 

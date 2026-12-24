@@ -348,6 +348,22 @@ reconciler uploads it once the store is back. The webhook body's `url`, `directP
 never persisted or returned, and the media fields and logs never carry the WhatsApp media URL or bucket
 credentials; the pre-existing `metadata.remote_jid` is a chat JID, outside that media contract.
 
+**GIFs.** Evolution 2.3.7 forwards the raw Baileys message content (`prepareMessage` only deserializes
+buffers), so a customer GIF arrives as `videoMessage` with `gifPlayback: true` and `mimetype:
+"video/mp4"`; `ptvMessage` is the round video message (mapped to `video` for download), not a GIF.
+The inbound parser marks a `videoMessage` as a GIF when `gifPlayback` is truthy or its `mimetype` is
+`image/gif`, never treating ordinary videos or round videos as GIFs. Its descriptor travels in
+`event.metadata.media.gif`; when the download completes, the worker calls `poph-extractor prepare-image
+gif` (isolated process, host `ffmpeg`) to extract the first frame and stores it as a single-frame
+`image/gif`, which the assistant reads as an image with the localized "originally a GIF, first frame
+only" context. `ffmpeg` is not bundled: install it at `/usr/bin`, `/usr/local/bin` or
+`/opt/homebrew/bin` on the server (and in production images built from `infra/prod/images/poph.Dockerfile`,
+which currently installs only `ca-certificates` and `curl`). If the frame cannot be extracted (missing
+tool, corrupt input, unsupported codec or too large), the original MP4 is stored as `video` and the
+assistant receives the existing video notice;
+ordinary videos are untouched. Real GIF images (`imageMessage` with `image/gif`) keep their bytes and
+follow the same image path.
+
 **Evolution 2.3.7 measured rule (ARQ-00).** A document sent with `mediatype = "document"` preserves the exact source
 bytes and requires `fileName` for base64; an image sent with `mediatype = "image"` is re-encoded to JPEG by
 Evolution 2.3.7 and its bytes and size change. Send the file as `document` when the exact bytes matter; the real
