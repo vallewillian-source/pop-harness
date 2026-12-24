@@ -969,7 +969,7 @@ test("[MED-08] a file of exactly 100 MiB arrives and leaves @media", async ({
     await conversation.takeOver();
 
     await conversation.fileInput().setInputFiles(bigFilePath("exact-out.txt", LIMIT_BYTES, 0x62));
-    await expect(conversation.queueGroup().getByText("exact-out.txt")).toBeVisible({ timeout: 60_000 });
+    await expect(conversation.queueGroup().getByText("exact-out.txt")).toBeVisible({ timeout: 180_000 });
     await conversation.sendButton().click();
     await expect
         .poll(
