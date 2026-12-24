@@ -26,6 +26,8 @@ use poph_types::{
 };
 use support::tiny_png;
 
+const STICKER_WEBP: &[u8] = include_bytes!("../../poph-files/tests/fixtures/avatar-clean.webp");
+
 struct Fixture {
     folder: PathBuf,
     store: Arc<Store>,
@@ -131,9 +133,10 @@ impl Att {
         item
     }
 
-    fn sticker() -> Self {
-        let mut item = Self::image(b"");
+    fn sticker(bytes: &[u8]) -> Self {
+        let mut item = Self::image(bytes);
         item.name = "sticker.webp".to_owned();
+        item.mime = "image/webp".to_owned();
         item.kind = "sticker".to_owned();
         item
     }
@@ -142,6 +145,7 @@ impl Att {
         let mut item = match kind {
             "audio" => Self::audio("none", None, None),
             "image" => Self::image(&[]),
+            "sticker" => Self::sticker(&[]),
             _ => Self::document(""),
         };
         item.media_state = "pending".to_owned();
@@ -655,8 +659,10 @@ fn every_extraction_reason_and_state_has_a_warning() {
     fixture.attach(video, Att::video());
     assert_eq!(fixture.text(&[video]), runtime.media_video_notice);
 
+    let mut unreadable_sticker = Att::sticker(STICKER_WEBP);
+    unreadable_sticker.mime = "application/octet-stream".to_owned();
     let sticker = fixture.customer("");
-    fixture.attach(sticker, Att::sticker());
+    fixture.attach(sticker, unreadable_sticker);
     assert_eq!(fixture.text(&[sticker]), runtime.media_sticker_notice);
 }
 
@@ -857,6 +863,94 @@ fn image_is_prepared_and_original_blob_stays_intact() {
     )
     .expect("reads blob");
     assert_eq!(on_disk, source);
+}
+
+#[test]
+fn sticker_image_is_sent_to_the_model_like_a_customer_image() {
+    let fixture = Fixture::new("sticker-image", 64_000);
+    let runtime = RuntimeText::of(PromptLocale::En);
+    let expected = poph_files::vision_image::prepare(STICKER_WEBP).expect("prepares sticker");
+    let message = fixture.customer("");
+    fixture.attach(message, Att::sticker(STICKER_WEBP));
+    let rendered = fixture.render(&[message], ImageMode::Send);
+    assert_eq!(
+        rendered[0].images,
+        vec![Part::Image {
+            mime: expected.mime_type.to_owned(),
+            bytes: expected.bytes,
+        }]
+    );
+    assert_eq!(rendered[0].image_count, 1);
+    assert_eq!(rendered[0].text, runtime.media_image_key);
+    assert!(!rendered[0].text.contains(runtime.media_sticker_notice));
+}
+
+#[test]
+fn sticker_that_cannot_be_read_as_an_image_keeps_a_safe_notice() {
+    let fixture = Fixture::new("sticker-unreadable", 64_000);
+    let runtime = RuntimeText::of(PromptLocale::En);
+
+    let corrupt = fixture.customer("");
+    fixture.attach(corrupt, Att::sticker(b"not a webp image"));
+    let rendered = fixture.render(&[corrupt], ImageMode::Send);
+    assert!(rendered[0].images.is_empty());
+    assert!(rendered[0].text.contains(runtime.extraction_unsupported));
+
+    let mut not_an_image = Att::sticker(STICKER_WEBP);
+    not_an_image.mime = "application/octet-stream".to_owned();
+    let message = fixture.customer("");
+    fixture.attach(message, not_an_image);
+    let rendered = fixture.render(&[message], ImageMode::Send);
+    assert!(rendered[0].images.is_empty());
+    assert_eq!(rendered[0].text, runtime.media_sticker_notice);
+
+    let pending = fixture.customer("");
+    fixture.attach(pending, Att::pending("sticker"));
+    let rendered = fixture.render(&[pending], ImageMode::Send);
+    assert!(rendered[0].images.is_empty());
+    assert_eq!(
+        rendered[0].text,
+        runtime
+            .media_download_pending_template
+            .replace("{}", runtime.kind_sticker)
+    );
+}
+
+#[tokio::test]
+async fn sticker_reaches_the_provider_as_an_image_part() {
+    let fixture = Fixture::new("sticker-turn", 64_000);
+    let runtime = RuntimeText::of(PromptLocale::En);
+    let message = fixture.customer("what is in the sticker?");
+    fixture.attach(message, Att::sticker(STICKER_WEBP));
+    let fake = Arc::new(FakeProvider::with_scripts(vec![script_text("a cat")]));
+    let engine = fixture.engine(fake.clone(), false, VisionMode::Auto, None);
+    let summary = fixture.turn(&engine, message).await;
+    assert_eq!(summary.state, TurnState::Completed, "{:?}", summary.error);
+    let request = &fake.received()[0];
+    assert_eq!(image_count(request), 1);
+    let prompt = text_request(request);
+    assert!(prompt.contains(runtime.media_image_key));
+    assert!(!prompt.contains(runtime.media_sticker_notice));
+}
+
+#[tokio::test]
+async fn sticker_without_vision_uses_the_image_unavailable_notice() {
+    let fixture = Fixture::new("sticker-no-vision", 64_000);
+    let runtime = RuntimeText::of(PromptLocale::En);
+    let message = fixture.customer("what is in the sticker?");
+    fixture.attach(message, Att::sticker(STICKER_WEBP));
+    let fake = Arc::new(
+        FakeProvider::with_scripts(vec![script_text("I cannot see it.")])
+            .with_vision_support(VisionSupport::Unsupported),
+    );
+    let engine = fixture.engine(fake.clone(), false, VisionMode::Auto, None);
+    let summary = fixture.turn(&engine, message).await;
+    assert_eq!(summary.state, TurnState::Completed, "{:?}", summary.error);
+    let request = &fake.received()[0];
+    assert_eq!(image_count(request), 0);
+    let prompt = text_request(request);
+    assert!(prompt.contains(runtime.vision_image_unavailable));
+    assert!(!prompt.contains(runtime.media_sticker_notice));
 }
 
 #[test]
