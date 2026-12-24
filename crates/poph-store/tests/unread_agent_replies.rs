@@ -191,12 +191,7 @@ impl Scenario {
         let closed = self
             .store
             .conversations()
-            .close_by_agent(
-                self.org,
-                conversation,
-                self.agent,
-                "resolved".to_owned(),
-            )
+            .close_by_agent(self.org, conversation, self.agent, "resolved".to_owned())
             .expect("closes by agent");
         assert!(closed, "the agent close must close the conversation");
     }
@@ -367,12 +362,7 @@ fn manual_close_marks_all_messages_read_for_every_actor() {
     scenario
         .store
         .conversations()
-        .mark_read(
-            scenario.org,
-            other,
-            "user:bia".to_owned(),
-            Some(seen),
-        )
+        .mark_read(scenario.org, other, "user:bia".to_owned(), Some(seen))
         .expect("marks the other conversation as read for bia");
 
     assert_eq!(scenario.unread("user:ana", conversation), 1);
@@ -433,6 +423,13 @@ fn manual_close_marks_all_messages_read_for_every_actor() {
 fn agent_close_marks_all_messages_read_and_post_close_message_stays_unread() {
     let scenario = Scenario::new("agent-close");
     let conversation = scenario.conversation();
+    let other = scenario.conversation();
+    let seen = scenario.inbound(other, "seen elsewhere");
+    scenario
+        .store
+        .conversations()
+        .mark_read(scenario.org, other, "user:ana".to_owned(), Some(seen))
+        .expect("marks the other conversation as read for ana");
     scenario.inbound(conversation, "hello");
     scenario.agent_reply(conversation, "how can I help?");
 
@@ -460,13 +457,7 @@ fn auto_close_marks_all_messages_read() {
     let now = 1_700_000_000_000;
     let cutoff = now - 3_600_000;
     scenario.timed_message(conversation, "in", "user", "agent", cutoff - 120_000);
-    scenario.timed_message(
-        conversation,
-        "out",
-        "assistant",
-        "agent",
-        cutoff - 60_000,
-    );
+    scenario.timed_message(conversation, "out", "assistant", "agent", cutoff - 60_000);
 
     assert_eq!(scenario.unread("user:ana", conversation), 1);
     assert_eq!(scenario.unread_conversations_count("user:ana"), 1);

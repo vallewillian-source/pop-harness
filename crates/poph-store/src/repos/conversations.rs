@@ -405,6 +405,8 @@ fn unread_expression(actor_position: usize, table: &str) -> String {
             SELECT 1 FROM messages m
              WHERE m.org_id = {table}.org_id
                AND m.conversation_id = {table}.id
+               AND ({table}.status IS NULL OR {table}.status <> 'closed'
+                    OR {table}.channel = 'internal')
                AND (m.direction = 'in'
                     OR (m.author_id IS NOT NULL AND m.author_id <> ?{actor_position}))
                AND (
@@ -949,7 +951,10 @@ impl Conversations<'_> {
             let mut states: HashMap<ConversationId, ConversationReadState> = HashMap::new();
             let mut statement = conn.prepare(
                 "SELECT c.id, cr.last_read_message_id,
-                        (SELECT COUNT(*)
+                        CASE WHEN c.status = 'closed'
+                                  AND COALESCE(c.channel, '') <> 'internal'
+                             THEN 0
+                             ELSE (SELECT COUNT(*)
                            FROM messages m
                           WHERE m.org_id = c.org_id
                             AND m.conversation_id = c.id
@@ -962,7 +967,7 @@ impl Conversations<'_> {
                                 OR (cr.last_read_message_id IS NULL
                                     AND m.created_at > cr.updated_at)
                             )
-                        )
+                        ) END
                    FROM conversations c
                    LEFT JOIN conversation_reads cr
                      ON cr.conversation_id = c.id
@@ -2509,6 +2514,62 @@ fn agent_is_reserved(
     .map_err(StoreError::from)
 }
 
+fn mark_all_read_on_close(
+    conn: &rusqlite::Connection,
+    org: &str,
+    id: &str,
+    now: i64,
+    admin_actor: Option<&str>,
+) -> TransitionOutcome<()> {
+    let newest: Option<String> = conn
+        .query_row(
+            "SELECT id FROM messages
+              WHERE org_id = ?1 AND conversation_id = ?2
+              ORDER BY id DESC LIMIT 1",
+            params![org, id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(StoreError::from)?;
+    let Some(newest) = newest else {
+        return Ok(());
+    };
+    conn.execute(
+        "UPDATE conversation_reads
+            SET last_read_message_id = ?3, updated_at = ?4
+          WHERE conversation_id = ?2
+            AND (last_read_message_id IS NULL OR last_read_message_id < ?3)",
+        params![org, id, newest, now],
+    )
+    .map_err(StoreError::from)?;
+    let sql = "INSERT OR IGNORE INTO conversation_reads
+            (conversation_id, actor_id, last_read_message_id, updated_at)
+         SELECT ?2, actor_id, ?3, ?4 FROM (
+            SELECT actor_id FROM actor_profiles WHERE org_id = ?1
+            UNION SELECT actor_id FROM department_memberships WHERE org_id = ?1
+            UNION SELECT actor_id FROM conversation_participants WHERE conversation_id = ?2
+            UNION SELECT cr.actor_id FROM conversation_reads cr
+                   JOIN conversations c ON c.id = cr.conversation_id
+                  WHERE c.org_id = ?1
+            UNION SELECT assignee_id FROM conversations
+                  WHERE org_id = ?1 AND id = ?2 AND assignee_id IS NOT NULL
+            UNION SELECT owner_actor_id FROM integrations
+                  WHERE org_id = ?1
+                    AND id = (SELECT integration_id FROM conversations
+                               WHERE org_id = ?1 AND id = ?2)
+                    AND owner_actor_id IS NOT NULL
+            UNION SELECT DISTINCT author_id FROM messages
+                  WHERE org_id = ?1 AND conversation_id = ?2 AND author_id IS NOT NULL
+            UNION SELECT ?5)
+          WHERE actor_id IS NOT NULL AND actor_id <> ''";
+    conn.execute(
+        sql,
+        params![org, id, newest, now, admin_actor.unwrap_or("")],
+    )
+    .map_err(StoreError::from)?;
+    Ok(())
+}
+
 pub(crate) fn close_conversation_conn(
     conn: &rusqlite::Connection,
     org: &str,
@@ -2518,12 +2579,13 @@ pub(crate) fn close_conversation_conn(
     metrics: Option<&crate::metrics::ExecutionMetrics>,
 ) -> TransitionOutcome<bool> {
     let closed = ConversationStatus::Closed.as_text();
-    let (by, reason, actor_kind, actor_id, detail): (
+    let (by, reason, actor_kind, actor_id, detail, read_actor): (
         poph_types::ClosedBy,
         String,
         &'static str,
         String,
         String,
+        Option<String>,
     ) = match &source {
         CloseSource::Admin { actor, expected } => {
             let current: Option<(i64, String)> = conn
@@ -2579,6 +2641,7 @@ pub(crate) fn close_conversation_conn(
                 "admin_token",
                 (*actor).to_owned(),
                 "{}".to_owned(),
+                Some((*actor).to_owned()),
             )
         }
         CloseSource::Agent { agent, reason } => {
@@ -2606,6 +2669,7 @@ pub(crate) fn close_conversation_conn(
                 "system",
                 (*agent).to_owned(),
                 detail,
+                None,
             )
         }
         CloseSource::Inactivity {
@@ -2631,9 +2695,11 @@ pub(crate) fn close_conversation_conn(
                 "system",
                 "auto_close".to_owned(),
                 detail,
+                None,
             )
         }
     };
+    mark_all_read_on_close(conn, org, id, now, read_actor.as_deref())?;
     super::cases::close_case_for_conversation(conn, org, id, by, &reason, now, metrics)?;
     let audit_id = poph_types::AuditId::generate().to_string();
     conn.execute(
