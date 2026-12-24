@@ -11,8 +11,8 @@ use poph_matrix::asset::{self, Asset, AttachmentForAsset, RefusalReason};
 use poph_matrix::client::MatrixClient;
 use poph_matrix::error::{CallError, Classification};
 use poph_matrix::format::{
-    self, Decision, Meaning, MessageForMirror, MessageOrigin, MessageRole, NotMirrorReason,
-    Outbound,
+    self, AttachmentNotice, Decision, Meaning, MessageForMirror, MessageOrigin, MessageRole,
+    NotMirrorReason, Outbound,
 };
 use poph_matrix::rooms::{
     ConversationToRoom, PortError, Provisioner, RoomError, RoomStored, RoomsPort, StoredState,
@@ -775,6 +775,15 @@ impl<D: MatrixTarget> MatrixMirror<D> {
                 steps.clear();
             }
 
+            let attachment_notice = if steps.is_empty() {
+                attachments.first().map(|attachment| AttachmentNotice {
+                    kind: &attachment.kind,
+                    name: &attachment.name,
+                    duration_ms: attachment.duration_ms,
+                })
+            } else {
+                None
+            };
             let decision = format::decide(
                 &self.ids,
                 &MessageForMirror {
@@ -787,6 +796,7 @@ impl<D: MatrixTarget> MatrixMirror<D> {
                     client_identifier: &data.identifier,
                     id_agent: &data.agent,
                     id_integration: data.integration.as_deref(),
+                    attachment: attachment_notice,
                 },
             );
             let failure_reason = match decision {

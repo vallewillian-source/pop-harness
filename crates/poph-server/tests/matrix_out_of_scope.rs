@@ -10,7 +10,10 @@ use poph_matrix::users::Ghost;
 use poph_server::matrix_mirror::{
     AssetSend, MatrixMirror, MatrixTarget, PublishedAsset, RoomNotice,
 };
-use poph_store::{Direction, NewAgent, NewConversation, NewMessage, NewOrg, Origin, Role, Store};
+use poph_store::{
+    Direction, NewAgent, NewChannelAttachment, NewConversation, NewMessage, NewOrg, Origin, Role,
+    Store,
+};
 use poph_types::{AgentId, ConversationId, MatrixConfig, OrgId, UnsupportedContent};
 
 struct Scenario {
@@ -125,6 +128,42 @@ fn client_message(store: &Store, org: OrgId, conversation: ConversationId, text:
             &[],
         )
         .expect("writes the message");
+}
+
+fn client_message_with_attachment(
+    store: &Store,
+    org: OrgId,
+    conversation: ConversationId,
+    name: &str,
+    mime: &str,
+) {
+    store
+        .messages()
+        .write_with_attachments(
+            org,
+            NewMessage {
+                conversation_id: conversation,
+                direction: Direction::Inbound,
+                role: Role::User,
+                origin: Origin::Agent,
+                author_name: None,
+                text: String::new(),
+                attachments_json: "[]".to_owned(),
+                external_id: None,
+                turn_id: None,
+            },
+            &[NewChannelAttachment {
+                name: name.to_owned(),
+                mime: mime.to_owned(),
+                size_bytes: 10,
+                sha256: "a".repeat(64),
+                blob_path: format!("{org}/{}", "a".repeat(64)),
+                extracted_text: None,
+                extraction_status: "skipped",
+                stored_at: None,
+            }],
+        )
+        .expect("writes the message with attachment");
 }
 
 fn agent_message(store: &Store, org: OrgId, conversation: ConversationId, text: &str) {
@@ -386,4 +425,55 @@ async fn history_written_by_attendant_stays_as_text() {
         "only the customer becomes a notice"
     );
     assert_eq!(texts[0].sender, format!("@ph_ag_{agent}:matrix-dev.local"));
+}
+
+#[tokio::test]
+async fn empty_text_audio_attachment_becomes_notice_by_kind_in_room() {
+    let scenario = Scenario::new("audio-no-text");
+    let store = scenario.store();
+    let org = create_org(&store, "d");
+    let agent = create_agent(&store, org);
+    let conversation = create_conversation(&store, org, agent, "+++");
+    store.matrix().enable(org).expect("enables the module");
+    client_message_with_attachment(&store, org, conversation, "voice.ogg", "audio/ogg");
+
+    let fake = Fake::new();
+    let report = mirror(&scenario, Arc::clone(&fake))
+        .cycle()
+        .await
+        .expect("cycle");
+
+    let texts = fake.texts();
+    assert_eq!(texts.len(), 1, "{texts:?}");
+    assert_eq!(texts[0].msgtype, "m.notice");
+    assert_eq!(texts[0].body, "The customer sent an audio message.");
+    assert_eq!(
+        texts[0].sender,
+        format!("@ph_ag_{agent}:matrix-dev.local"),
+        "the notice comes from the agent ghost"
+    );
+    assert_eq!(report.sent, 1);
+    assert_eq!(cursor(&store, org), last_rowid_and_id(&store));
+}
+
+#[tokio::test]
+async fn empty_text_without_attachment_is_not_mirrored() {
+    let scenario = Scenario::new("empty-no-attachment");
+    let store = scenario.store();
+    let org = create_org(&store, "e");
+    let agent = create_agent(&store, org);
+    let conversation = create_conversation(&store, org, agent, "5511977770004");
+    store.matrix().enable(org).expect("enables the module");
+    client_message(&store, org, conversation, "");
+
+    let fake = Fake::new();
+    let report = mirror(&scenario, Arc::clone(&fake))
+        .cycle()
+        .await
+        .expect("cycle");
+
+    assert!(fake.texts().is_empty(), "nothing enters the room");
+    assert_eq!(report.sent, 0);
+    assert_eq!(report.not_mirrored, 1);
+    assert_eq!(cursor(&store, org), last_rowid_and_id(&store));
 }

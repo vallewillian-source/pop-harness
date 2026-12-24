@@ -54,6 +54,15 @@ text: reads the blob (bounded by `poph_matrix::asset::ASSET_BYTES_LIMIT`), uploa
 customer ghost and publishes `m.image`/`m.file` with the `with.<mark>.attachment` block. The customer
 text, when present, is the caption and goes out after the media.
 
+A customer message with no text and an attachment never disappears from the room. When no media step
+represents the attachment (the step could not be built), the loop passes the first attachment's kind,
+name and duration to the formatter, which answers with an `m.notice` through the agent ghost naming the
+kind (`image`, `audio` with its duration, `video` with its duration, `sticker` or `document` with its
+sanitized name); an unknown kind becomes a generic file notice and no content or transcription text is
+included. A message with text keeps the normal path, and the nine exact `UnsupportedContent` history
+sentences keep their existing notice. A message with neither text nor attachment still does not enter
+the room.
+
 What never enters the room, and why:
 
 - attachment above the limit, empty or unreadable on disk: an `m.notice` in the room says why and
