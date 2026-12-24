@@ -6,9 +6,11 @@ use std::time::{Duration, Instant, SystemTime};
 use argon2::Argon2;
 use argon2::password_hash::{PasswordHasher, SaltString};
 use poph_server::{CipherKey, ServerState};
-use poph_store::Store;
-use poph_types::HarnessConfig;
+use poph_store::{
+    AddressBookName, ContactObservation, IntegrationOwner, NewAgent, ObservationSource, Store,
+};
 use poph_types::config::GlobalTokenConfig;
+use poph_types::{HarnessConfig, IntegrationId, OrgId};
 use rand_core::OsRng;
 use reqwest::{Client, Method, StatusCode};
 use serde_json::{Value, json};
@@ -1109,5 +1111,131 @@ async fn backup_preserves_channel_without_assistant_and_conversation() {
             .iter()
             .all(|agent| agent["slug"] != "no-assistant"),
         "{agents}"
+    );
+}
+
+#[tokio::test]
+async fn api_export_omits_personal_contacts_and_records_the_count() {
+    let c = Scenario::new("personal-contacts").await;
+    let org = c.create_org("Org personal", "personal").await;
+    let org_id = org["id"].as_str().unwrap().to_owned();
+    let token = c.create_token(&org_id, "personal").await;
+    let parsed_org: OrgId = org_id.parse().expect("org id");
+    let agent = c
+        .store()
+        .agents()
+        .create(
+            parsed_org,
+            NewAgent {
+                name: "Bia".to_owned(),
+                slug: "bia".to_owned(),
+                ..NewAgent::default()
+            },
+        )
+        .expect("creates the agent");
+    let company: IntegrationId = c
+        .store()
+        .create_org_integration(
+            parsed_org,
+            IntegrationOwner::Agent(agent.id),
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            json!({ "evolution_instance_name": "company" }),
+            None,
+        )
+        .expect("creates company channel")
+        .id
+        .parse()
+        .expect("integration id");
+    let personal: IntegrationId = c
+        .store()
+        .create_org_integration(
+            parsed_org,
+            IntegrationOwner::Member("user:alice".to_owned()),
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            json!({}),
+            None,
+        )
+        .expect("creates personal channel")
+        .id
+        .parse()
+        .expect("integration id");
+    let phone_company = "5511999990901";
+    let phone_personal = "5511999990902";
+    c.store()
+        .contacts()
+        .apply_observations(
+            parsed_org,
+            company,
+            &[ContactObservation {
+                external_key: phone_company.to_owned(),
+                phone: Some(phone_company.to_owned()),
+                alias: None,
+                address_book_name: AddressBookName::Set("Company Secret".to_owned()),
+                business_name: None,
+                profile_name: Some("Company Profile".to_owned()),
+                details: None,
+                source: ObservationSource::Message,
+                line_phone: None,
+                observed_at: 1_800_000_000_000,
+            }],
+        )
+        .expect("applies company contact");
+    c.store()
+        .contacts()
+        .apply_observations(
+            parsed_org,
+            personal,
+            &[ContactObservation {
+                external_key: phone_personal.to_owned(),
+                phone: Some(phone_personal.to_owned()),
+                alias: None,
+                address_book_name: AddressBookName::Set("Personal Secret".to_owned()),
+                business_name: None,
+                profile_name: Some("Personal Profile".to_owned()),
+                details: None,
+                source: ObservationSource::Message,
+                line_phone: None,
+                observed_at: 1_800_000_000_000,
+            }],
+        )
+        .expect("applies personal contact");
+
+    let (status, downloaded) = c
+        .download_backup(&org_id, &token, "?with_conversations=true")
+        .await;
+    assert_eq!(status, StatusCode::OK, "{}", downloaded.text());
+    let document = downloaded.json();
+    assert_eq!(document["personal_contacts_omitted"], 1);
+    let contacts = document["tables"]["channel_contacts"]
+        .as_array()
+        .expect("channel contacts");
+    assert_eq!(contacts.len(), 1);
+    assert_eq!(contacts[0]["integration_id"], company.to_string());
+    let text = downloaded.text();
+    assert!(!text.contains(phone_personal), "personal phone in API file");
+    assert!(
+        !text.contains("Personal Secret"),
+        "personal name in API file"
+    );
+    assert!(
+        !text.contains("Personal Profile"),
+        "personal profile in API file"
+    );
+    assert!(text.contains("Company Secret"));
+
+    let mut altered = document.clone();
+    altered["tables"]["channel_contacts"][0]["id"] = json!("other-id");
+    let bytes = serde_json::to_vec(&altered).expect("serializes");
+    let (status, error) = c.import(&org_id, &token, &bytes).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{error}");
+    let body = error.to_string();
+    assert!(!body.contains(phone_company), "company phone in refusal");
+    assert!(!body.contains("Company Secret"), "company name in refusal");
+    assert!(!body.contains(phone_personal), "personal phone in refusal");
+    assert!(
+        !body.contains("Personal Secret"),
+        "personal name in refusal"
     );
 }

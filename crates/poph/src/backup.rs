@@ -129,6 +129,7 @@ fn export(flag: Option<PathBuf>, environment: &config::Environment, args: Export
         args.with_conversations,
         store.now(),
         &blobs,
+        0,
         &secret_names,
     );
     let bytes = match serde_json::to_vec(&document) {

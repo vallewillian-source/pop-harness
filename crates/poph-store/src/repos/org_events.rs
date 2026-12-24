@@ -22,6 +22,7 @@ pub const EVENT_CONVERSATION_AVATAR: &str = "conversation.avatar";
 pub const EVENT_AGENT_AVATAR: &str = "agent.avatar";
 pub const EVENT_TURN_STARTED: &str = "turn.started";
 pub const EVENT_TURN_FINISHED: &str = "turn.finished";
+pub const EVENT_CONTACTS_CHANGED: &str = "contacts.changed";
 
 pub const LIMIT_EVENTS: usize = 1000;
 
@@ -105,27 +106,38 @@ impl OrgEvents<'_> {
                 "SELECT {COLUMNS_VISIBLE} FROM org_events e
                    LEFT JOIN conversations c ON c.org_id = e.org_id AND c.id = e.conversation_id
                   WHERE e.org_id = ?1 AND e.seq > ?2
-                    AND (?3 IS NULL
-                         OR e.conversation_id IS NULL
-                         OR c.assignee_id = ?3
-                         OR json_extract(e.payload, '$.previous_assignee_id') = ?3
-                         OR json_extract(e.payload, '$.removed_id') = ?3
-                         OR (json_extract(e.payload, '$.channel') = 'internal'
-                             AND json_extract(e.payload, '$.actor_id') = ?3)
-                         OR {owned}
-                         OR (NOT {hidden}
-                             AND e.kind IN ('conversation.updated', 'assignment.changed')
-                             AND json_extract(e.payload, '$.previous_target_department_id')
-                                 IN (SELECT department_id FROM department_memberships
-                                      WHERE org_id = ?1 AND actor_id = ?3))
-                         OR (NOT {hidden}
-                             AND (c.target_department_id IN (
-                                      SELECT department_id FROM department_memberships
-                                       WHERE org_id = ?1 AND actor_id = ?3)
-                                  OR (c.channel = 'internal' AND EXISTS (
-                                      SELECT 1 FROM conversation_participants p
-                                       WHERE p.conversation_id = e.conversation_id
-                                         AND p.actor_id = ?3)))))
+                    AND (
+                         (e.kind = 'contacts.changed'
+                              AND (json_extract(e.payload, '$.scope') = 'org'
+                                   OR EXISTS (
+                                       SELECT 1 FROM integrations ci
+                                        WHERE ci.org_id = e.org_id
+                                          AND ci.id = json_extract(e.payload, '$.integration_id')
+                                          AND (ci.owner_actor_id IS NULL
+                                               OR ci.owner_actor_id = ?3))))
+                         OR (e.kind <> 'contacts.changed'
+                             AND (?3 IS NULL
+                                  OR e.conversation_id IS NULL
+                                  OR c.assignee_id = ?3
+                                  OR json_extract(e.payload, '$.previous_assignee_id') = ?3
+                                  OR json_extract(e.payload, '$.removed_id') = ?3
+                                  OR (json_extract(e.payload, '$.channel') = 'internal'
+                                      AND json_extract(e.payload, '$.actor_id') = ?3)
+                                  OR {owned}
+                                  OR (NOT {hidden}
+                                      AND e.kind IN ('conversation.updated', 'assignment.changed')
+                                      AND json_extract(e.payload, '$.previous_target_department_id')
+                                          IN (SELECT department_id FROM department_memberships
+                                               WHERE org_id = ?1 AND actor_id = ?3))
+                                  OR (NOT {hidden}
+                                      AND (c.target_department_id IN (
+                                               SELECT department_id FROM department_memberships
+                                                WHERE org_id = ?1 AND actor_id = ?3)
+                                           OR (c.channel = 'internal' AND EXISTS (
+                                               SELECT 1 FROM conversation_participants p
+                                                WHERE p.conversation_id = e.conversation_id
+                                                  AND p.actor_id = ?3))))))
+                    )
                   ORDER BY e.seq LIMIT ?4",
                 owned = member.owned_by_actor,
                 hidden = member.owned_by_other,

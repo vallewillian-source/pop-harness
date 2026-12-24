@@ -5,8 +5,8 @@ use std::process::{Command, Output};
 use poph_files::FileConfig;
 use poph_store::backup::OrgSnapshot;
 use poph_store::{
-    Direction, NewChannelAttachment, NewConversation, NewMessage, NewOutboxItem, Role, Store,
-    TurnFinalization,
+    AddressBookName, ContactObservation, Direction, IntegrationOwner, NewChannelAttachment,
+    NewConversation, NewMessage, NewOutboxItem, ObservationSource, Role, Store, TurnFinalization,
 };
 use poph_types::{AgentId, OrgId};
 use serde_json::Value;
@@ -870,4 +870,115 @@ fn imported_blob_lands_in_destination_org_folder() {
         )
         .exists()
     );
+}
+
+#[test]
+fn cli_backup_export_includes_personal_and_company_contacts() {
+    let scenario = Scenario::new("contatos-cli");
+    seed_origin(&scenario);
+    let store = scenario.open_store();
+    let org = store.orgs().by_slug(&scenario.slug).expect("org").id;
+    let agent = agent_by_slug(&store, org, "bia");
+    let company = store
+        .list_integrations(org, agent, poph_store::Page::default())
+        .expect("integrations")
+        .into_iter()
+        .find(|integration| integration.kind == "whatsapp")
+        .expect("company whatsapp channel")
+        .id
+        .parse()
+        .expect("integration id");
+    let personal = store
+        .create_org_integration(
+            org,
+            IntegrationOwner::Member("user:alice".to_owned()),
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            serde_json::json!({}),
+            None,
+        )
+        .expect("personal channel")
+        .id
+        .parse()
+        .expect("integration id");
+    let phone_company = "5511999990801";
+    let phone_personal = "5511999990802";
+    store
+        .contacts()
+        .apply_observations(
+            org,
+            company,
+            &[ContactObservation {
+                external_key: phone_company.to_owned(),
+                phone: Some(phone_company.to_owned()),
+                alias: None,
+                address_book_name: AddressBookName::Set("Company CLI".to_owned()),
+                business_name: None,
+                profile_name: None,
+                details: None,
+                source: ObservationSource::Message,
+                line_phone: None,
+                observed_at: 1_800_000_000_000,
+            }],
+        )
+        .expect("applies company");
+    store
+        .contacts()
+        .apply_observations(
+            org,
+            personal,
+            &[ContactObservation {
+                external_key: phone_personal.to_owned(),
+                phone: Some(phone_personal.to_owned()),
+                alias: None,
+                address_book_name: AddressBookName::Set("Personal CLI".to_owned()),
+                business_name: None,
+                profile_name: None,
+                details: None,
+                source: ObservationSource::Message,
+                line_phone: None,
+                observed_at: 1_800_000_000_000,
+            }],
+        )
+        .expect("applies personal");
+    drop(store);
+
+    let file = scenario.dir.join("contatos.json");
+    scenario.ok_json(&[
+        "--offline",
+        "backup",
+        "export",
+        &scenario.slug,
+        "--out",
+        file.to_str().expect("caminho"),
+        "--with-conversations",
+        "--json",
+    ]);
+    let document: Value =
+        serde_json::from_str(&fs::read_to_string(&file).expect("reads")).expect("json");
+    let contacts = document["tables"]["channel_contacts"]
+        .as_array()
+        .expect("channel contacts");
+    assert_eq!(contacts.len(), 2);
+    assert_eq!(document["personal_contacts_omitted"], 0);
+    let text = serde_json::to_string(&document).expect("serializes");
+    assert!(text.contains(phone_company));
+    assert!(text.contains(phone_personal));
+    assert!(text.contains("Personal CLI"));
+
+    let without_file = scenario.dir.join("sem-contatos.json");
+    scenario.ok_json(&[
+        "--offline",
+        "backup",
+        "export",
+        &scenario.slug,
+        "--out",
+        without_file.to_str().expect("caminho"),
+        "--json",
+    ]);
+    let without: Value =
+        serde_json::from_str(&fs::read_to_string(&without_file).expect("reads")).expect("json");
+    assert!(without["tables"].get("channel_contacts").is_none());
+    assert!(without["tables"].get("org_contacts").is_none());
+    assert!(without["tables"].get("org_contact_origins").is_none());
 }

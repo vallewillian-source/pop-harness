@@ -193,13 +193,13 @@ fn migration_adds_stored_at_and_partial_index_and_keeps_rows() {
     );
 
     let last = HARNESS_MIGRATIONS.last().expect("last migration");
-    assert_eq!(last.name, "0044_attachment_declared_size");
-    assert_eq!(last.version, 44);
+    assert_eq!(last.name, "0045_contacts");
+    assert_eq!(last.version, 45);
     assert_eq!(
         file_version(store.harness_path()).expect("version"),
         Some(harness_target_version())
     );
-    assert_eq!(harness_target_version(), 44);
+    assert_eq!(harness_target_version(), 45);
 
     let conn = connection(store);
     let index_sql: String = conn

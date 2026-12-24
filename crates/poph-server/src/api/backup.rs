@@ -8,7 +8,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use poph_store::StoreError;
-use poph_store::backup::{ImportReport, ImportTarget, ImportUpdates, OrgSnapshot};
+use poph_store::backup::{self, ImportReport, ImportTarget, ImportUpdates, OrgSnapshot};
 use poph_store::backup_document::{self, BackupDocument};
 use poph_types::{DomainError, OrgId};
 use serde::Deserialize;
@@ -113,7 +113,8 @@ fn build_file(
     org: OrgId,
     include_conversations: bool,
 ) -> Result<(Vec<u8>, String), ApiError> {
-    let snapshot = e.store.org_snapshot(org, include_conversations)?;
+    let mut snapshot = e.store.org_snapshot(org, include_conversations)?;
+    let personal_contacts_omitted = backup::omit_personal_contacts(&mut snapshot);
     let blobs = read_blobs(e, &snapshot, org)?;
     let key = e.encryption_key.clone();
     let name_of_secret = move |blob: &[u8]| -> Option<Vec<String>> {
@@ -125,6 +126,7 @@ fn build_file(
         include_conversations,
         e.store.now(),
         &blobs,
+        personal_contacts_omitted,
         &name_of_secret,
     );
     let bytes = serde_json::to_vec(&document).map_err(|_| {

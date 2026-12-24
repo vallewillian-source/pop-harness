@@ -1,0 +1,1042 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
+
+use poph_store::migrations::{HARNESS_MIGRATIONS, migrate};
+use poph_store::{
+    AddressBookName, ContactAccess, ContactListFilter, ContactObservation, ContactSyncState,
+    InboundContact, IntegrationAgentChange, IntegrationOwner, NewAgent, NewDepartment, NewOrg,
+    ObservationSource, Store, harness_target_version, record_inbound,
+};
+use poph_types::{AgentId, DepartmentId, IntegrationId, OrgId};
+use rusqlite::Connection;
+use serde_json::json;
+
+const T0: i64 = 1_800_000_000_000;
+const HOUR: i64 = 3_600_000;
+
+struct Scenario {
+    folder: PathBuf,
+    store: Option<Store>,
+}
+
+impl Scenario {
+    fn new(label: &str) -> Self {
+        static COUNTER: AtomicUsize = AtomicUsize::new(0);
+        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
+        let folder =
+            std::env::temp_dir().join(format!("poph-contacts-{label}-{}-{n}", std::process::id()));
+        let _ = fs::remove_dir_all(&folder);
+        fs::create_dir_all(&folder).expect("creates the test folder");
+        let clock = Arc::new(AtomicI64::new(T0));
+        let store = open_store(&folder, clock);
+        Self {
+            folder,
+            store: Some(store),
+        }
+    }
+
+    fn store(&self) -> &Store {
+        self.store.as_ref().expect("live store")
+    }
+
+    fn org(&self, slug: &str) -> OrgId {
+        self.store()
+            .orgs()
+            .create(NewOrg {
+                name: format!("Org {slug}"),
+                slug: slug.to_owned(),
+                config_json: String::new(),
+            })
+            .expect("creates the org")
+            .id
+    }
+
+    fn agent(&self, org: OrgId, slug: &str, default_department: Option<DepartmentId>) -> AgentId {
+        self.store()
+            .agents()
+            .create(
+                org,
+                NewAgent {
+                    name: format!("Agent {slug}"),
+                    slug: slug.to_owned(),
+                    default_department,
+                    ..NewAgent::default()
+                },
+            )
+            .expect("creates the agent")
+            .id
+    }
+
+    fn department(&self, org: OrgId, name: &str) -> DepartmentId {
+        self.store()
+            .departments()
+            .create(
+                org,
+                NewDepartment {
+                    name: name.to_owned(),
+                    description: String::new(),
+                },
+            )
+            .expect("creates the department")
+            .id
+    }
+
+    fn company_channel(&self, org: OrgId, agent: AgentId, instance: &str) -> IntegrationId {
+        self.store()
+            .create_org_integration(
+                org,
+                IntegrationOwner::Agent(agent),
+                "whatsapp".to_owned(),
+                "active".to_owned(),
+                json!({ "evolution_instance_name": instance }),
+                None,
+            )
+            .expect("creates the company channel")
+            .id
+            .parse()
+            .expect("integration id")
+    }
+
+    fn personal_channel(&self, org: OrgId, owner: &str) -> IntegrationId {
+        self.store()
+            .create_org_integration(
+                org,
+                IntegrationOwner::Member(owner.to_owned()),
+                "whatsapp".to_owned(),
+                "active".to_owned(),
+                json!({}),
+                None,
+            )
+            .expect("creates the personal channel")
+            .id
+            .parse()
+            .expect("integration id")
+    }
+}
+
+impl Drop for Scenario {
+    fn drop(&mut self) {
+        self.store = None;
+        let _ = fs::remove_dir_all(&self.folder);
+    }
+}
+
+fn open_store(folder: &Path, clock: Arc<AtomicI64>) -> Store {
+    Store::open_at(&folder.join("harness.db"), &folder.join("rag.db"))
+        .expect("opens the database")
+        .with_clock(Arc::new(move || clock.load(Ordering::SeqCst)))
+}
+
+fn db(scenario: &Scenario) -> Connection {
+    let conn = Connection::open(scenario.folder.join("harness.db")).expect("opens the database");
+    conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;")
+        .expect("pragmas");
+    conn
+}
+
+fn scalar(scenario: &Scenario, sql: &str, params: &[&str]) -> i64 {
+    db(scenario)
+        .query_row(sql, rusqlite::params_from_iter(params.iter()), |row| {
+            row.get(0)
+        })
+        .expect("counts")
+}
+
+fn observation(key: &str, phone: Option<&str>, at: i64) -> ContactObservation {
+    ContactObservation {
+        external_key: key.to_owned(),
+        phone: phone.map(str::to_owned),
+        alias: None,
+        address_book_name: AddressBookName::Keep,
+        business_name: None,
+        profile_name: None,
+        details: None,
+        source: ObservationSource::Snapshot,
+        line_phone: None,
+        observed_at: at,
+    }
+}
+
+fn inbound<'a>(
+    org: OrgId,
+    integration: IntegrationId,
+    key: &'a str,
+    phone: Option<&'a str>,
+    name: Option<&'a str>,
+    at: i64,
+) -> InboundContact<'a> {
+    InboundContact {
+        org_id: org,
+        integration_id: integration,
+        external_key: key,
+        phone,
+        alias: None,
+        profile_name: name,
+        line_phone: None,
+        observed_at: at,
+    }
+}
+
+fn list_channel(
+    store: &Store,
+    org: OrgId,
+    access: &ContactAccess,
+    integration: IntegrationId,
+) -> poph_store::ContactList {
+    store
+        .contacts()
+        .list(
+            org,
+            access,
+            &ContactListFilter {
+                integration_id: Some(integration),
+                limit: 200,
+                ..ContactListFilter::default()
+            },
+        )
+        .expect("lists channel contacts")
+}
+
+fn list_org(store: &Store, org: OrgId, access: &ContactAccess) -> poph_store::ContactList {
+    store
+        .contacts()
+        .list(
+            org,
+            access,
+            &ContactListFilter {
+                limit: 200,
+                ..ContactListFilter::default()
+            },
+        )
+        .expect("lists org contacts")
+}
+
+#[test]
+fn migration_44_to_45_creates_contact_tables_and_preserves_counts() {
+    let last = HARNESS_MIGRATIONS.last().expect("last migration");
+    assert_eq!(last.name, "0045_contacts");
+    assert_eq!(last.version, 45);
+    assert_eq!(harness_target_version(), 45);
+
+    let folder =
+        std::env::temp_dir().join(format!("poph-contacts-migration-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).expect("folder");
+    let path = folder.join("harness.db");
+    let conn = Connection::open(&path).expect("old database");
+    conn.pragma_update(None, "foreign_keys", "ON")
+        .expect("pragma");
+    let up_to_44: Vec<_> = HARNESS_MIGRATIONS
+        .iter()
+        .copied()
+        .filter(|migration| migration.version <= 44)
+        .collect();
+    migrate(&conn, "harness.db", &path, &up_to_44, 1).expect("migrates to 44");
+    conn.execute(
+        "INSERT INTO orgs (id, name, slug, created_at, updated_at)
+         VALUES ('org-old', 'Org', 'org-old', 1, 1)",
+        [],
+    )
+    .expect("old org");
+    conn.execute(
+        "INSERT INTO agents (id, org_id, name, slug, provider, model, created_at, updated_at)
+         VALUES ('agent-old', 'org-old', 'Agent', 'agent-old', 'antigravity2api', 'gemini', 1, 1)",
+        [],
+    )
+    .expect("old agent");
+    conn.execute(
+        "INSERT INTO integrations (id, org_id, agent_id, kind, config_json, created_at, updated_at)
+         VALUES ('integ-old', 'org-old', 'agent-old', 'whatsapp', '{}', 1, 1)",
+        [],
+    )
+    .expect("old integration");
+    conn.execute(
+        "INSERT INTO conversations (id, org_id, agent_id, integration_id, channel, external_peer, created_at, updated_at)
+         VALUES ('conv-old', 'org-old', 'agent-old', 'integ-old', 'whatsapp', '5511000000000', 1, 1)",
+        [],
+    )
+    .expect("old conversation");
+    conn.execute(
+        "INSERT INTO messages (id, org_id, conversation_id, direction, role, text, created_at)
+         VALUES ('msg-old', 'org-old', 'conv-old', 'in', 'user', 'hello', 1)",
+        [],
+    )
+    .expect("old message");
+    let counts_before: (i64, i64, i64, i64) = conn
+        .query_row(
+            "SELECT (SELECT COUNT(*) FROM orgs), (SELECT COUNT(*) FROM integrations),
+                    (SELECT COUNT(*) FROM conversations), (SELECT COUNT(*) FROM messages)",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .expect("counts");
+    let report = migrate(&conn, "harness.db", &path, HARNESS_MIGRATIONS, 2).expect("migrates");
+    assert_eq!(report.version_before, 44);
+    assert_eq!(report.version_after, 45);
+    assert_eq!(report.applied.len(), 1);
+    assert_eq!(report.applied[0].name, "0045_contacts");
+    let counts_after: (i64, i64, i64, i64) = conn
+        .query_row(
+            "SELECT (SELECT COUNT(*) FROM orgs), (SELECT COUNT(*) FROM integrations),
+                    (SELECT COUNT(*) FROM conversations), (SELECT COUNT(*) FROM messages)",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .expect("counts");
+    assert_eq!(counts_before, counts_after);
+    for table in [
+        "channel_contacts",
+        "channel_contact_sync",
+        "org_contacts",
+        "org_contact_origins",
+    ] {
+        let sql: String = conn
+            .query_row(
+                "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?1",
+                [table],
+                |row| row.get(0),
+            )
+            .expect("contact table");
+        assert!(sql.contains("STRICT"), "{table} should be STRICT");
+        assert!(sql.contains("org_id"), "{table} should carry org_id");
+    }
+    drop(conn);
+    let store = Store::open_at(&folder.join("harness.db"), &folder.join("rag.db"))
+        .expect("database opens at 45");
+    assert_eq!(
+        poph_store::file_version(store.harness_path()).expect("version"),
+        Some(45)
+    );
+    let _ = fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn names_follow_saved_then_business_then_profile_and_ignore_older_observations() {
+    let scenario = Scenario::new("names");
+    let org = scenario.org("names");
+    let agent = scenario.agent(org, "bia", None);
+    let integration = scenario.company_channel(org, agent, "line");
+    let store = scenario.store();
+    let mut first = observation("5511000000001", Some("5511000000001"), T0);
+    first.address_book_name = AddressBookName::Set("Agenda".to_owned());
+    first.business_name = Some("Empresa".to_owned());
+    first.profile_name = Some("Perfil".to_owned());
+    store
+        .contacts()
+        .apply_observations(org, integration, &[first.clone()])
+        .expect("applies");
+    let listed = list_channel(store, org, &ContactAccess::wide("user:boss"), integration);
+    let item = &listed.items[0];
+    assert_eq!(item.name, "Agenda");
+    assert_eq!(item.letter, "A");
+
+    let mut message = observation("5511000000001", Some("5511000000001"), T0 + HOUR);
+    message.source = ObservationSource::Message;
+    message.profile_name = Some("Nome da Mensagem".to_owned());
+    store
+        .contacts()
+        .apply_observations(org, integration, &[message])
+        .expect("applies message");
+    let listed = list_channel(store, org, &ContactAccess::wide("user:boss"), integration);
+    assert_eq!(listed.items[0].name, "Agenda");
+
+    let mut snapshot = observation("5511000000001", Some("5511000000001"), T0 + HOUR);
+    snapshot.profile_name = Some("Outro Perfil".to_owned());
+    store
+        .contacts()
+        .apply_observations(org, integration, &[snapshot])
+        .expect("applies snapshot");
+    let listed = list_channel(store, org, &ContactAccess::wide("user:boss"), integration);
+    assert_eq!(listed.items[0].name, "Agenda");
+
+    let mut older = observation("5511000000001", Some("5511000000001"), T0 - HOUR);
+    older.address_book_name = AddressBookName::Set("Antigo".to_owned());
+    store
+        .contacts()
+        .apply_observations(org, integration, &[older])
+        .expect("applies older");
+    let listed = list_channel(store, org, &ContactAccess::wide("user:boss"), integration);
+    assert_eq!(listed.items[0].name, "Agenda");
+
+    let mut clear = observation("5511000000001", Some("5511000000001"), T0 + 2 * HOUR);
+    clear.address_book_name = AddressBookName::Clear;
+    store
+        .contacts()
+        .apply_observations(org, integration, &[clear])
+        .expect("clears");
+    let listed = list_channel(store, org, &ContactAccess::wide("user:boss"), integration);
+    assert_eq!(listed.items[0].name, "Empresa");
+
+    let mut second = observation("5511000000002", Some("5511000000002"), T0);
+    second.address_book_name = AddressBookName::Set("Agenda Dois".to_owned());
+    second.profile_name = Some("Perfil Dois".to_owned());
+    store
+        .contacts()
+        .apply_observations(org, integration, &[second])
+        .expect("applies second");
+    let mut clear_second = observation("5511000000002", Some("5511000000002"), T0 + HOUR);
+    clear_second.address_book_name = AddressBookName::Clear;
+    store
+        .contacts()
+        .apply_observations(org, integration, &[clear_second])
+        .expect("clears second");
+    let listed = list_channel(store, org, &ContactAccess::wide("user:boss"), integration);
+    let second_item = listed
+        .items
+        .iter()
+        .find(|item| item.phone.as_deref() == Some("5511000000002"))
+        .expect("second contact");
+    assert_eq!(second_item.name, "Perfil Dois");
+
+    let mut same_number = observation("5511000000003", Some("5511000000003"), T0);
+    same_number.address_book_name = AddressBookName::Set("+55 11 00000-0003".to_owned());
+    same_number.profile_name = Some("Nome Igual".to_owned());
+    store
+        .contacts()
+        .apply_observations(org, integration, &[same_number])
+        .expect("applies number name");
+    let listed = list_channel(store, org, &ContactAccess::wide("user:boss"), integration);
+    let third = listed
+        .items
+        .iter()
+        .find(|item| item.phone.as_deref() == Some("5511000000003"))
+        .expect("third contact");
+    assert_eq!(third.name, "Nome Igual");
+}
+
+#[test]
+fn lid_that_gains_phone_merges_channel_and_org_in_any_order() {
+    let scenario = Scenario::new("lid");
+    let org = scenario.org("lid");
+    let agent = scenario.agent(org, "bia", None);
+    let integration = scenario.company_channel(org, agent, "line");
+    let store = scenario.store();
+    let lid = "123456789@lid";
+    let phone = "5511999990001";
+    {
+        let conn = db(&scenario);
+        record_inbound(
+            &conn,
+            inbound(org, integration, lid, None, Some("Lid Name"), T0),
+        )
+        .expect("records inbound");
+    }
+    let mut merge = observation(lid, Some(phone), T0 + HOUR);
+    merge.alias = Some(lid.to_owned());
+    merge.source = ObservationSource::AddressBookEvent;
+    merge.address_book_name = AddressBookName::Set("Agenda Lid".to_owned());
+    store
+        .contacts()
+        .apply_observations(org, integration, &[merge.clone()])
+        .expect("merges");
+    store
+        .contacts()
+        .apply_observations(org, integration, &[merge])
+        .expect("repeats");
+    assert_eq!(
+        scalar(&scenario, "SELECT COUNT(*) FROM channel_contacts", &[]),
+        1
+    );
+    assert_eq!(
+        scalar(&scenario, "SELECT COUNT(*) FROM org_contacts", &[]),
+        1
+    );
+    assert_eq!(
+        scalar(&scenario, "SELECT COUNT(*) FROM org_contact_origins", &[]),
+        1
+    );
+    let channel = list_channel(store, org, &ContactAccess::wide("user:boss"), integration);
+    assert_eq!(channel.items[0].phone.as_deref(), Some(phone));
+    assert_eq!(channel.items[0].name, "Agenda Lid");
+    let updated_before: String = db(&scenario)
+        .query_row(
+            "SELECT updated_at || ':' || last_seen_at FROM channel_contacts",
+            [],
+            |row| row.get(0),
+        )
+        .expect("dates");
+    store
+        .contacts()
+        .apply_observations(
+            org,
+            integration,
+            &[observation(lid, Some(phone), T0 + HOUR)],
+        )
+        .expect("repeat unchanged");
+    let updated_after: String = db(&scenario)
+        .query_row(
+            "SELECT updated_at || ':' || last_seen_at FROM channel_contacts",
+            [],
+            |row| row.get(0),
+        )
+        .expect("dates");
+    assert_eq!(updated_before, updated_after);
+    let org_list = list_org(store, org, &ContactAccess::wide("user:boss"));
+    assert_eq!(org_list.total, 1);
+    assert_eq!(org_list.items[0].name, "Agenda Lid");
+    assert_eq!(
+        scalar(
+            &scenario,
+            "SELECT COUNT(*) FROM org_contacts WHERE identity = ?1",
+            &[&format!("phone:{phone}")]
+        ),
+        1
+    );
+
+    let scenario2 = Scenario::new("lid-phone-first");
+    let org = scenario2.org("lid-phone-first");
+    let agent = scenario2.agent(org, "bia", None);
+    let integration = scenario2.company_channel(org, agent, "line");
+    let store = scenario2.store();
+    let mut phone_first = observation(phone, Some(phone), T0);
+    phone_first.alias = Some(lid.to_owned());
+    phone_first.source = ObservationSource::Message;
+    phone_first.profile_name = Some("Phone First".to_owned());
+    store
+        .contacts()
+        .apply_observations(org, integration, &[phone_first])
+        .expect("applies phone first");
+    let mut lid_only = observation(lid, None, T0 + HOUR);
+    lid_only.profile_name = Some("Lid Later".to_owned());
+    store
+        .contacts()
+        .apply_observations(org, integration, &[lid_only])
+        .expect("applies lid later");
+    assert_eq!(
+        scalar(&scenario2, "SELECT COUNT(*) FROM channel_contacts", &[]),
+        1
+    );
+    assert_eq!(
+        scalar(&scenario2, "SELECT COUNT(*) FROM org_contacts", &[]),
+        1
+    );
+    assert_eq!(
+        scalar(&scenario2, "SELECT COUNT(*) FROM org_contact_origins", &[]),
+        1
+    );
+    let channel = list_channel(store, org, &ContactAccess::wide("user:boss"), integration);
+    assert_eq!(channel.items.len(), 1);
+    assert_eq!(channel.items[0].phone.as_deref(), Some(phone));
+}
+
+#[test]
+fn same_person_in_two_channels_is_one_org_contact_with_two_origins() {
+    let scenario = Scenario::new("two-channels");
+    let org = scenario.org("two");
+    let agent_one = scenario.agent(org, "one", None);
+    let agent_two = scenario.agent(org, "two", None);
+    let first = scenario.company_channel(org, agent_one, "first");
+    let second = scenario.company_channel(org, agent_two, "second");
+    let store = scenario.store();
+    let phone = "5511999990002";
+    {
+        let conn = db(&scenario);
+        record_inbound(
+            &conn,
+            inbound(org, first, phone, Some(phone), Some("Ana"), T0),
+        )
+        .expect("records first");
+        record_inbound(
+            &conn,
+            inbound(org, second, phone, Some(phone), Some("Ana"), T0 + HOUR),
+        )
+        .expect("records second");
+    }
+    assert_eq!(
+        scalar(&scenario, "SELECT COUNT(*) FROM org_contacts", &[]),
+        1
+    );
+    assert_eq!(
+        scalar(&scenario, "SELECT COUNT(*) FROM org_contact_origins", &[]),
+        2
+    );
+    let orgs = list_org(store, org, &ContactAccess::wide("user:boss"));
+    assert_eq!(orgs.total, 1);
+    assert_eq!(orgs.items[0].origins.len(), 2);
+    assert!(!orgs.items[0].origins[0].label.is_empty());
+    store
+        .delete_org_integration(org, first)
+        .expect("deletes first channel");
+    assert_eq!(
+        scalar(
+            &scenario,
+            "SELECT COUNT(*) FROM channel_contacts WHERE integration_id = ?1",
+            &[&first.to_string()]
+        ),
+        0
+    );
+    assert_eq!(
+        scalar(
+            &scenario,
+            "SELECT COUNT(*) FROM channel_contact_sync WHERE integration_id = ?1",
+            &[&first.to_string()]
+        ),
+        0
+    );
+    let orgs = list_org(store, org, &ContactAccess::wide("user:boss"));
+    assert_eq!(orgs.total, 1);
+    assert_eq!(orgs.items[0].origins.len(), 2);
+    assert!(
+        orgs.items[0]
+            .origins
+            .iter()
+            .any(|origin| origin.integration_id.is_none())
+    );
+    store
+        .delete_org_integration(org, second)
+        .expect("deletes second channel");
+    let orgs = list_org(store, org, &ContactAccess::wide("user:boss"));
+    assert_eq!(orgs.total, 1);
+    assert_eq!(orgs.items[0].origins.len(), 2);
+    assert!(
+        orgs.items[0]
+            .origins
+            .iter()
+            .all(|origin| origin.integration_id.is_none())
+    );
+    let operator = list_org(store, org, &ContactAccess::operator("user:op", Vec::new()));
+    assert_eq!(operator.total, 0);
+}
+
+#[test]
+fn order_letters_and_offsets_cover_accents_emoji_numbers_and_empty() {
+    let scenario = Scenario::new("order");
+    let org = scenario.org("order");
+    let agent = scenario.agent(org, "bia", None);
+    let integration = scenario.company_channel(org, agent, "line");
+    let store = scenario.store();
+    let rows = [
+        ("5511000000010", Some("5511000000010"), Some("Ágata")),
+        ("5511000000011", Some("5511000000011"), Some("ana")),
+        ("5511000000012", Some("5511000000012"), Some("Bruno")),
+        ("5511000000013", Some("5511000000013"), Some("123 Loja")),
+        ("5511000000014", Some("5511000000014"), Some("😀 Emoji")),
+        ("5511000000015", Some("5511000000015"), None),
+    ];
+    for (index, (key, phone, name)) in rows.iter().enumerate() {
+        let mut observation = observation(key, *phone, T0 + index as i64);
+        observation.profile_name = name.map(str::to_owned);
+        store
+            .contacts()
+            .apply_observations(org, integration, &[observation])
+            .expect("applies");
+    }
+    let listed = list_channel(store, org, &ContactAccess::wide("user:boss"), integration);
+    assert_eq!(listed.total, 6);
+    assert_eq!(listed.letters.len(), 3);
+    assert_eq!(listed.letters[0].letter, "A");
+    assert_eq!(listed.letters[0].count, 2);
+    assert_eq!(listed.letters[0].offset, 0);
+    assert_eq!(listed.letters[1].letter, "B");
+    assert_eq!(listed.letters[1].count, 1);
+    assert_eq!(listed.letters[1].offset, 2);
+    assert_eq!(listed.letters[2].letter, "#");
+    assert_eq!(listed.letters[2].count, 3);
+    assert_eq!(listed.letters[2].offset, 3);
+    assert_eq!(listed.items[0].name, "Ágata");
+    assert_eq!(listed.items[1].name, "ana");
+    assert_eq!(listed.items[2].name, "Bruno");
+    assert_eq!(listed.items[3].letter, "#");
+    assert_eq!(listed.items[4].letter, "#");
+    assert_eq!(listed.items[5].letter, "#");
+    for letter in &listed.letters {
+        let offset = usize::try_from(letter.offset).expect("offset");
+        assert_eq!(listed.items[offset].letter, letter.letter);
+        assert!(
+            listed.items[..offset]
+                .iter()
+                .all(|item| item.letter != letter.letter)
+        );
+    }
+    let searched = store
+        .contacts()
+        .list(
+            org,
+            &ContactAccess::wide("user:boss"),
+            &ContactListFilter {
+                integration_id: Some(integration),
+                query: Some("agata".to_owned()),
+                limit: 200,
+                ..ContactListFilter::default()
+            },
+        )
+        .expect("searches");
+    assert_eq!(searched.total, 1);
+    assert_eq!(searched.items[0].name, "Ágata");
+    let digits = store
+        .contacts()
+        .list(
+            org,
+            &ContactAccess::wide("user:boss"),
+            &ContactListFilter {
+                integration_id: Some(integration),
+                query: Some("0000012".to_owned()),
+                limit: 200,
+                ..ContactListFilter::default()
+            },
+        )
+        .expect("searches phone");
+    assert_eq!(digits.total, 1);
+    assert_eq!(digits.items[0].name, "Bruno");
+}
+
+#[test]
+fn two_orgs_with_the_same_phone_do_not_mix() {
+    let scenario = Scenario::new("two-orgs");
+    let org_a = scenario.org("org-a");
+    let org_b = scenario.org("org-b");
+    let agent_a = scenario.agent(org_a, "agent-a", None);
+    let agent_b = scenario.agent(org_b, "agent-b", None);
+    let integration_a = scenario.company_channel(org_a, agent_a, "line-a");
+    let integration_b = scenario.company_channel(org_b, agent_b, "line-b");
+    let store = scenario.store();
+    let phone = "5511999990009";
+    {
+        let conn = db(&scenario);
+        record_inbound(
+            &conn,
+            inbound(org_a, integration_a, phone, Some(phone), Some("A"), T0),
+        )
+        .expect("records a");
+        record_inbound(
+            &conn,
+            inbound(org_b, integration_b, phone, Some(phone), Some("B"), T0),
+        )
+        .expect("records b");
+    }
+    assert_eq!(
+        scalar(
+            &scenario,
+            "SELECT COUNT(*) FROM org_contacts WHERE org_id = ?1",
+            &[&org_a.to_string()]
+        ),
+        1
+    );
+    assert_eq!(
+        scalar(
+            &scenario,
+            "SELECT COUNT(*) FROM org_contacts WHERE org_id = ?1",
+            &[&org_b.to_string()]
+        ),
+        1
+    );
+    let a = list_org(store, org_a, &ContactAccess::wide("user:boss"));
+    let b = list_org(store, org_b, &ContactAccess::wide("user:boss"));
+    assert_eq!(a.total, 1);
+    assert_eq!(b.total, 1);
+    assert_ne!(a.items[0].id, b.items[0].id);
+    assert_eq!(a.items[0].name, "A");
+    assert_eq!(b.items[0].name, "B");
+    assert_eq!(
+        list_org(store, org_a, &ContactAccess::wide("user:boss")).items[0]
+            .origins
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn personal_line_is_invisible_to_manager_operator_and_reader_in_lists_and_events() {
+    let scenario = Scenario::new("privacy");
+    let org = scenario.org("privacy");
+    let integration = scenario.personal_channel(org, "user:alice");
+    let store = scenario.store();
+    let phone = "5511999990011";
+    {
+        let conn = db(&scenario);
+        record_inbound(
+            &conn,
+            inbound(org, integration, phone, Some(phone), Some("Personal"), T0),
+        )
+        .expect("records");
+    }
+    let owner = list_channel(store, org, &ContactAccess::wide("user:alice"), integration);
+    assert_eq!(owner.total, 1);
+    assert_eq!(owner.items.len(), 1);
+    assert_eq!(owner.letters.len(), 1);
+    for access in [
+        ContactAccess::wide("user:manager"),
+        ContactAccess::operator("user:operator", Vec::new()),
+        ContactAccess::wide("user:reader"),
+    ] {
+        let listed = list_channel(store, org, &access, integration);
+        assert_eq!(listed.total, 0);
+        assert!(listed.items.is_empty());
+        assert!(listed.letters.is_empty());
+        let orgs = list_org(store, org, &access);
+        assert_eq!(orgs.total, 0);
+        assert!(orgs.items.is_empty());
+        assert!(orgs.letters.is_empty());
+    }
+    let events = |viewer: Option<&str>| {
+        store
+            .org_events()
+            .list_visible_since(org, viewer, None, 100)
+            .expect("lists events")
+            .into_iter()
+            .filter(|event| event.kind == poph_store::EVENT_CONTACTS_CHANGED)
+            .collect::<Vec<_>>()
+    };
+    assert!(events(Some("user:manager")).is_empty());
+    assert!(events(Some("user:operator")).is_empty());
+    assert!(events(Some("user:reader")).is_empty());
+    assert!(events(None).is_empty());
+    let visible_owner = events(Some("user:alice"));
+    assert_eq!(visible_owner.len(), 1);
+    let payload: serde_json::Value =
+        serde_json::from_str(&visible_owner[0].payload).expect("payload");
+    assert_eq!(payload["scope"], "channel");
+    assert_eq!(payload["integration_id"], integration.to_string());
+    assert_eq!(payload.as_object().expect("object").len(), 2);
+    let all = store
+        .org_events()
+        .list_since(org, None, 100)
+        .expect("all events")
+        .into_iter()
+        .filter(|event| event.kind == poph_store::EVENT_CONTACTS_CHANGED)
+        .count();
+    assert_eq!(all, 1);
+}
+
+#[test]
+fn owner_change_clears_the_channel_list_and_pauses_the_channel() {
+    let scenario = Scenario::new("owner-change");
+    let org = scenario.org("owner");
+    let integration = scenario.personal_channel(org, "user:alice");
+    let store = scenario.store();
+    let phone = "5511999990022";
+    {
+        let conn = db(&scenario);
+        record_inbound(
+            &conn,
+            inbound(org, integration, phone, Some(phone), Some("Lid"), T0),
+        )
+        .expect("records");
+    }
+    assert_eq!(
+        list_channel(store, org, &ContactAccess::wide("user:alice"), integration).total,
+        1
+    );
+    let current = store
+        .get_org_integration(org, integration)
+        .expect("reads channel");
+    store
+        .change_integration_agent(
+            org,
+            integration,
+            IntegrationAgentChange {
+                target: None,
+                owner_target: Some(IntegrationOwner::Member("user:bob".to_owned())),
+                department: None,
+                expected_version: current.version,
+                require_disconnected: false,
+                status: None,
+                configuration: None,
+                secrets: None,
+                actor_kind: "admin_token",
+                actor_id: "token-1",
+            },
+        )
+        .expect("changes owner");
+    assert_eq!(
+        scalar(
+            &scenario,
+            "SELECT COUNT(*) FROM channel_contacts WHERE integration_id = ?1",
+            &[&integration.to_string()]
+        ),
+        0
+    );
+    let state: ContactSyncState = store
+        .contacts()
+        .sync_state(org, integration)
+        .expect("sync state");
+    assert!(state.paused);
+    assert_eq!(state.state, "paused");
+    assert_eq!(
+        list_channel(store, org, &ContactAccess::wide("user:alice"), integration).total,
+        0
+    );
+    assert_eq!(
+        list_channel(store, org, &ContactAccess::wide("user:bob"), integration).total,
+        0
+    );
+}
+
+#[test]
+fn channel_with_department_is_hidden_from_operator_outside_it() {
+    let scenario = Scenario::new("department");
+    let org = scenario.org("department");
+    let department = scenario.department(org, "Support");
+    let agent = scenario.agent(org, "bia", Some(department));
+    let integration = scenario.company_channel(org, agent, "line");
+    let store = scenario.store();
+    let phone = "5511999990033";
+    {
+        let conn = db(&scenario);
+        record_inbound(
+            &conn,
+            inbound(org, integration, phone, Some(phone), Some("Dept"), T0),
+        )
+        .expect("records");
+    }
+    let inside = list_channel(
+        store,
+        org,
+        &ContactAccess::operator("user:inside", vec![department]),
+        integration,
+    );
+    assert_eq!(inside.total, 1);
+    let outside = list_channel(
+        store,
+        org,
+        &ContactAccess::operator("user:outside", Vec::new()),
+        integration,
+    );
+    assert_eq!(outside.total, 0);
+    let org_inside = list_org(
+        store,
+        org,
+        &ContactAccess::operator("user:inside", vec![department]),
+    );
+    assert_eq!(org_inside.total, 1);
+    let org_outside = list_org(
+        store,
+        org,
+        &ContactAccess::operator("user:outside", Vec::new()),
+    );
+    assert_eq!(org_outside.total, 0);
+    let wide = list_org(store, org, &ContactAccess::wide("user:boss"));
+    assert_eq!(wide.total, 1);
+    let open_agent = scenario.agent(org, "open", None);
+    let open_channel = scenario.company_channel(org, open_agent, "open");
+    {
+        let conn = db(&scenario);
+        record_inbound(
+            &conn,
+            inbound(
+                org,
+                open_channel,
+                phone,
+                Some(phone),
+                Some("Dept"),
+                T0 + HOUR,
+            ),
+        )
+        .expect("records in open channel");
+    }
+    let org_outside = list_org(
+        store,
+        org,
+        &ContactAccess::operator("user:outside", Vec::new()),
+    );
+    assert_eq!(org_outside.total, 1);
+    assert_eq!(org_outside.items[0].origins.len(), 1);
+    assert_eq!(
+        org_outside.items[0].origins[0].integration_id,
+        Some(open_channel)
+    );
+    let org_inside = list_org(
+        store,
+        org,
+        &ContactAccess::operator("user:inside", vec![department]),
+    );
+    assert_eq!(org_inside.total, 1);
+    assert_eq!(org_inside.items[0].origins.len(), 2);
+}
+
+#[test]
+fn sync_reservation_respects_pause_deadline_and_manual_request() {
+    let scenario = Scenario::new("reserve");
+    let org = scenario.org("reserve");
+    let agent = scenario.agent(org, "bia", None);
+    let integration = scenario.company_channel(org, agent, "line");
+    let store = scenario.store();
+    let first = store
+        .contacts()
+        .reserve_sync(org, integration, T0, 60_000)
+        .expect("reserves");
+    assert!(first.is_some());
+    let second = store
+        .contacts()
+        .reserve_sync(org, integration, T0 + 1_000, 60_000)
+        .expect("does not reserve twice");
+    assert!(second.is_none());
+    store
+        .contacts()
+        .finish_sync(
+            org,
+            integration,
+            poph_store::SyncCompletion {
+                ok: true,
+                total: 5,
+                hidden: 1,
+                error_code: None,
+            },
+            T0 + 2_000,
+        )
+        .expect("finishes");
+    let state = store
+        .contacts()
+        .sync_state(org, integration)
+        .expect("state");
+    assert_eq!(state.state, "ok");
+    assert_eq!(state.total, 5);
+    assert_eq!(state.hidden, 1);
+    assert_eq!(state.last_completed_at, Some(T0 + 2_000));
+    let after_finish = store
+        .contacts()
+        .reserve_sync(org, integration, T0 + 3_000, 60_000)
+        .expect("reserves again");
+    assert!(after_finish.is_some());
+    store
+        .contacts()
+        .finish_sync(
+            org,
+            integration,
+            poph_store::SyncCompletion {
+                ok: false,
+                total: 0,
+                hidden: 0,
+                error_code: Some("evolution_unavailable"),
+            },
+            T0 + 4_000,
+        )
+        .expect("finishes with error");
+    let error_state = store
+        .contacts()
+        .sync_state(org, integration)
+        .expect("state");
+    assert_eq!(error_state.state, "error");
+    assert_eq!(
+        error_state.error_code.as_deref(),
+        Some("evolution_unavailable")
+    );
+    store
+        .contacts()
+        .set_paused(org, integration, true, T0 + 5_000)
+        .expect("pauses");
+    let paused = store
+        .contacts()
+        .reserve_sync(org, integration, T0 + 6_000, 60_000)
+        .expect("paused refuses");
+    assert!(paused.is_none());
+    store
+        .contacts()
+        .request_sync(org, integration, T0 + 7_000)
+        .expect("requests");
+    let manual = store
+        .contacts()
+        .reserve_sync(org, integration, T0 + 8_000, 60_000)
+        .expect("manual request reserves");
+    assert_eq!(
+        manual.map(|reservation| reservation.lease_until),
+        Some(T0 + 68_000)
+    );
+    let resumed = store
+        .contacts()
+        .sync_state(org, integration)
+        .expect("state");
+    assert!(!resumed.paused);
+}
