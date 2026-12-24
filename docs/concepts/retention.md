@@ -33,6 +33,11 @@ poph --org <slug|id> retention show         # one org only
 A conversation is only removed after the cutoff has deleted its messages. A conversation created before the
 cutoff that has a recent message stays in full.
 
+Transcription is part of the message: `transcription_text` and its language, model and cost columns are
+deleted with the expired message and its attachments, and the underlying blob is swept like any other
+unreferenced blob. Pending (`media_state = "pending"`) attachments have no blob yet and are ignored by the
+blob sweep and by backup until they become `ready` or `failed`.
+
 ## What is never removed
 
 Knowledge base (groups and items), products and categories, the agent's file library, orgs, agents,

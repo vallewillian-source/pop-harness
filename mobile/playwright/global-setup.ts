@@ -9,6 +9,7 @@ import { startEvolutionSink, type EvolutionSink } from "../../console/playwright
 import { createIdentity, type Identity } from "../../console/playwright/stubs/identity";
 import { startLlmStub, type LlmStub } from "../../console/playwright/stubs/llm";
 import { startPushSink, type PushSink } from "../../console/playwright/stubs/push";
+import { startTranscriptionStub, type TranscriptionStub } from "../../console/playwright/stubs/transcription";
 import {
     e2eOutDir,
     runJsonPath,
@@ -127,6 +128,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     let sink: EvolutionSink | undefined;
     let identity: Identity | undefined;
     let push: PushSink | undefined;
+    let transcription: TranscriptionStub | undefined;
     let proxy: ProxyServer | undefined;
     let bridge: BridgeServer | undefined;
     let harness: Harness | undefined;
@@ -156,6 +158,9 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
             if (push !== undefined) {
                 await push.stop().catch(() => undefined);
             }
+            if (transcription !== undefined) {
+                await transcription.stop().catch(() => undefined);
+            }
             if (llm !== undefined) {
                 await llm.stop().catch(() => undefined);
             }
@@ -168,6 +173,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
         sink = await startEvolutionSink();
         identity = await createIdentity();
         push = await startPushSink();
+        transcription = await startTranscriptionStub();
         proxy = await startEvolutionProxy(sink.url, sink.apiKey);
         bridge = await startRuntimeBridge({ sink, identity, onShutdown: stopAll });
         const modelsDir = modelCacheDir();
@@ -181,6 +187,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
             issuer: identity.issuer,
             audience: identity.audience,
             modelsDir: modelReady(modelsDir) ? modelsDir : null,
+            transcriptionUrl: transcription.url,
             assistant: true,
             plugins,
             popAuth: true,
@@ -242,6 +249,7 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
                 jwksFile: identity.jwksFile,
             },
             push: { url: push.url },
+            transcription: { url: transcription.url, model: transcription.model, keyEnv: transcription.keyEnv },
             bridgeUrl: bridge.url,
         });
         const runPath = runJsonPath(outDir);

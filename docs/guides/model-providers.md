@@ -215,7 +215,26 @@ ANTIGRAVITY_API_KEY=... cargo test -p poph-core --locked --test llm_real -- --ig
   the situation of the key variable) and a `provider of agents` warning when there are agents pointing at a
   name that does not exist. It is the first place to look when an agent does not answer.
 
-## 7. Details of the contract and of the limits
+## 7. Speech-to-text provider (`[transcription]`)
+
+Inbound audio transcription uses a separate, simpler contract than chat: any service that accepts
+`POST <url_base>/audio/transcriptions` with a JSON body `{model, input_audio: {data: <base64>, format},
+language?, provider?}` and answers `{text, language?, seconds?, cost_micros?}` works — no client code changes,
+only configuration (see [`configuration.md`](../reference/configuration.md#audio-transcription-transcription)).
+
+- Recommended setup: OpenRouter (`https://openrouter.ai/api/v1`) with `openai/whisper-large-v3-turbo`, the key
+  in `OPENROUTER_API_KEY`, `zero_data_retention = true` (the request then carries `provider.zdr = true`, so
+  only zero-data-retention providers receive the audio) and `max_seconds = 120`. Changing model is one
+  configuration line.
+- Privacy boundary: the audio bytes leave the server for every transcribed conversation when the section is
+  present — including personal lines and conversations without the assistant. Delete the `[transcription]`
+  section (and restart) to turn transcription off completely; `poph doctor` warns while it is absent or the
+  key variable is unset.
+- Cost and result are recorded per audio (`transcription_text`, `transcription_language`,
+  `transcription_model`, `transcription_cost_micros`); the transcript is deleted together with its message by
+  retention. Audio over `max_seconds` (rounded seconds) never calls the provider.
+
+## 8. Details of the contract and of the limits
 
 The per-organisation slots are acquired before the global slot; an organisation that exhausts its limit does
 not reserve global slots while it waits. The slots are released when the stream ends, is cancelled or is

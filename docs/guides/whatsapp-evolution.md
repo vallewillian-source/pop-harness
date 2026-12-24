@@ -57,7 +57,7 @@ production instance is only confirmed with a real number.
 - Evolution address (`url_base`, `http://` on the local network or `https://`), instance name and the time limit per
   attempt (default 20 s).
 - Key: environment variable `EVOLUTION_API_KEY`. It does not go in the configuration file.
-- File cap and store: `[media] max_file_bytes` (default 20,971,520 bytes) and `[media] backend` (`disk` or `s3`,
+- File cap and store: `[media] max_file_bytes` (default 104,857,600 bytes, 100 MiB) and `[media] backend` (`disk` or `s3`,
   with `[media.s3]` endpoint, region, bucket, prefix and the credential variable names) in
   [`configuration.md`](../reference/configuration.md#conversation-media-media-and-medias3). The key and secret are read
   only from the environment variables named there; never from this file.
@@ -242,12 +242,16 @@ number is never logged.
 
 ## Limits
 
-- **File** (send and download): `[media] max_file_bytes` of the instance (default 20,971,520 bytes, 20 MiB,
+- **File** (send and download): `[media] max_file_bytes` of the instance (default 104,857,600 bytes, 100 MiB,
   configurable from 1 byte to 104,857,600 bytes; see
   [`configuration.md`](../reference/configuration.md#conversation-media-media-and-medias3)). The cap is checked on
   the real bytes before sending and before decoding; a file of exactly the limit passes and `limit + 1` is refused.
-  Media refused on send does not go out; media above the cap on download becomes the `FileTooLarge` history text
-  instead of an attachment.
+  Media refused on send does not go out; media above the cap on download is recorded as a failed attachment
+  (`media_reason = "too_large"`) with its message kept — never as a broken attachment.
+- **Memory with the 100 MiB limit:** run `poph` with 2,048 MB and the Evolution container with 1,536 MB. One
+  100 MiB file costs several hundred MB inside Evolution (base64 in JSON); with the old 512 MB container a
+  single large file could take the whole WhatsApp path down. Transfers above 20 MiB are also serialized
+  (one at a time per Evolution server, both directions) so one large file cannot pile up copies.
 - **Evolution response**: 1 MB for common responses; for media download, the base64 body needed for the configured
   limit plus the one-megabyte margin. Beyond that, reading stops and the error is `ResponseTooLarge`.
 - **Expired media**: Evolution keeps received media for a few days (`ATTACHMENT_DAYS = 4`), then answers the download
@@ -312,19 +316,22 @@ not resolve: its callbacks answer 404.
 | Body that is not a JSON object | 400 | — |
 | Our failure to record (database or blob) | 503, `unavailable` | nothing is left half-done; Evolution resends |
 
-**Messages.** Text and captions become the message text. Images and documents are downloaded **server-side** by
-Harness through Evolution `POST /chat/getBase64FromMediaMessage/{instance}` (never by the browser and never from a
-WhatsApp URL), written to the local blob store (by hash, in the org's folder) and, with `[media] backend = "s3"`,
-put in the bucket under `<prefix>orgs/<org>/attachments/<sha256>`; the attachment is stored with `stored_at` in the
-same transaction as the message. PDF and Office go through the same intake of library files (real type from the
-content, text reading with the extractor for documents up to 16 MiB; a non-image document above 16 MiB is stored
-with `extraction_status = "skipped"`).
+**Messages.** Text and captions become the message text. Every media kind is recorded pending with the message
+and then downloaded **server-side** by Harness through Evolution `POST /chat/getBase64FromMediaMessage/{instance}`
+(never by the browser and never from a WhatsApp URL), written to the local blob store (by hash, in the org's
+folder) and, with `[media] backend = "s3"`, put in the bucket under `<prefix>orgs/<org>/attachments/<sha256>`;
+the attachment is stored with `stored_at` when the download completes. Reading (real type from the content,
+text extraction in the isolated reader for documents up to 50 MiB; a larger document is stored and marked
+`extraction_status = "failed"` with reason `too_large`) and audio transcription run after the download — see
+[`inbox.md`](../concepts/inbox.md#66-what-the-assistant-receives-reading-images-and-transcription).
 
-A media failure **does not bring down the message**: the message is always recorded with its caption and a fixed
-history text from `poph_types::UnsupportedContent` — `File` for an unaccepted type (including an unaccepted
-document, which no longer makes the whole message ignored), `FileTooLarge` for a declared or decoded size above
-`[media] max_file_bytes`, and `FileUnavailable` for an expired media or a failed `getBase64FromMediaMessage`
-download. Audio, video, stickers, contacts, locations and polls remain history texts and are not downloaded. If the
+A media failure **does not bring down the message**: the message is always recorded with its caption and a
+`pending` attachment first; the download then runs in the background and the attachment becomes `ready`, or
+`failed` with `media_reason` `expired`, `too_large`, `download_failed` or `storage_low`. Audio, video and
+stickers are downloaded and stored like any other media (audio up to 2:00 is also transcribed when
+`[transcription]` is configured — see [`configuration.md`](../reference/configuration.md#audio-transcription-transcription);
+with transcription on, those audio bytes leave the server to the configured provider, zero-data-retention only
+when `zero_data_retention = true`). Only contacts, locations and polls remain history texts. If the
 media store is down the webhook still succeeds and the attachment is recorded with `stored_at = NULL`; the
 reconciler uploads it once the store is back. The webhook body's `url`, `directPath`, `mediaKey` and thumbnail are
 never persisted or returned, and the media fields and logs never carry the WhatsApp media URL or bucket
@@ -333,7 +340,7 @@ credentials; the pre-existing `metadata.remote_jid` is a chat JID, outside that 
 **Evolution 2.3.7 measured rule (ARQ-00).** A document sent with `mediatype = "document"` preserves the exact source
 bytes and requires `fileName` for base64; an image sent with `mediatype = "image"` is re-encoded to JPEG by
 Evolution 2.3.7 and its bytes and size change. Send the file as `document` when the exact bytes matter; the real
-download of a document near 20 MiB can fail once or take minutes, hence the 600-second attempt timeout, the
+download of a document near the 100 MiB limit can fail once or take minutes, hence the 600-second attempt timeout, the
 960-second budget and the single retry. The isolated proof exercises these paths with generated fixtures and a
 fake Evolution; the live self-chat proof is ARQ-09.
 
@@ -601,9 +608,13 @@ maintainer, not a silent change in the client.
 
 **Field notes from operating the client:**
 
-- `sendMedia` accepts base64, which is what gets used when there is no temporary public URL. For a large file
-  this is expensive: 16 MB becomes about 21 MB of JSON. The path with a public URL was not implemented,
-  because the Harness does not yet serve files over HTTP.
+- `sendMedia` goes as multipart file upload to Evolution. For a large file this is still expensive on the
+  Evolution side (it re-encodes to base64 in memory): 100 MiB becomes about 140 MB of JSON, which is why the
+  container memory recommendation above matters.
+- **Rolling back:** lowering `[media] max_file_bytes` or deleting `[transcription]` and restarting the
+  Harness is enough; media already stored stays readable. Rolling the Harness binary back to a version
+  without these sections requires restoring the previous configuration and database together, because the
+  old binary refuses unknown configuration sections.
 - `getBase64FromMediaMessage` requires the `data` object from the webhook, not just the id: with the id alone,
   Evolution looks in its own database and answers "Message not found" for media it did not keep.
 - `webhook/set` is per instance, with `byEvents: false` and the events `MESSAGES_UPSERT`, `CONNECTION_UPDATE`

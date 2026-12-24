@@ -1122,6 +1122,16 @@ channels screen; the Inbox itself never reads the Matrix module.
  reconnects with backoff and resumes from the last `seq` through `Last-Event-ID`.
 - Opening the conversation marks it read with `POST …/read`; a `viewer` may do it too. The page keeps the read marker
  of the actor, not a global state.
+- **Attachments, player and transcription.** Conversation media uses the per-file limit the server publishes in
+ `ui-config` (`max_file_bytes`, default 104,857,600 bytes = 100 MB); the composer refuses a larger file when it
+ is chosen, with the limit in the message, and the server enforces the same limit on the streamed bytes. This
+ is separate from the 16 MB limits of the agent file library and the assistant test tab above. Audio renders
+ with the built-in player (one at a time; the file is fetched with the session and played from a `blob:` URL)
+ and, when the server transcribed it, the transcript below the player with a "Transcription" label; audio over
+ 2 minutes shows "Audio longer than 2 minutes: no transcription". Documents render as cards (download only,
+ with a danger warning for executables and scripts); a file still downloading shows its pending state and a
+ failed one shows the reason (expired, over the limit, download failed or not enough disk). `message.updated`
+ refreshes the card in place without stopping playback or losing the scroll position.
 
 ### Internal chat (`/orgs/:orgId/inbox/internal` and `/…/internal/:conversationId`)
 

@@ -23,6 +23,9 @@ export interface PophTomlOptions {
     assistantInstructionsFile: string | null;
     pluginProgram: string | null;
     popAuth?: boolean;
+    transcriptionUrl?: string | null;
+    transcriptionKeyEnv?: string;
+    transcriptionModel?: string;
 }
 
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -153,6 +156,21 @@ export function buildPophToml(options: PophTomlOptions): string {
     lines.push("[media]");
     lines.push('backend = "disk"');
     lines.push("");
+    if (options.transcriptionUrl !== undefined && options.transcriptionUrl !== null) {
+        const transcriptionUrl = requireHttpUrl(options.transcriptionUrl, "transcription url");
+        const transcriptionKeyEnv = options.transcriptionKeyEnv ?? "POPH_E2E_TRANSCRIPTION_KEY";
+        if (!ENV_NAME.test(transcriptionKeyEnv)) {
+            throw new Error(`invalid transcription key env name: ${transcriptionKeyEnv}`);
+        }
+        lines.push("[transcription]");
+        lines.push(`url_base = ${tomlString(transcriptionUrl)}`);
+        lines.push(`key_env = ${tomlString(transcriptionKeyEnv)}`);
+        lines.push(`model = ${tomlString(options.transcriptionModel ?? "e2e/whisper")}`);
+        lines.push("max_seconds = 120");
+        lines.push('language = ""');
+        lines.push("zero_data_retention = true");
+        lines.push("");
+    }
     lines.push("[assistant]");
     lines.push(`enabled = ${options.assistant ? "true" : "false"}`);
     if (options.assistant && options.assistantInstructionsFile !== null) {

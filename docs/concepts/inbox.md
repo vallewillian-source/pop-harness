@@ -385,14 +385,17 @@ fall back to it when the store is unavailable or an object is missing.
 
 ### 6.1 Accepted types, limits and real bytes
 
-JPEG, PNG, WebP, GIF, PDF, DOCX, XLSX, PPTX and XLS are accepted in both directions. The server
-detects the type from the content (the file name only supplies the display name and is checked
-against the detected family); audio, video, stickers, contacts, locations, polls, archives, scripts,
-executables, plain text and legacy `.doc`/`.ppt` are refused or recorded as history text, never as an
-attachment.
+Inbound, every media kind is stored as a real attachment: image, audio and voice note, video and
+round video, sticker, and document of any extension up to the limit below. Contact, location and poll
+are not files and stay history texts. Outbound, the accepted types are the images, PDF, Office and
+OpenDocument formats, the text formats, audio and video listed under "Sending a file" above; executables,
+scripts, archives and a content that does not match the extension are refused (`415`). The server detects
+the type from the content (the file name only supplies the display name and is checked against the detected
+family). Received executables, scripts and archives arrive with the dangerous flag, are never shown inline
+or read by the assistant, and are available for download only.
 
-`[media] max_file_bytes` is the single per-file limit, default **20,971,520 bytes** (20 MiB),
-configurable from 1 byte to 104,857,600 bytes (100 MiB). It is enforced on the real bytes:
+`[media] max_file_bytes` is the single per-file limit, default **104,857,600 bytes** (100 MiB),
+configurable from 1 byte to 104,857,600 bytes. It is enforced on the real bytes:
 
 - the Console checks `File.size` before enqueueing the upload;
 - both upload routes count the streamed multipart bytes and answer `413 file_too_large` with
@@ -442,10 +445,10 @@ transaction. A media failure never loses the message: the reason is `expired`, `
 the exact source bytes and requires a `fileName` for base64 requests; a file sent with
 `mediatype = "image"` is re-encoded to JPEG by Evolution 2.3.7 and is not byte-preserving. The client
 therefore sends a WhatsApp file as `document` whenever the exact bytes matter. A document near the
-20 MiB limit may make the Evolution download fail or take minutes; the client allows a 600-second
-attempt with a 960-second budget and one retry on transient failures. Non-image documents above
-16 MiB are stored without text extraction (`extraction_status = "skipped"`) instead of failing the
-intake; smaller documents use the real `poph-extractor`.
+100 MiB limit may make the Evolution download fail or take minutes; the client allows a 600-second
+attempt with a 960-second budget and one retry on transient failures. Text extraction reads at most
+50 MiB per file and cuts at 60,000 characters; a larger file still arrives and is marked
+`extraction_status = "failed"` with reason `too_large`.
 
 ### 6.3 Download and authorization
 
@@ -492,14 +495,47 @@ concatenated directly.
   reconciled; a download falls back to the local copy.
 - Evolution down: the outbox item of a sent file becomes `failed` after the configured attempts and
   the message and file stay visible; a later retry is an operator action.
-- Inbound failure: the message always exists; the file becomes one of the history texts above.
+- Inbound failure: the message always exists. The attachment carries `media_state` (`pending`, `ready`,
+  `failed`) and `media_reason` (`expired`, `too_large`, `download_failed`, `storage_low`); reading and
+  transcription failures are separate fields and never remove the file. Only contact, location and poll
+  arrive as history texts.
 - Logs carry org, conversation, attachment id, size, detected MIME, outcome code and latency. They do
   not carry file names, captions, phone numbers, JIDs, WhatsApp media URLs, `directPath`, `mediaKey`,
   bucket credentials or any secret. The API returns no WhatsApp media URL either. A conversation may
   expose the pre-existing `metadata.remote_jid` (a chat JID, not a media URL) from the inbound event;
   that field is outside the attachment and media contract.
 
-### 6.6 Migration, backup and rollback
+### 6.6 What the assistant receives: reading, images and transcription
+
+After the download, the processing worker reads the file and transcribes the audio, then publishes
+`message.updated` (ids only) so the Console and app refresh the card without a reload. The assistant waits
+for reading and transcription up to 90 s from arrival before answering; after that it answers knowing the
+content is not available yet, and no second automatic reply is sent when it lands later.
+
+- **Reading.** Extracted text (at most 60,000 characters per file, 120,000 per answer, newest first) reaches
+  the assistant inside an untrusted-data block with its status: `ok`, a recorded reason (`password`,
+  `damaged`, `timeout`, `too_large`, `no_text`, `unsupported`, `dangerous`), or a partial-reading mark when
+  cut. A password, damaged or scanned PDF therefore arrives as a file the assistant cannot read, and it says
+  so instead of inventing content. Scanned (image-only) PDFs are not read in this delivery.
+- **Images.** The newest images have priority (at most 8 per answer). A large image is reduced to at most
+  2048 px on the longest side only for the model call; the stored original is intact. With
+  `[llm] vision = "auto"` the provider's model list decides; without vision the assistant is told an image
+  arrived that the model cannot see.
+- **Transcription.** Every WhatsApp audio up to 2:00 — `round(duration_ms / 1000) <= max_seconds`, measured
+  duration first — is transcribed when `[transcription]` is configured (voice notes, attached audio,
+  forwarded audio, company and personal lines, conversations without the assistant, and device-sent audio).
+  The screen shows the transcript under the player; the assistant receives it as customer text under a
+  header such as `[The customer sent an audio of 0:42. Automatic transcription, it may contain errors:]`.
+  Audio over 2:00 makes no provider call (`transcription_status = "too_long"`); failures end as `failed`,
+  `unsupported`, `disabled` or `empty`, and the audio still plays. Turn `[transcription]` off to stop the
+  calls — see [`configuration.md`](../reference/configuration.md#audio-transcription-transcription) for the
+  provider contract, privacy and cost fields.
+- **Outbound audio.** MP3, M4A, AAC, AMR and OGG/Opus leave as playable audio (`mediatype: audio`); WAV,
+  FLAC and AIFF leave as documents, because phones may not play them as audio. A media send that times out
+  is not resent automatically: the server waits up to 5 minutes for the WhatsApp confirmation and then
+  shows "Send not confirmed" with a resend button, so a large file cannot arrive twice by itself.
+
+### 6.7 Migration, backup and rollback
 
 Migration `0039_attachment_storage` is additive: it adds `attachments.stored_at` and the partial
 index `ix_attachments_unstored` on `created_at WHERE stored_at IS NULL`. The previous binary opens
@@ -621,7 +657,7 @@ it in place.
 
 - `[auth].mode` chooses the identity: `token` keeps the administrative token, `external` trusts the
   configured issuer and `token+external` accepts both while an installation migrates.
-- `[media] max_file_bytes` (default 20,971,520; range 1 to 104,857,600), `[media] backend`
+- `[media] max_file_bytes` (default 104,857,600; range 1 to 104,857,600), `[media] backend`
   (`disk` or `s3`) and `[media.s3]` (endpoint, region, bucket, prefix, path style and the names of the
   credential variables) are described in
   [`configuration.md`](../reference/configuration.md#conversation-media-media-and-medias3). With

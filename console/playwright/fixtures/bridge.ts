@@ -30,6 +30,12 @@ export interface RunPush {
     url: string;
 }
 
+export interface RunTranscription {
+    url: string;
+    model: string;
+    keyEnv: string;
+}
+
 export interface RuntimeRun {
     booted: boolean;
     reason?: string;
@@ -46,6 +52,7 @@ export interface RuntimeRun {
     sink?: RunSink;
     identity?: RunIdentity;
     push?: RunPush;
+    transcription?: RunTranscription;
     bridgeUrl?: string;
 }
 
@@ -336,6 +343,21 @@ export async function startRuntimeBridge(deps: BridgeDeps): Promise<BridgeServer
                 }
                 if (path === "/__e2e/bridge/sink/inbound/document") {
                     await deps.sink.inbound.document(instance, options);
+                    sendJson(response, 200, { ok: true });
+                    return;
+                }
+                if (path === "/__e2e/bridge/sink/inbound/audio") {
+                    await deps.sink.inbound.audio(instance, options);
+                    sendJson(response, 200, { ok: true });
+                    return;
+                }
+                if (path === "/__e2e/bridge/sink/inbound/video") {
+                    await deps.sink.inbound.video(instance, options);
+                    sendJson(response, 200, { ok: true });
+                    return;
+                }
+                if (path === "/__e2e/bridge/sink/inbound/sticker") {
+                    await deps.sink.inbound.sticker(instance, options);
                     sendJson(response, 200, { ok: true });
                     return;
                 }

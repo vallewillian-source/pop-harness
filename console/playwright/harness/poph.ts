@@ -40,6 +40,7 @@ export interface HarnessOptions {
     outDir: string;
     popAuth?: boolean;
     env?: Record<string, string>;
+    transcriptionUrl?: string | null;
 }
 
 export interface Harness {
@@ -51,6 +52,7 @@ export interface Harness {
 }
 
 const DEFAULT_LLM_KEY_ENV = "POPH_E2E_LLM_KEY";
+const TRANSCRIPTION_KEY_ENV = "POPH_E2E_TRANSCRIPTION_KEY";
 const HEALTH_POLL_MS = 250;
 const HEALTH_CONFIRM_MS = 100;
 const ATTEMPT_HEALTH_TIMEOUT_MS = 45_000;
@@ -96,6 +98,7 @@ const MANAGED_ENV_NAMES = new Set([
     "POPH_LOG_LEVEL",
     "POPH_LOG_FORMAT",
     "POPH_E2E_LLM_KEY_ENV",
+    "POPH_E2E_TRANSCRIPTION_KEY",
     "POPH_E2E_LLM_URL",
     "POPH_E2E_LLM_MODEL",
     "POPH_E2E_BINARY",
@@ -165,6 +168,7 @@ function childEnvironment(llmKeyEnv: string): Record<string, string> {
     env.POPH_VAPID_PUBLIC_KEY = vapid.publicKey;
     env.POPH_VAPID_SUBJECT = vapid.subject;
     env[llmKeyEnv] = disposableSecret();
+    env[TRANSCRIPTION_KEY_ENV] = disposableSecret();
     return env;
 }
 
@@ -418,6 +422,7 @@ export async function startHarness(options: HarnessOptions): Promise<Harness> {
             assistantInstructionsFile,
             pluginProgram,
             popAuth: options.popAuth === true,
+            transcriptionUrl: options.transcriptionUrl ?? null,
         });
         writeFileSync(configPath, toml, { mode: 0o600 });
     }

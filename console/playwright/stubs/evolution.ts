@@ -44,6 +44,10 @@ export type InboundMediaOptions = InboundBase & {
     url?: string;
     width?: number;
     height?: number;
+    seconds?: number;
+    voice?: boolean;
+    forwarded?: boolean;
+    fileLength?: number;
 };
 
 export type InboundReactionOptions = InboundBase & {
@@ -64,6 +68,9 @@ export type EvolutionSink = {
         text(instance: string, options: InboundTextOptions): Promise<void>;
         image(instance: string, options?: InboundMediaOptions): Promise<void>;
         document(instance: string, options?: InboundMediaOptions): Promise<void>;
+        audio(instance: string, options?: InboundMediaOptions): Promise<void>;
+        video(instance: string, options?: InboundMediaOptions): Promise<void>;
+        sticker(instance: string, options?: InboundMediaOptions): Promise<void>;
         reaction(instance: string, options: InboundReactionOptions): Promise<void>;
     };
     connectionUpdate?(instance: string, state: string): Promise<void>;
@@ -128,7 +135,18 @@ function parseBody(text: string): Record<string, unknown> {
     try {
         return asRecord(JSON.parse(text));
     } catch {
-        return {};
+        const fields: Record<string, unknown> = {};
+        for (const key of ["number", "mediatype", "mimetype", "fileName", "caption", "media", "file"]) {
+            const match = new RegExp(`name="${key}"\\r\\n\\r\\n([^\\r\\n]*)`).exec(text);
+            if (match !== null && match[1] !== undefined && !key.includes("file")) {
+                fields[key] = match[1];
+            }
+        }
+        const fileMatch = /name="(?:media|file)"; filename="([^"]+)"/.exec(text);
+        if (fileMatch !== null && fileMatch[1] !== undefined) {
+            fields.fileName = fileMatch[1];
+        }
+        return fields;
     }
 }
 
@@ -529,15 +547,18 @@ export async function startEvolutionSink(): Promise<EvolutionSink> {
             const content = asRecord(message.message);
             const image = asRecord(content.imageMessage);
             const document = asRecord(content.documentMessage);
+            const audio = asRecord(content.audioMessage);
+            const video = asRecord(content.videoMessage);
+            const sticker = asRecord(content.stickerMessage);
+            const mediaContent = [image, document, audio, video, sticker].find(
+                (candidate) => Object.keys(candidate).length > 0,
+            ) ?? {};
             const stored = state.mediaByMessageId.get(messageId);
-            const inlineBase64 = asString(image.base64) || asString(document.base64);
+            const inlineBase64 = asString(mediaContent.base64);
             const base64 = stored?.base64 ?? (inlineBase64 !== "" ? inlineBase64 : QR_BASE64);
             const mimetype =
-                stored?.mimetype ||
-                asString(image.mimetype) ||
-                asString(document.mimetype) ||
-                "application/octet-stream";
-            const fileName = stored?.fileName || asString(image.fileName) || asString(document.fileName);
+                stored?.mimetype || asString(mediaContent.mimetype) || "application/octet-stream";
+            const fileName = stored?.fileName || asString(mediaContent.fileName);
             sendJson(response, 200, {
                 data: {
                     base64,
@@ -660,6 +681,9 @@ export async function startEvolutionSink(): Promise<EvolutionSink> {
         if (options.fileName !== undefined) {
             imageMessage.fileName = options.fileName;
         }
+        if (options.fileLength !== undefined) {
+            imageMessage.fileLength = options.fileLength;
+        }
         state.mediaByMessageId.set(asString(key.id), {
             base64,
             mimetype,
@@ -688,11 +712,51 @@ export async function startEvolutionSink(): Promise<EvolutionSink> {
         if (options.caption !== undefined) {
             documentMessage.caption = options.caption;
         }
+        if (options.fileLength !== undefined) {
+            documentMessage.fileLength = options.fileLength;
+        }
         state.mediaByMessageId.set(asString(key.id), { base64, mimetype, fileName });
         await postInbound(
             instance,
             envelope(instance, options, "documentMessage", { documentMessage }),
         );
+    }
+
+    async function inboundTypedMedia(
+        instance: string,
+        input: InboundMediaOptions,
+        messageKey: string,
+        defaultMimetype: string,
+        defaultFileName: string,
+    ): Promise<void> {
+        const state = ensureInstance(instance);
+        const options: InboundMediaOptions = { ...input, id: input.id ?? nextId() };
+        const mimetype = options.mimetype ?? defaultMimetype;
+        const fileName = options.fileName ?? defaultFileName;
+        const base64 = resolveMediaBase64(options, QR_BASE64);
+        const key = baseKey(options);
+        const media: Record<string, unknown> = {
+            mimetype,
+            fileName,
+            directPath: "/e2e/media",
+            mediaKey: Buffer.from("e2e-media-key").toString("base64"),
+            url: options.url ?? "https://e2e.invalid/media",
+        };
+        if (options.caption !== undefined) {
+            media.caption = options.caption;
+        }
+        if (options.seconds !== undefined) {
+            media.seconds = options.seconds;
+        }
+        if (options.voice !== undefined) {
+            media.ptt = options.voice;
+        }
+        if (options.forwarded === true) {
+            media.contextInfo = { isForwarded: true, forwardingScore: 1 };
+        }
+        media.fileLength = options.fileLength ?? Buffer.from(base64, "base64").length;
+        state.mediaByMessageId.set(asString(key.id), { base64, mimetype, fileName });
+        await postInbound(instance, envelope(instance, options, messageKey, { [messageKey]: media }));
     }
 
     async function inboundReaction(
@@ -811,6 +875,12 @@ export async function startEvolutionSink(): Promise<EvolutionSink> {
             text: inboundText,
             image: inboundImage,
             document: inboundDocument,
+            audio: (instance, options = {}) =>
+                inboundTypedMedia(instance, options, "audioMessage", "audio/ogg", "audio.ogg"),
+            video: (instance, options = {}) =>
+                inboundTypedMedia(instance, options, "videoMessage", "video/mp4", "video.mp4"),
+            sticker: (instance, options = {}) =>
+                inboundTypedMedia(instance, options, "stickerMessage", "image/webp", "sticker.webp"),
             reaction: inboundReaction,
         },
         connectionUpdate,

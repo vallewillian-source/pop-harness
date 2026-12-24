@@ -14,6 +14,7 @@ import type {
 } from "../stubs/evolution";
 import type { E2eOrgMembership, E2eUser, MintExtra } from "../stubs/identity";
 import type { LlmRecord } from "../stubs/llm";
+import type { TranscriptionRecord } from "../stubs/transcription";
 import {
     installDirectoryRoutes,
     type DirectoryInvitationSeed,
@@ -80,6 +81,14 @@ export interface E2eOrg {
     api: ApiClient;
 }
 
+export interface TranscriptionClient {
+    url: string;
+    model: string;
+    keyEnv: string;
+    requests(): Promise<TranscriptionRecord[]>;
+    reset(): Promise<void>;
+}
+
 export interface LlmClient {
     url: string;
     model: string;
@@ -136,6 +145,7 @@ export interface E2eFixtures {
     harness: E2eHarness;
     api: ApiClient;
     llm: LlmClient;
+    transcription: TranscriptionClient;
     sink: SinkClient;
     pushSink: PushSinkClient;
     identity: IdentityClient;
@@ -158,6 +168,7 @@ interface BootRun {
     sink: RunSink;
     identity: RunIdentity;
     push: RunPush;
+    transcription?: { url: string; model: string; keyEnv: string };
 }
 
 function bootRun(): BootRun {
@@ -174,6 +185,7 @@ function bootRun(): BootRun {
         sink: run.sink as RunSink,
         identity: run.identity as RunIdentity,
         push: run.push as RunPush,
+        transcription: run.transcription,
     };
 }
 
@@ -215,6 +227,42 @@ function llmClient(run: BootRun): LlmClient {
             });
             if (!response.ok) {
                 throw new Error(`llm reset answered HTTP ${response.status}`);
+            }
+        },
+    };
+}
+
+function transcriptionClient(run: BootRun): TranscriptionClient {
+    const info = run.transcription;
+    if (info === undefined) {
+        return {
+            url: "",
+            model: "",
+            keyEnv: "",
+            requests: async () => [],
+            reset: async () => undefined,
+        };
+    }
+    return {
+        url: info.url,
+        model: info.model,
+        keyEnv: info.keyEnv,
+        requests: async () => {
+            const response = await fetch(new URL("/__e2e/transcription/requests", info.url), {
+                signal: AbortSignal.timeout(30_000),
+            });
+            if (!response.ok) {
+                throw new Error(`transcription requests answered HTTP ${response.status}`);
+            }
+            return (await response.json()) as TranscriptionRecord[];
+        },
+        reset: async () => {
+            const response = await fetch(new URL("/__e2e/transcription/reset", info.url), {
+                method: "POST",
+                signal: AbortSignal.timeout(30_000),
+            });
+            if (!response.ok) {
+                throw new Error(`transcription reset answered HTTP ${response.status}`);
             }
         },
     };
@@ -325,6 +373,24 @@ function sinkClient(run: BootRun): SinkClient {
                     options: mediaPayload(options),
                 });
             },
+            audio: async (instance, options: InboundMediaOptions = {}) => {
+                await bridgePost(bridgeUrl, "/__e2e/bridge/sink/inbound/audio", {
+                    instance,
+                    options: mediaPayload(options),
+                });
+            },
+            video: async (instance, options: InboundMediaOptions = {}) => {
+                await bridgePost(bridgeUrl, "/__e2e/bridge/sink/inbound/video", {
+                    instance,
+                    options: mediaPayload(options),
+                });
+            },
+            sticker: async (instance, options: InboundMediaOptions = {}) => {
+                await bridgePost(bridgeUrl, "/__e2e/bridge/sink/inbound/sticker", {
+                    instance,
+                    options: mediaPayload(options),
+                });
+            },
             reaction: async (instance, options: InboundReactionOptions) => {
                 await bridgePost(bridgeUrl, "/__e2e/bridge/sink/inbound/reaction", { instance, options });
             },
@@ -361,6 +427,9 @@ export const test = base.extend<E2eFixtures>({
     },
     llm: async ({}, use) => {
         await use(llmClient(bootRun()));
+    },
+    transcription: async ({}, use) => {
+        await use(transcriptionClient(bootRun()));
     },
     sink: async ({}, use) => {
         await use(sinkClient(bootRun()));

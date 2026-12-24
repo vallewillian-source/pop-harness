@@ -221,7 +221,7 @@ test("[TEST-03] accepts image and PDF attachments and previews the image", async
     await expect(queuedList(page).getByText("tiny.pdf")).toBeVisible();
     const marker = `test three attachments ${uniquePart()}`;
     await testTab.sendMessage(marker);
-    await testTab.expectReplyVisible("Stub reply: A file was sent by the customer");
+    await testTab.expectReplyVisible("A file was sent by the customer");
     const log = testTab.logRegion();
     await expect(log.getByText("tiny.png")).toBeVisible({ timeout: 30_000 });
     await expect(log.getByText("tiny.pdf")).toBeVisible();
@@ -252,18 +252,7 @@ test("[TEST-03] refuses a wrong-type attachment", async ({ page, harness, org, t
     await expect(queuedList(page).getByText(name)).toBeVisible({ timeout: 15_000 });
     const marker = `test three wrong type ${uniquePart()}`;
     await testTab.sendMessage(marker);
-    await expect
-        .poll(
-            async () => {
-                const failed =
-                    (await page.getByText(t("testChat.turnFailedTitle")).count()) +
-                    (await page.getByText(t("agentTestTab.turnErrorTitle")).count());
-                return failed > 0;
-            },
-            { timeout: 30_000 },
-        )
-        .toBe(true);
-    await expect(testTab.logRegion().getByText(`Stub reply: ${marker}`)).toHaveCount(0);
+    await testTab.expectReplyVisible("could not be read");
 });
 
 test("[TEST-03] refuses an over-limit attachment", async ({ page, harness, org, tokenLogin }) => {
