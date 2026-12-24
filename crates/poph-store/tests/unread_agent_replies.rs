@@ -174,6 +174,75 @@ impl Scenario {
             .unread
     }
 
+    fn close_by_admin(&self, conversation: ConversationId, actor: &str) {
+        let version = self
+            .store
+            .conversations()
+            .get(self.org, conversation)
+            .expect("reads the conversation")
+            .version;
+        self.store
+            .conversations()
+            .close_audited(self.org, conversation, version, actor.to_owned())
+            .expect("closes the conversation");
+    }
+
+    fn close_by_agent(&self, conversation: ConversationId) {
+        let closed = self
+            .store
+            .conversations()
+            .close_by_agent(
+                self.org,
+                conversation,
+                self.agent,
+                "resolved".to_owned(),
+            )
+            .expect("closes by agent");
+        assert!(closed, "the agent close must close the conversation");
+    }
+
+    fn timed_message(
+        &self,
+        conversation: ConversationId,
+        direction: &str,
+        role: &str,
+        origin: &str,
+        at: i64,
+    ) {
+        let conn = rusqlite::Connection::open(self.folder.join("harness.db"))
+            .expect("opens the database to insert the timed message");
+        conn.execute(
+            "INSERT INTO messages (id, org_id, conversation_id, direction, role, text,
+                                   attachments_json, external_id, turn_id, created_at, origin,
+                                   author_name)
+             VALUES (?1, ?2, ?3, ?4, ?5, 'hello', '[]', NULL, NULL, ?6, ?7, NULL)",
+            rusqlite::params![
+                uuid::Uuid::now_v7().to_string(),
+                self.org.to_string(),
+                conversation.to_string(),
+                direction,
+                role,
+                at,
+                origin,
+            ],
+        )
+        .expect("inserts the timed message");
+    }
+
+    fn close_inactive(&self, conversation: ConversationId, cutoff: i64, now: i64) -> bool {
+        self.store
+            .auto_close()
+            .close_inactive(
+                self.org,
+                conversation,
+                cutoff,
+                &["whatsapp".to_owned()],
+                60,
+                now,
+            )
+            .expect("closes inactive")
+    }
+
     fn unread_conversations(&self, actor: &str) -> Vec<ConversationId> {
         self.store
             .conversations()
@@ -274,4 +343,141 @@ fn the_read_marker_still_hides_earlier_messages() {
         1,
         "only the new customer message counts after the marker"
     );
+}
+
+#[test]
+fn manual_close_marks_all_messages_read_for_every_actor() {
+    let scenario = Scenario::new("manual-close");
+    let conversation = scenario.conversation();
+    let first = scenario.inbound(conversation, "hello");
+    scenario.inbound(conversation, "anyone there?");
+    scenario.agent_reply(conversation, "just a moment");
+    scenario
+        .store
+        .conversations()
+        .mark_read(
+            scenario.org,
+            conversation,
+            "user:ana".to_owned(),
+            Some(first),
+        )
+        .expect("marks the first message as read for ana");
+    let other = scenario.conversation();
+    let seen = scenario.inbound(other, "seen elsewhere");
+    scenario
+        .store
+        .conversations()
+        .mark_read(
+            scenario.org,
+            other,
+            "user:bia".to_owned(),
+            Some(seen),
+        )
+        .expect("marks the other conversation as read for bia");
+
+    assert_eq!(scenario.unread("user:ana", conversation), 1);
+    assert_eq!(scenario.unread("user:bia", conversation), 2);
+    assert_eq!(scenario.unread("user:carol", conversation), 2);
+    assert_eq!(
+        scenario.unread_conversations_count("user:ana"),
+        2,
+        "ana has not read the other conversation either"
+    );
+
+    scenario.close_by_admin(conversation, "user:closer");
+
+    assert_eq!(
+        scenario.unread("user:ana", conversation),
+        0,
+        "the manual close marks the rest as read for the partial marker"
+    );
+    assert_eq!(
+        scenario.unread("user:bia", conversation),
+        0,
+        "the manual close marks all as read for a known actor without a marker here"
+    );
+    assert_eq!(
+        scenario.unread("user:carol", conversation),
+        0,
+        "a closed conversation has no unread even without any marker"
+    );
+    assert_eq!(scenario.unread("user:closer", conversation), 0);
+    assert_eq!(
+        scenario.unread_conversations_count("user:ana"),
+        1,
+        "only the other conversation stays unread for ana"
+    );
+    assert_eq!(scenario.unread_conversations_count("user:bia"), 0);
+    assert_eq!(
+        scenario.unread_conversations_count("user:carol"),
+        1,
+        "only the other conversation stays unread for carol"
+    );
+    assert_eq!(scenario.unread_conversations("user:ana"), vec![other]);
+    assert_eq!(scenario.unread_conversations("user:carol"), vec![other]);
+
+    scenario.inbound(conversation, "one more thing");
+    assert_eq!(
+        scenario.unread("user:ana", conversation),
+        1,
+        "only the message received after the close counts as unread"
+    );
+    assert_eq!(
+        scenario.unread("user:bia", conversation),
+        1,
+        "the post-close message is unread for the actor known in the org"
+    );
+}
+
+#[test]
+fn agent_close_marks_all_messages_read_and_post_close_message_stays_unread() {
+    let scenario = Scenario::new("agent-close");
+    let conversation = scenario.conversation();
+    scenario.inbound(conversation, "hello");
+    scenario.agent_reply(conversation, "how can I help?");
+
+    assert_eq!(scenario.unread("user:ana", conversation), 1);
+
+    scenario.close_by_agent(conversation);
+
+    assert_eq!(scenario.unread("user:ana", conversation), 0);
+    assert_eq!(scenario.unread_conversations_count("user:ana"), 0);
+    assert!(scenario.unread_conversations("user:ana").is_empty());
+
+    scenario.inbound(conversation, "still there?");
+    assert_eq!(
+        scenario.unread("user:ana", conversation),
+        1,
+        "only the message received after the close counts as unread"
+    );
+    assert_eq!(scenario.unread_conversations_count("user:ana"), 1);
+}
+
+#[test]
+fn auto_close_marks_all_messages_read() {
+    let scenario = Scenario::new("auto-close-read");
+    let conversation = scenario.conversation();
+    let now = 1_700_000_000_000;
+    let cutoff = now - 3_600_000;
+    scenario.timed_message(conversation, "in", "user", "agent", cutoff - 120_000);
+    scenario.timed_message(
+        conversation,
+        "out",
+        "assistant",
+        "agent",
+        cutoff - 60_000,
+    );
+
+    assert_eq!(scenario.unread("user:ana", conversation), 1);
+    assert_eq!(scenario.unread_conversations_count("user:ana"), 1);
+
+    assert!(
+        scenario.close_inactive(conversation, cutoff, now),
+        "the inactive conversation must close"
+    );
+
+    assert_eq!(scenario.unread("user:ana", conversation), 0);
+    assert_eq!(scenario.unread_conversations("user:carol").len(), 0);
+    assert_eq!(scenario.unread_conversations_count("user:ana"), 0);
+    assert!(scenario.unread_conversations("user:ana").is_empty());
 }
