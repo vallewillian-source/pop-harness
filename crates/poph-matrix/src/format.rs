@@ -33,6 +33,13 @@ pub enum Meaning {
     Output,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AttachmentNotice<'a> {
+    pub kind: &'a str,
+    pub name: &'a str,
+    pub duration_ms: Option<i64>,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct MessageForMirror<'a> {
     pub id: MessageId,
@@ -44,6 +51,7 @@ pub struct MessageForMirror<'a> {
     pub client_identifier: &'a str,
     pub id_agent: &'a str,
     pub id_integration: Option<&'a str>,
+    pub attachment: Option<AttachmentNotice<'a>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -101,14 +109,19 @@ pub fn decide(ids: &GhostIds, message: &MessageForMirror<'_>) -> Decision {
         return Decision::Error(FormatError::Inconsistente);
     }
 
-    if message.text.trim().is_empty() {
-        return Decision::NotMirror(NotMirrorReason::TextEmpty);
-    }
-
     if message.role == MessageRole::Client
         && let Some(kind) = UnsupportedContent::from_history_text(message.text)
     {
         return notice_for_attachment_outside_scope(ids, message, kind);
+    }
+
+    if message.text.trim().is_empty() {
+        if message.role == MessageRole::Client
+            && let Some(attachment) = message.attachment
+        {
+            return notice_for_attachment(ids, message, attachment);
+        }
+        return Decision::NotMirror(NotMirrorReason::TextEmpty);
     }
 
     let sender = match message.role {
@@ -129,6 +142,18 @@ fn notice_for_attachment_outside_scope(
     message: &MessageForMirror<'_>,
     kind: UnsupportedContent,
 ) -> Decision {
+    notice_decision(ids, message, kind.room_notice().to_owned())
+}
+
+fn notice_for_attachment(
+    ids: &GhostIds,
+    message: &MessageForMirror<'_>,
+    attachment: AttachmentNotice<'_>,
+) -> Decision {
+    notice_decision(ids, message, attachment_notice_body(attachment))
+}
+
+fn notice_decision(ids: &GhostIds, message: &MessageForMirror<'_>, body: String) -> Decision {
     let sender = match ids.agent(message.id_agent) {
         Ok(ghost) => ghost,
         Err(error) => return Decision::Error(FormatError::Ghost(error)),
@@ -139,11 +164,79 @@ fn notice_for_attachment_outside_scope(
         origin: MessageOrigin::Agent,
         event_kind: EVENT_KIND,
         msgtype: MSGTYPE_NOTICE,
-        body: kind.room_notice().to_owned(),
+        body,
         txn_id: message_txn_id(message.id),
         cut: false,
         bytes_originais: message.text.len(),
     })
+}
+
+pub fn attachment_notice_body(attachment: AttachmentNotice<'_>) -> String {
+    let kind = attachment.kind.trim().to_ascii_lowercase();
+    let duration = attachment
+        .duration_ms
+        .filter(|duration| *duration > 0)
+        .map(duration_label);
+    match kind.as_str() {
+        "image" => "The customer sent an image.".to_owned(),
+        "audio" => notice_with_duration("The customer sent an audio message", duration),
+        "video" => notice_with_duration("The customer sent a video", duration),
+        "sticker" => "The customer sent a sticker.".to_owned(),
+        "document" => {
+            let name = safe_attachment_name(attachment.name);
+            if name.is_empty() {
+                "The customer sent a file.".to_owned()
+            } else {
+                format!("The customer sent a file: {name}.")
+            }
+        }
+        _ => "The customer sent a file.".to_owned(),
+    }
+}
+
+fn notice_with_duration(base: &str, duration: Option<String>) -> String {
+    match duration {
+        Some(duration) => format!("{base} ({duration})."),
+        None => format!("{base}."),
+    }
+}
+
+fn duration_label(duration_ms: i64) -> String {
+    let seconds = (duration_ms as u64).saturating_add(500) / 1_000;
+    format!("{}:{:02}", seconds / 60, seconds % 60)
+}
+
+fn safe_attachment_name(name: &str) -> String {
+    let base = name
+        .split(['/', '\\'])
+        .filter(|part| !part.trim().is_empty())
+        .last()
+        .unwrap_or("");
+    let mut clean = String::new();
+    let mut last_was_space = true;
+    for character in base.chars() {
+        let character = if character.is_control() {
+            ' '
+        } else {
+            character
+        };
+        if character.is_whitespace() {
+            if !last_was_space {
+                clean.push(' ');
+            }
+            last_was_space = true;
+        } else {
+            clean.push(character);
+            last_was_space = false;
+        }
+    }
+    let clean = clean.trim();
+    if clean.chars().count() <= 120 {
+        return clean.to_owned();
+    }
+    let mut truncated: String = clean.chars().take(120).collect();
+    truncated.push_str(RETICENCIAS);
+    truncated
 }
 
 fn decide_from_device(ids: &GhostIds, message: &MessageForMirror<'_>) -> Decision {
@@ -248,6 +341,19 @@ mod tests {
             client_identifier: "+55 21 99999-0001",
             id_agent: "agente-1",
             id_integration: Some("inst-1"),
+            attachment: None,
+        }
+    }
+
+    fn notice_attachment<'a>(
+        kind: &'a str,
+        name: &'a str,
+        duration_ms: Option<i64>,
+    ) -> AttachmentNotice<'a> {
+        AttachmentNotice {
+            kind,
+            name,
+            duration_ms,
         }
     }
 
@@ -424,6 +530,152 @@ mod tests {
         let send = mirrored(decide(&ids(), &m));
         assert_eq!(send.msgtype, "m.text");
         assert!(send.sender.user_id().starts_with("@ph_wa_"));
+    }
+
+    #[test]
+    fn empty_text_with_attachment_becomes_notice_by_kind() {
+        for (kind, expected) in [
+            ("image", "The customer sent an image."),
+            ("audio", "The customer sent an audio message."),
+            ("video", "The customer sent a video."),
+            ("sticker", "The customer sent a sticker."),
+            ("document", "The customer sent a file."),
+            ("other", "The customer sent a file."),
+        ] {
+            let mut m = base(
+                "  ",
+                MessageOrigin::Agent,
+                MessageRole::Client,
+                Meaning::Entry,
+            );
+            m.attachment = Some(notice_attachment(kind, "", None));
+            let send = mirrored(decide(&ids(), &m));
+            assert_eq!(send.msgtype, "m.notice", "{kind}");
+            assert_eq!(send.body, expected, "{kind}");
+            assert!(
+                send.sender.user_id().starts_with("@ph_ag_agente-1:"),
+                "the notice goes out through the agent ghost, got {}",
+                send.sender
+            );
+            assert_eq!(send.txn_id, message_txn_id(message_id(1)));
+        }
+    }
+
+    #[test]
+    fn attachment_notice_includes_duration_for_audio_and_video() {
+        for (kind, expected) in [
+            ("audio", "The customer sent an audio message (0:42)."),
+            ("video", "The customer sent a video (0:42)."),
+        ] {
+            let mut m = base(
+                "",
+                MessageOrigin::Agent,
+                MessageRole::Client,
+                Meaning::Entry,
+            );
+            m.attachment = Some(notice_attachment(kind, "clip.bin", Some(42_000)));
+            let send = mirrored(decide(&ids(), &m));
+            assert_eq!(send.body, expected);
+            assert!(
+                !send.body.contains("clip.bin"),
+                "the name stays out: {}",
+                send.body
+            );
+        }
+        let mut m = base(
+            "",
+            MessageOrigin::Agent,
+            MessageRole::Client,
+            Meaning::Entry,
+        );
+        m.attachment = Some(notice_attachment("audio", "", Some(0)));
+        let send = mirrored(decide(&ids(), &m));
+        assert_eq!(send.body, "The customer sent an audio message.");
+    }
+
+    #[test]
+    fn document_notice_includes_sanitized_name_only() {
+        let mut m = base(
+            "",
+            MessageOrigin::Agent,
+            MessageRole::Client,
+            Meaning::Entry,
+        );
+        m.attachment = Some(notice_attachment(
+            "document",
+            "/home/customer/secret/report\n2024.pdf",
+            None,
+        ));
+        let send = mirrored(decide(&ids(), &m));
+        assert_eq!(send.body, "The customer sent a file: report 2024.pdf.");
+        assert!(!send.body.contains("secret"));
+        assert!(!send.body.contains('\n'));
+
+        let long_name = "a".repeat(200);
+        m.attachment = Some(notice_attachment("document", &long_name, None));
+        let send = mirrored(decide(&ids(), &m));
+        assert!(send.body.ends_with(&format!("{RETICENCIAS}.")));
+        assert!(send.body.chars().count() <= 150, "body: {}", send.body);
+    }
+
+    #[test]
+    fn empty_client_text_without_attachment_still_does_not_mirror() {
+        let m = base(
+            "",
+            MessageOrigin::Agent,
+            MessageRole::Client,
+            Meaning::Entry,
+        );
+        assert_eq!(
+            decide(&ids(), &m),
+            Decision::NotMirror(NotMirrorReason::TextEmpty)
+        );
+    }
+
+    #[test]
+    fn empty_agent_text_with_attachment_still_does_not_mirror() {
+        let mut m = base(
+            "",
+            MessageOrigin::Agent,
+            MessageRole::Agent,
+            Meaning::Output,
+        );
+        m.attachment = Some(notice_attachment("audio", "", Some(42_000)));
+        assert_eq!(
+            decide(&ids(), &m),
+            Decision::NotMirror(NotMirrorReason::TextEmpty)
+        );
+    }
+
+    #[test]
+    fn caption_with_attachment_continues_as_client_text() {
+        let mut m = base(
+            "look at this photo",
+            MessageOrigin::Agent,
+            MessageRole::Client,
+            Meaning::Entry,
+        );
+        m.attachment = Some(notice_attachment("image", "photo.jpg", None));
+        let send = mirrored(decide(&ids(), &m));
+        assert_eq!(send.msgtype, "m.text");
+        assert_eq!(send.body, "look at this photo");
+        assert!(send.sender.user_id().starts_with("@ph_wa_"));
+    }
+
+    #[test]
+    fn history_phrase_with_attachment_keeps_existing_notice() {
+        for kind in UnsupportedContent::ALL_VALUES {
+            let mut m = base(
+                kind.history_text(),
+                MessageOrigin::Agent,
+                MessageRole::Client,
+                Meaning::Entry,
+            );
+            m.attachment = Some(notice_attachment("audio", "voice.ogg", Some(42_000)));
+            let send = mirrored(decide(&ids(), &m));
+            assert_eq!(send.msgtype, "m.notice", "{kind:?}");
+            assert_eq!(send.body, kind.room_notice(), "{kind:?}");
+        }
     }
 
     #[test]
