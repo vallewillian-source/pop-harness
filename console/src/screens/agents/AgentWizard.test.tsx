@@ -218,9 +218,19 @@ describe("AgentWizard", () => {
 
         expect(screen.getByRole("radio", { name: "Welcoming" })).toBeChecked();
         expect(screen.getByLabelText("What it does")).toHaveValue(
-            promptTextOf("pt-BR").templates.clinic.does,
+            promptTextOf("en").templates.clinic.does,
         );
-        expect(screen.getByLabelText(/Reply language/)).toHaveValue("pt-BR");
+        expect(screen.getByLabelText(/Reply language/)).toHaveValue("en");
+    });
+
+    it("starts in the screen language on the speech step", async () => {
+        server();
+        const user = userEvent.setup();
+        build();
+
+        await goToSpeech(user);
+
+        expect(screen.getByLabelText(/Reply language/)).toHaveValue("en");
     });
 
     it("gives the Portuguese template in the English UI for a pt-BR reply", async () => {
@@ -229,6 +239,7 @@ describe("AgentWizard", () => {
         build();
 
         await goToSpeech(user);
+        await user.selectOptions(screen.getByLabelText(/Reply language/), "pt-BR");
         await user.click(screen.getByRole("button", { name: /Clinic/ }));
 
         expect(screen.getByLabelText("What it does")).toHaveValue(
@@ -306,13 +317,13 @@ describe("AgentWizard", () => {
 
         await goToSpeech(user);
         await user.click(screen.getByRole("button", { name: /Clinic/ }));
-        await user.selectOptions(screen.getByLabelText(/Reply language/), "en");
+        await user.selectOptions(screen.getByLabelText(/Reply language/), "pt-BR");
 
         expect(screen.getByLabelText("What it does")).toHaveValue(
-            promptTextOf("en").templates.clinic.does,
+            promptTextOf("pt-BR").templates.clinic.does,
         );
         expect(screen.getByLabelText("What it does not do")).toHaveValue(
-            promptTextOf("en").templates.clinic.doesNot,
+            promptTextOf("pt-BR").templates.clinic.doesNot,
         );
     });
 
@@ -326,11 +337,11 @@ describe("AgentWizard", () => {
         const does = screen.getByLabelText("What it does");
         await user.clear(does);
         await user.type(does, "Edited text.");
-        await user.selectOptions(screen.getByLabelText(/Reply language/), "en");
+        await user.selectOptions(screen.getByLabelText(/Reply language/), "pt-BR");
 
         expect(screen.getByLabelText("What it does")).toHaveValue("Edited text.");
         expect(screen.getByLabelText("What it does not do")).toHaveValue(
-            promptTextOf("en").templates.clinic.doesNot,
+            promptTextOf("pt-BR").templates.clinic.doesNot,
         );
     });
 
@@ -369,7 +380,7 @@ describe("AgentWizard", () => {
                     company: "Aurora Clinic",
                     company_description: "Aurora Clinic in Lisbon.",
                 },
-                tone: { language: "pt-BR" },
+                tone: { language: "en" },
             },
         });
 
@@ -377,6 +388,56 @@ describe("AgentWizard", () => {
             (call) => call.method === "POST" && call.url.includes("/knowledge/grp_1"),
         );
         expect(link).toBeDefined();
+    });
+
+    it("creates the assistant in pt-BR on a Portuguese screen", async () => {
+        forceLocale("pt-BR");
+        const fake = server();
+        const user = userEvent.setup();
+        build();
+        const pt = flatCatalogs["pt-BR"];
+        const nextPrefix = pt["agentWizard.next"].split("{")[0] ?? "";
+
+        await user.type(
+            await screen.findByLabelText(new RegExp(pt["agentWizard.nameLabel"])),
+            "Bia Atendente",
+        );
+        await screen.findByRole("option", { name: "Front desk" });
+        await user.selectOptions(
+            screen.getByLabelText(new RegExp(pt["agentWizard.departmentLabel"])),
+            "dep_1",
+        );
+
+        async function clickNext() {
+            const nextButton = screen
+                .getAllByRole("button")
+                .find((button) => (button.textContent ?? "").startsWith(nextPrefix));
+            expect(nextButton).toBeDefined();
+            await user.click(nextButton as HTMLElement);
+        }
+
+        await clickNext();
+
+        const language = await screen.findByLabelText(
+            new RegExp(pt["agentWizard.languageLabel"]),
+        );
+        expect(language).toHaveValue("pt-BR");
+
+        await clickNext();
+        await clickNext();
+
+        await user.click(screen.getByRole("button", { name: pt["agentWizard.createAndTest"] }));
+
+        expect(await screen.findByText("test screen")).toBeInTheDocument();
+
+        const instructions = fake.calls.find(
+            (call) =>
+                call.method === "POST" &&
+                call.url.endsWith("/agents/ag_new/instructions"),
+        );
+        expect(instructions?.body).toMatchObject({
+            structured: { tone: { language: "pt-BR" } },
+        });
     });
 
     it("shows the server error when creation fails", async () => {
