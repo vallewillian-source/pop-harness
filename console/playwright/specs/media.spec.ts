@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -340,9 +340,8 @@ function rgbaPng(width: number, height: number, noisy: boolean): Buffer {
     ]);
 }
 
-function bigFilePath(name: string, size: number, fill: number): string {
-    const dir = mkdtempSync(join(tmpdir(), "poph-media-e2e-"));
-    const path = join(dir, name);
+function bigFilePath(_name: string, size: number, fill: number): string {
+    const path = join(tmpdir(), "poph-media-e2e-bigfile");
     writeFileSync(path, Buffer.alloc(size, fill));
     return path;
 }
