@@ -17,7 +17,8 @@ use poph_store::{
 };
 use poph_types::config::{AuthLevel, AuthMode, ExternalAuthConfig};
 use poph_types::{
-    AgentId, DepartmentId, ExecutionId, FlowId, HarnessConfig, IntegrationId, OrgId, RecordId,
+    AgentId, ConversationId, DepartmentId, ExecutionId, FlowId, HarnessConfig, IntegrationId,
+    OrgId, RecordId,
 };
 use rand_core::OsRng;
 use reqwest::{Client, Method};
@@ -1215,4 +1216,126 @@ async fn flow_run_cursor_does_not_reveal_hidden_runs() {
         .map(|item| item["id"].as_str().expect("run id").to_owned())
         .collect();
     assert_eq!(ids, vec![run_first.clone()], "{page}");
+}
+
+fn conversation_path(org: OrgId, conversation: impl std::fmt::Display) -> String {
+    format!("/admin/v1/orgs/{org}/conversations/{conversation}")
+}
+
+#[tokio::test]
+async fn conversation_close_and_reopen_are_guarded_by_visibility() {
+    let c = Scenario::new("conversation-close-reopen").await;
+    let seeded = c.seed();
+    let org = seeded.org;
+    let alice = c.external("alice", &["operator"]);
+    let carol = c.external("carol", &["operator"]);
+    let vera = c.external("vera", &["viewer"]);
+    let conversation = seeded.owned;
+    let denied = not_found_body("conversation", &conversation.id.to_string());
+    let stored = |c: &Scenario| {
+        c.store
+            .conversations()
+            .get(org, conversation.id)
+            .expect("reads the conversation")
+    };
+    let version = stored(&c).version;
+
+    for action in ["close", "reopen"] {
+        let (status, body, text) = c
+            .send(
+                Method::POST,
+                &format!("{}/{action}", conversation_path(org, conversation.id)),
+                &carol,
+                None,
+                Some(&version.to_string()),
+            )
+            .await;
+        assert_eq!(status, reqwest::StatusCode::NOT_FOUND, "{action}: {text}");
+        assert_eq!(body, denied, "{action}: {text}");
+    }
+    let missing = ConversationId::generate();
+    let (status, missing_body, text) = c
+        .send(
+            Method::POST,
+            &format!("{}/close", conversation_path(org, missing)),
+            &carol,
+            None,
+            Some(&version.to_string()),
+        )
+        .await;
+    assert_eq!(status, reqwest::StatusCode::NOT_FOUND, "{text}");
+    assert_eq!(
+        missing_body,
+        not_found_body("conversation", &missing.to_string()),
+        "{text}"
+    );
+
+    for action in ["close", "reopen"] {
+        let (status, body, text) = c
+            .send(
+                Method::POST,
+                &format!("{}/{action}", conversation_path(org, conversation.id)),
+                &vera,
+                None,
+                Some(&version.to_string()),
+            )
+            .await;
+        assert_eq!(status, reqwest::StatusCode::FORBIDDEN, "{action}: {text}");
+        assert_eq!(body["code"], "forbidden", "{action}: {text}");
+    }
+    let unchanged = stored(&c);
+    assert_eq!(unchanged.status.as_text(), "open");
+    assert_eq!(unchanged.version, version);
+
+    let (status, body, text) = c
+        .send(
+            Method::POST,
+            &format!("{}/close", conversation_path(org, conversation.id)),
+            &alice,
+            None,
+            Some(&version.to_string()),
+        )
+        .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{text}");
+    assert_eq!(body["status"], "closed");
+    let closed_version = stored(&c).version;
+
+    let (status, body, text) = c
+        .send(
+            Method::POST,
+            &format!("{}/reopen", conversation_path(org, conversation.id)),
+            &carol,
+            None,
+            Some(&closed_version.to_string()),
+        )
+        .await;
+    assert_eq!(status, reqwest::StatusCode::NOT_FOUND, "{text}");
+    assert_eq!(body, denied, "{text}");
+    let (status, body, text) = c
+        .send(
+            Method::POST,
+            &format!("{}/reopen", conversation_path(org, conversation.id)),
+            &vera,
+            None,
+            Some(&closed_version.to_string()),
+        )
+        .await;
+    assert_eq!(status, reqwest::StatusCode::FORBIDDEN, "{text}");
+    assert_eq!(body["code"], "forbidden", "{text}");
+    let still_closed = stored(&c);
+    assert_eq!(still_closed.status.as_text(), "closed");
+    assert_eq!(still_closed.version, closed_version);
+
+    let (status, body, text) = c
+        .send(
+            Method::POST,
+            &format!("{}/reopen", conversation_path(org, conversation.id)),
+            &alice,
+            None,
+            Some(&closed_version.to_string()),
+        )
+        .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{text}");
+    assert_ne!(body["status"], "closed", "{text}");
+    assert_ne!(stored(&c).status.as_text(), "closed");
 }

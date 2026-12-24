@@ -470,3 +470,61 @@ fn audio_durations_are_measured_in_the_isolated_process() {
     assert_eq!(unsupported_audio.duration_ms, None);
     assert_eq!(unsupported_audio.extraction_reason, None);
 }
+
+#[test]
+fn malicious_spreadsheets_fail_in_isolation_and_the_caller_survives() {
+    let amb = environment();
+    let truncated_xls = fixture("products.xls")[..128].to_vec();
+    let truncated_xlsx = fixture("products.xlsx")[..128].to_vec();
+    let ole_garbage: Vec<u8> = [
+        &[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1][..],
+        &[0xFF; 504][..],
+    ]
+    .concat();
+    let mut ods_bomb_xml = vec![b' '; XML_BLOCK_LIMIT as usize + 1024];
+    ods_bomb_xml[..21].copy_from_slice(b"<text:p>Bomb</text:p>");
+    let ods_bomb = zip_with("content.xml", &ods_bomb_xml);
+    let ods_without_content = zip_with("META-INF/manifest.xml", b"<manifest/>");
+    for payload in [&truncated_xls, &truncated_xlsx, &ole_garbage] {
+        assert!(payload.len() <= 512, "malicious payload must stay small");
+    }
+    assert!(
+        ods_bomb.len() < 1024 * 1024,
+        "compressed bomb must stay small"
+    );
+    assert!(ods_without_content.len() < 1024 * 1024);
+
+    let cases: &[(&str, &[u8], &str)] = &[
+        ("xls", &truncated_xls, "damaged"),
+        ("xls", &ole_garbage, "damaged"),
+        ("xlsx", &truncated_xlsx, "damaged"),
+        ("ods", &ods_bomb, "too_large"),
+        ("ods", &ods_without_content, "damaged"),
+    ];
+    for (format, payload, expected_reason) in cases {
+        let started = Instant::now();
+        let failure = match extract_with_reason(&amb.config, format, payload) {
+            Ok(_) => panic!("{format}: malicious payload was accepted"),
+            Err(failure) => failure,
+        };
+        assert_eq!(failure.reason_code(), *expected_reason, "{format}");
+        assert!(
+            started.elapsed() < amb.config.extraction_time,
+            "{format}: isolation deadline was not respected"
+        );
+        let alive = extract_with_reason(&amb.config, "xls", &fixture("products.xls"))
+            .expect("the caller survives a malicious spreadsheet");
+        assert!(alive.text.contains("Exemplo 200 SC"), "{:?}", alive.text);
+        #[cfg(target_os = "linux")]
+        {
+            let peak_kb = alive
+                .peak_memory_kb
+                .expect("peak memory reported by the reader");
+            assert!(peak_kb > 0, "{format}: peak memory must be measured");
+            assert!(
+                peak_kb * 1024 <= amb.config.extraction_memory_bytes,
+                "{format}: peak {peak_kb} KiB exceeds the reader cap"
+            );
+        }
+    }
+}
