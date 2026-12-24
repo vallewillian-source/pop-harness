@@ -5,7 +5,7 @@ use std::process::{Command, Output};
 
 const AS_CANARY: &str = "CANARIO-MX21-AS-7f3a-TAO-SECRETO";
 const HS_CANARY: &str = "CANARIO-MX21-HS-91bc-TAO-SECRETO";
-const HARNESS_URL: &str = "http://192.168.0.123:18010/matrix";
+const HARNESS_URL: &str = "http://192.0.2.123:18010/matrix";
 
 fn test_dir(label: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("poph-cli-matrix-{label}-{}", std::process::id()));

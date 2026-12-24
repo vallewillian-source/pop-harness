@@ -77,7 +77,7 @@ Nothing needs to be listening on those ports for MX-01: the Synapse only calls t
 the AS. For MX-02, start the receiver on ports 18009/18010 (or change the urls before starting):
 
 ```bash
-POPH_MATRIX_DEV_URL_H="http://192.168.0.123:18010/matrix" bash scripts/matrix-dev.sh up
+POPH_MATRIX_DEV_URL_H="http://192.0.2.123:18010/matrix" bash scripts/matrix-dev.sh up
 ```
 
 Accepted variables: `POPH_MATRIX_DEV_DIR`, `POPH_MATRIX_DEV_PORT`, `POPH_MATRIX_DEV_PORT_PY`,

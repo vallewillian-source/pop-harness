@@ -243,7 +243,7 @@ fn registration_url(
     if url.is_empty() {
         return Err(format!(
             "pass the Harness url with --url (or set {VAR_URL_AS}): it is the address through which \
-             Synapse reaches the Harness, e.g.: http://192.168.0.123:8080"
+             Synapse reaches the Harness, e.g.: http://192.0.2.123:8080"
         ));
     }
     if !(url.starts_with("http://") || url.starts_with("https://")) {
@@ -696,10 +696,10 @@ mod tests {
 
     #[test]
     fn generated_yaml_round_trips_and_matches_configuration() {
-        let text = yaml("poph-matrix", "http://192.168.0.123:8080", "ph", &secrets());
+        let text = yaml("poph-matrix", "http://192.0.2.123:8080", "ph", &secrets());
         let parsed = parse_registration(&text).expect("the generated yaml itself must be readable");
         assert_eq!(parsed.scalars["id"], "poph-matrix");
-        assert_eq!(parsed.scalars["url"], "http://192.168.0.123:8080");
+        assert_eq!(parsed.scalars["url"], "http://192.0.2.123:8080");
         assert_eq!(parsed.scalars["as_token"], AS_TOKEN_CANARY);
         assert_eq!(parsed.scalars["sender_localpart"], "ph_as_bot");
         assert_eq!(parsed.scalars["rate_limited"], "false");
@@ -725,7 +725,7 @@ mod tests {
         );
 
         let expected = ExpectedRegistration {
-            url: "http://192.168.0.123:8080",
+            url: "http://192.0.2.123:8080",
             prefix: "ph",
             secrets: &secrets(),
         };
@@ -801,7 +801,7 @@ mod tests {
     fn parser_accepts_mx01_template_with_comments() {
         let text = r##"# comment
 id: poph-matrix-dev
-url: "http://192.168.0.123:18010/matrix"
+url: "http://192.0.2.123:18010/matrix"
 as_token: "abc"
 hs_token: "def"
 rate_limited: false
@@ -820,7 +820,7 @@ namespaces:
         let parsed = parse_registration(text).expect("MX-01 template must be readable");
         assert_eq!(parsed.users.len(), 1);
         assert_eq!(parsed.aliases.len(), 2);
-        assert_eq!(parsed.scalars["url"], "http://192.168.0.123:18010/matrix");
+        assert_eq!(parsed.scalars["url"], "http://192.0.2.123:18010/matrix");
     }
 
     #[test]
