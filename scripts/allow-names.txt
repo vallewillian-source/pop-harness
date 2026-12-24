@@ -237,6 +237,8 @@ name	adapter_turn_show	published operation id: adapter_turn_show
 name	adapter_turns	published table: adapter_turns
 name	added_at	published column: added_at
 name	address	published cli flag: address
+name	address_book_name	published column: address_book_name
+name	address_book_name_at	published column: address_book_name_at
 name	admin	published route: admin
 name	admin_tokens	published table: admin_tokens
 name	affordance_id	published column: affordance_id
@@ -349,6 +351,8 @@ name	blobs	published backup: blobs
 name	bool	flow language word, frozen by P6
 name	border_color	published json field: border_color
 name	bucket	published column: bucket
+name	business_name	published column: business_name
+name	business_name_at	published column: business_name_at
 name	by_agent	published json field: by_agent
 name	by_channel	published json field: by_channel
 name	by_day	published json field: by_day
@@ -385,6 +389,8 @@ name	category	published column: category
 name	category_id	published column: category_id
 name	CategoryJson	published openapi schema: CategoryJson
 name	channel	published column: channel
+name	channel_contact_sync	published table: channel_contact_sync
+name	channel_contacts	published table: channel_contacts
 name	ChannelJson	published openapi schema: ChannelJson
 name	channels	published json field: channels
 name	chat	published route: chat
@@ -526,6 +532,8 @@ name	destination	published json field: destination
 name	destructive	published column: destructive
 name	detail_json	published column: detail_json
 name	details	published json field: details
+name	details_at	published column: details_at
+name	details_json	published column: details_json
 name	diagnostics	published json field: diagnostics
 name	dict	flow language word, frozen by P6
 name	diff	published column: diff
@@ -591,6 +599,7 @@ name	export	published cli command: export
 name	exported_at	published backup: exported_at
 name	external_actions	published column: external_actions
 name	external_id	published column: external_id
+name	external_key	published column: external_key
 name	external_message_id	published column: external_message_id
 name	external_peer	published column: external_peer
 name	external_ref	published column: external_ref
@@ -619,6 +628,8 @@ name	files_list	published operation id: files_list
 name	files_show	published operation id: files_show
 name	fingerprint	published column: fingerprint
 name	finished_at	published column: finished_at
+name	first_contact_at	published column: first_contact_at
+name	first_seen_at	published column: first_seen_at
 name	fixture	published binary: fixture
 name	flags	published json field: flags
 name	float	flow language word, frozen by P6
@@ -724,6 +735,7 @@ name	HealthJson	published openapi schema: HealthJson
 name	healthz	published route: healthz
 name	height	published column: height
 name	help	published json field: help
+name	hidden	published column: hidden
 name	history	published operation id: history
 name	http_status	published json field: http_status
 name	human_handoff_department_id	published column: human_handoff_department_id
@@ -732,9 +744,11 @@ name	HumanMessageBody	published openapi schema: HumanMessageBody
 name	icon	published json field: icon
 name	id	published column: id
 name	idempotency_key	published column: idempotency_key
+name	identity	published column: identity
 name	identity_key	published column: identity_key
 name	idle_ms	published json field: idle_ms
 name	if	published cli flag: if
+name	ignore_before	published column: ignore_before
 name	image_in	published plugin protocol: image_in
 name	import	published route: import
 name	inactive_at	published column: inactive_at
@@ -816,6 +830,9 @@ name	ix_case_events_execution	published index: ix_case_events_execution
 name	ix_cases_org_agent	published index: ix_cases_org_agent
 name	ix_cases_org_status	published index: ix_cases_org_status
 name	ix_cases_org_status_closed_at	published index: ix_cases_org_status_closed_at
+name	ix_channel_contacts_alias	published index: ix_channel_contacts_alias
+name	ix_channel_contacts_order	published index: ix_channel_contacts_order
+name	ix_channel_contacts_phone	published index: ix_channel_contacts_phone
 name	ix_contact_avatars_requested	published index: ix_contact_avatars_requested
 name	ix_contact_avatars_valid_until	published index: ix_contact_avatars_valid_until
 name	ix_conversations_agent	published index: ix_conversations_agent
@@ -853,6 +870,9 @@ name	ix_message_reactions_message	published index: ix_message_reactions_message
 name	ix_message_reactions_updated	published index: ix_message_reactions_updated
 name	ix_messages_conversation	published index: ix_messages_conversation
 name	ix_messages_human_turn	published index: ix_messages_human_turn
+name	ix_org_contact_origins_channel	published index: ix_org_contact_origins_channel
+name	ix_org_contact_origins_contact	published index: ix_org_contact_origins_contact
+name	ix_org_contacts_order	published index: ix_org_contacts_order
 name	ix_org_events_org_seq	published index: ix_org_events_org_seq
 name	ix_orgs_status	published index: ix_orgs_status
 name	ix_outbox_state	published index: ix_outbox_state
@@ -887,23 +907,31 @@ name	knowledge_unlink	published operation id: knowledge_unlink
 name	knowledge_update	published operation id: knowledge_update
 name	knowledge_update_item	published operation id: knowledge_update_item
 name	label	published column: label
+name	last_completed_at	published column: last_completed_at
+name	last_contact_at	published column: last_contact_at
 name	last_error	published column: last_error
+name	last_event_at	published column: last_event_at
 name	last_event_seq	published column: last_event_seq
 name	last_failure	published json field: last_failure
 name	last_message_at	published column: last_message_at
 name	last_read_message_id	published column: last_read_message_id
+name	last_seen_at	published column: last_seen_at
 name	last_seq	published column: last_seq
 name	last_status	published column: last_status
+name	last_sync_at	published column: last_sync_at
 name	lease_kind	published column: lease_kind
 name	lease_owner	published column: lease_owner
 name	lease_until	published column: lease_until
 name	leave	published route: leave
 name	len	flow language word, frozen by P6
 name	less	flow language word, frozen by P6
+name	letter	published column: letter
 name	level	published cli flag: level
 name	limit	published json field: limit
 name	limits	published json field: limits
 name	line	published json field: line
+name	line_phone	published column: line_phone
+name	line_phone_at	published column: line_phone_at
 name	link	published cli command: link
 name	links	published json field: links
 name	list	flow language word, frozen by P6
@@ -1067,6 +1095,9 @@ name	options	published json field: options
 name	order	published column: order
 name	org	published cli command: org
 name	org_capabilities	published operation id: org_capabilities
+name	org_contact_id	published column: org_contact_id
+name	org_contact_origins	published table: org_contact_origins
+name	org_contacts	published table: org_contacts
 name	org_events	published table: org_events
 name	org_events_page	published operation id: org_events_page
 name	org_id	published column: org_id
@@ -1109,6 +1140,7 @@ name	participant_number	published json field: participant_number
 name	participants	published route: participants
 name	PatchData	published openapi schema: PatchData
 name	path	published json field: path
+name	paused	published column: paused
 name	payload	published column: payload
 name	payload_json	published column: payload_json
 name	peer	published json field: peer
@@ -1117,6 +1149,7 @@ name	per_integration_per_day	published toml key: per_integration_per_day
 name	per_integration_per_minute	published toml key: per_integration_per_minute
 name	per_org_bytes	published toml key: per_org_bytes
 name	per_org_entries	published toml key: per_org_entries
+name	phone	published column: phone
 name	plans_url	published json field: plans_url
 name	plugin	published binary: plugin
 name	pop_auth	published json field: pop_auth
@@ -1306,6 +1339,8 @@ name	products_list	published operation id: products_list
 name	products_show	published operation id: products_show
 name	products_update	published operation id: products_update
 name	profile	published cli command: profile
+name	profile_name	published column: profile_name
+name	profile_name_at	published column: profile_name_at
 name	project	published route: project
 name	properties	published plugin protocol: properties
 name	protocol	published plugin protocol: protocol
@@ -1443,6 +1478,7 @@ name	sla_analytics	published operation id: sla_analytics
 name	SlaReportJson	published openapi schema: SlaReportJson
 name	slug	published column: slug
 name	snapshot_diff	published json field: snapshot_diff
+name	sort_key	published column: sort_key
 name	sorted	flow language word, frozen by P6
 name	source	published column: source
 name	source_event_id	published column: source_event_id
@@ -1523,7 +1559,7 @@ name	tools_json	published column: tools_json
 name	toolsets	published json field: toolsets
 name	toolsets_json	published column: toolsets_json
 name	top	published cli flag: top
-name	total	published json field: total
+name	total	published column: total
 name	total_bytes	published toml key: total_bytes
 name	total_cost_micros	published json field: total_cost_micros
 name	total_input_tokens	published json field: total_input_tokens
@@ -1584,6 +1620,7 @@ name	ux_case_events_idem	published index: ux_case_events_idem
 name	ux_case_events_seq	published index: ux_case_events_seq
 name	ux_cases_conversation	published index: ux_cases_conversation
 name	ux_cases_org_id	published index: ux_cases_org_id
+name	ux_channel_contacts_key	published index: ux_channel_contacts_key
 name	ux_conversations_org_id	published index: ux_conversations_org_id
 name	ux_department_invites_actor	published index: ux_department_invites_actor
 name	ux_departments_name	published index: ux_departments_name
@@ -1605,6 +1642,9 @@ name	ux_matrix_spaces_org_alias	published index: ux_matrix_spaces_org_alias
 name	ux_matrix_spaces_org_department	published index: ux_matrix_spaces_org_department
 name	ux_matrix_spaces_org_room	published index: ux_matrix_spaces_org_room
 name	ux_messages_external	published index: ux_messages_external
+name	ux_org_contact_origins_live	published index: ux_org_contact_origins_live
+name	ux_org_contacts_identity	published index: ux_org_contacts_identity
+name	ux_org_contacts_org_id	published index: ux_org_contacts_org_id
 name	ux_orgs_external_tenant_id	published index: ux_orgs_external_tenant_id
 name	ux_orgs_slug	published index: ux_orgs_slug
 name	ux_outbox_turn_seq	published index: ux_outbox_turn_seq

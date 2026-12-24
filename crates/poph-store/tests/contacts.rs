@@ -320,45 +320,45 @@ fn names_follow_saved_then_business_then_profile_and_ignore_older_observations()
     let integration = scenario.company_channel(org, agent, "line");
     let store = scenario.store();
     let mut first = observation("5511000000001", Some("5511000000001"), T0);
-    first.address_book_name = AddressBookName::Set("Agenda".to_owned());
-    first.business_name = Some("Empresa".to_owned());
-    first.profile_name = Some("Perfil".to_owned());
+    first.address_book_name = AddressBookName::Set("Saved".to_owned());
+    first.business_name = Some("Company".to_owned());
+    first.profile_name = Some("Profile".to_owned());
     store
         .contacts()
         .apply_observations(org, integration, &[first.clone()])
         .expect("applies");
     let listed = list_channel(store, org, &ContactAccess::wide("user:boss"), integration);
     let item = &listed.items[0];
-    assert_eq!(item.name, "Agenda");
+    assert_eq!(item.name, "Saved");
     assert_eq!(item.letter, "A");
 
     let mut message = observation("5511000000001", Some("5511000000001"), T0 + HOUR);
     message.source = ObservationSource::Message;
-    message.profile_name = Some("Nome da Mensagem".to_owned());
+    message.profile_name = Some("Message Name".to_owned());
     store
         .contacts()
         .apply_observations(org, integration, &[message])
         .expect("applies message");
     let listed = list_channel(store, org, &ContactAccess::wide("user:boss"), integration);
-    assert_eq!(listed.items[0].name, "Agenda");
+    assert_eq!(listed.items[0].name, "Saved");
 
     let mut snapshot = observation("5511000000001", Some("5511000000001"), T0 + HOUR);
-    snapshot.profile_name = Some("Outro Perfil".to_owned());
+    snapshot.profile_name = Some("Other Profile".to_owned());
     store
         .contacts()
         .apply_observations(org, integration, &[snapshot])
         .expect("applies snapshot");
     let listed = list_channel(store, org, &ContactAccess::wide("user:boss"), integration);
-    assert_eq!(listed.items[0].name, "Agenda");
+    assert_eq!(listed.items[0].name, "Saved");
 
     let mut older = observation("5511000000001", Some("5511000000001"), T0 - HOUR);
-    older.address_book_name = AddressBookName::Set("Antigo".to_owned());
+    older.address_book_name = AddressBookName::Set("Old Saved".to_owned());
     store
         .contacts()
         .apply_observations(org, integration, &[older])
         .expect("applies older");
     let listed = list_channel(store, org, &ContactAccess::wide("user:boss"), integration);
-    assert_eq!(listed.items[0].name, "Agenda");
+    assert_eq!(listed.items[0].name, "Saved");
 
     let mut clear = observation("5511000000001", Some("5511000000001"), T0 + 2 * HOUR);
     clear.address_book_name = AddressBookName::Clear;
@@ -367,11 +367,11 @@ fn names_follow_saved_then_business_then_profile_and_ignore_older_observations()
         .apply_observations(org, integration, &[clear])
         .expect("clears");
     let listed = list_channel(store, org, &ContactAccess::wide("user:boss"), integration);
-    assert_eq!(listed.items[0].name, "Empresa");
+    assert_eq!(listed.items[0].name, "Company");
 
     let mut second = observation("5511000000002", Some("5511000000002"), T0);
-    second.address_book_name = AddressBookName::Set("Agenda Dois".to_owned());
-    second.profile_name = Some("Perfil Dois".to_owned());
+    second.address_book_name = AddressBookName::Set("Saved Two".to_owned());
+    second.profile_name = Some("Profile Two".to_owned());
     store
         .contacts()
         .apply_observations(org, integration, &[second])
@@ -388,11 +388,11 @@ fn names_follow_saved_then_business_then_profile_and_ignore_older_observations()
         .iter()
         .find(|item| item.phone.as_deref() == Some("5511000000002"))
         .expect("second contact");
-    assert_eq!(second_item.name, "Perfil Dois");
+    assert_eq!(second_item.name, "Profile Two");
 
     let mut same_number = observation("5511000000003", Some("5511000000003"), T0);
     same_number.address_book_name = AddressBookName::Set("+55 11 00000-0003".to_owned());
-    same_number.profile_name = Some("Nome Igual".to_owned());
+    same_number.profile_name = Some("Same Name".to_owned());
     store
         .contacts()
         .apply_observations(org, integration, &[same_number])
@@ -403,7 +403,7 @@ fn names_follow_saved_then_business_then_profile_and_ignore_older_observations()
         .iter()
         .find(|item| item.phone.as_deref() == Some("5511000000003"))
         .expect("third contact");
-    assert_eq!(third.name, "Nome Igual");
+    assert_eq!(third.name, "Same Name");
 }
 
 #[test]
@@ -426,7 +426,7 @@ fn lid_that_gains_phone_merges_channel_and_org_in_any_order() {
     let mut merge = observation(lid, Some(phone), T0 + HOUR);
     merge.alias = Some(lid.to_owned());
     merge.source = ObservationSource::AddressBookEvent;
-    merge.address_book_name = AddressBookName::Set("Agenda Lid".to_owned());
+    merge.address_book_name = AddressBookName::Set("Saved Lid".to_owned());
     store
         .contacts()
         .apply_observations(org, integration, &[merge.clone()])
@@ -449,7 +449,7 @@ fn lid_that_gains_phone_merges_channel_and_org_in_any_order() {
     );
     let channel = list_channel(store, org, &ContactAccess::wide("user:boss"), integration);
     assert_eq!(channel.items[0].phone.as_deref(), Some(phone));
-    assert_eq!(channel.items[0].name, "Agenda Lid");
+    assert_eq!(channel.items[0].name, "Saved Lid");
     let updated_before: String = db(&scenario)
         .query_row(
             "SELECT updated_at || ':' || last_seen_at FROM channel_contacts",
@@ -475,7 +475,7 @@ fn lid_that_gains_phone_merges_channel_and_org_in_any_order() {
     assert_eq!(updated_before, updated_after);
     let org_list = list_org(store, org, &ContactAccess::wide("user:boss"));
     assert_eq!(org_list.total, 1);
-    assert_eq!(org_list.items[0].name, "Agenda Lid");
+    assert_eq!(org_list.items[0].name, "Saved Lid");
     assert_eq!(
         scalar(
             &scenario,
@@ -607,13 +607,15 @@ fn order_letters_and_offsets_cover_accents_emoji_numbers_and_empty() {
     let agent = scenario.agent(org, "bia", None);
     let integration = scenario.company_channel(org, agent, "line");
     let store = scenario.store();
+    const ELODIE: &str = "\u{00C9}lodie";
     let rows = [
-        ("5511000000010", Some("5511000000010"), Some("Ágata")),
+        ("5511000000010", Some("5511000000010"), Some("Edward")),
         ("5511000000011", Some("5511000000011"), Some("ana")),
         ("5511000000012", Some("5511000000012"), Some("Bruno")),
-        ("5511000000013", Some("5511000000013"), Some("123 Loja")),
+        ("5511000000013", Some("5511000000013"), Some("123 Shop")),
         ("5511000000014", Some("5511000000014"), Some("😀 Emoji")),
         ("5511000000015", Some("5511000000015"), None),
+        ("5511000000016", Some("5511000000016"), Some(ELODIE)),
     ];
     for (index, (key, phone, name)) in rows.iter().enumerate() {
         let mut observation = observation(key, *phone, T0 + index as i64);
@@ -624,23 +626,27 @@ fn order_letters_and_offsets_cover_accents_emoji_numbers_and_empty() {
             .expect("applies");
     }
     let listed = list_channel(store, org, &ContactAccess::wide("user:boss"), integration);
-    assert_eq!(listed.total, 6);
-    assert_eq!(listed.letters.len(), 3);
+    assert_eq!(listed.total, 7);
+    assert_eq!(listed.letters.len(), 4);
     assert_eq!(listed.letters[0].letter, "A");
-    assert_eq!(listed.letters[0].count, 2);
+    assert_eq!(listed.letters[0].count, 1);
     assert_eq!(listed.letters[0].offset, 0);
     assert_eq!(listed.letters[1].letter, "B");
     assert_eq!(listed.letters[1].count, 1);
-    assert_eq!(listed.letters[1].offset, 2);
-    assert_eq!(listed.letters[2].letter, "#");
-    assert_eq!(listed.letters[2].count, 3);
-    assert_eq!(listed.letters[2].offset, 3);
-    assert_eq!(listed.items[0].name, "Ágata");
-    assert_eq!(listed.items[1].name, "ana");
-    assert_eq!(listed.items[2].name, "Bruno");
-    assert_eq!(listed.items[3].letter, "#");
+    assert_eq!(listed.letters[1].offset, 1);
+    assert_eq!(listed.letters[2].letter, "E");
+    assert_eq!(listed.letters[2].count, 2);
+    assert_eq!(listed.letters[2].offset, 2);
+    assert_eq!(listed.letters[3].letter, "#");
+    assert_eq!(listed.letters[3].count, 3);
+    assert_eq!(listed.letters[3].offset, 4);
+    assert_eq!(listed.items[0].name, "ana");
+    assert_eq!(listed.items[1].name, "Bruno");
+    assert_eq!(listed.items[2].name, "Edward");
+    assert_eq!(listed.items[3].name, ELODIE);
     assert_eq!(listed.items[4].letter, "#");
     assert_eq!(listed.items[5].letter, "#");
+    assert_eq!(listed.items[6].letter, "#");
     for letter in &listed.letters {
         let offset = usize::try_from(letter.offset).expect("offset");
         assert_eq!(listed.items[offset].letter, letter.letter);
@@ -657,14 +663,14 @@ fn order_letters_and_offsets_cover_accents_emoji_numbers_and_empty() {
             &ContactAccess::wide("user:boss"),
             &ContactListFilter {
                 integration_id: Some(integration),
-                query: Some("agata".to_owned()),
+                query: Some("elodie".to_owned()),
                 limit: 200,
                 ..ContactListFilter::default()
             },
         )
         .expect("searches");
     assert_eq!(searched.total, 1);
-    assert_eq!(searched.items[0].name, "Ágata");
+    assert_eq!(searched.items[0].name, ELODIE);
     let digits = store
         .contacts()
         .list(
