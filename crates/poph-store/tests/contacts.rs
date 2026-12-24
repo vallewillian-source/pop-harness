@@ -330,7 +330,7 @@ fn names_follow_saved_then_business_then_profile_and_ignore_older_observations()
     let listed = list_channel(store, org, &ContactAccess::wide("user:boss"), integration);
     let item = &listed.items[0];
     assert_eq!(item.name, "Saved");
-    assert_eq!(item.letter, "A");
+    assert_eq!(item.letter, "S");
 
     let mut message = observation("5511000000001", Some("5511000000001"), T0 + HOUR);
     message.source = ObservationSource::Message;
