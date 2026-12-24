@@ -208,9 +208,8 @@ fn duration_label(duration_ms: i64) -> String {
 
 fn safe_attachment_name(name: &str) -> String {
     let base = name
-        .split(['/', '\\'])
-        .filter(|part| !part.trim().is_empty())
-        .last()
+        .rsplit(['/', '\\'])
+        .find(|part| !part.trim().is_empty())
         .unwrap_or("");
     let mut clean = String::new();
     let mut last_was_space = true;

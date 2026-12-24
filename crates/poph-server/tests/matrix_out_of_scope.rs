@@ -429,7 +429,7 @@ async fn history_written_by_attendant_stays_as_text() {
 
 #[tokio::test]
 async fn empty_text_audio_attachment_becomes_notice_by_kind_in_room() {
-    let scenario = Scenario::new("audio-sem-texto");
+    let scenario = Scenario::new("audio-no-text");
     let store = scenario.store();
     let org = create_org(&store, "d");
     let agent = create_agent(&store, org);
@@ -458,7 +458,7 @@ async fn empty_text_audio_attachment_becomes_notice_by_kind_in_room() {
 
 #[tokio::test]
 async fn empty_text_without_attachment_is_not_mirrored() {
-    let scenario = Scenario::new("vazio-sem-anexo");
+    let scenario = Scenario::new("empty-no-attachment");
     let store = scenario.store();
     let org = create_org(&store, "e");
     let agent = create_agent(&store, org);
