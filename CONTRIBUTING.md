@@ -6,10 +6,15 @@ is already a useful contribution: open an issue or fix the text.
 
 By taking part, you agree to the [Code of Conduct](CODE_OF_CONDUCT.md).
 
-> **Language.** The repository is English only: code and identifiers, documentation, product text (error
-> messages, log text, prompts, test data) and the names the outside sees. The only Portuguese is the Console
-> translation catalogue, `console/src/i18n/pt-BR/`, and the vocabulary/external-contract files listed in the
-> [Language policy](AGENTS.md#language-policy); issues, pull requests and discussions are in English too.
+> **Language.** Documentation, code, identifiers, tests, product text (error messages, log text, prompts, test
+> data) and the names the outside sees are in English; issues, pull requests and discussions are in English too.
+> End-user text lives in locale catalogues: the Console (`console/src/i18n/pt-BR/`), the desktop app
+> (`desktop/src/i18n/pt-BR/`), the mobile app in development (`mobile/src/i18n/pt-BR/`) and the model-facing
+> prompt locales under `crates/*/src/locales/`, plus the vocabulary and external-contract files listed in the
+> [Language policy](AGENTS.md#language-policy). Some published names and examples still use Portuguese today
+> (for example the tool names `consultar_base` and `buscar_produto`, the provider identifier
+> `openai_compativel` and slugs in the CLI samples) and will be renamed in a later release; do not add new
+> Portuguese names outside those catalogues.
 
 ## Before you start
 

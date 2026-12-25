@@ -25,7 +25,8 @@ Include, if you can:
 - what happens and what the impact is (for example: one org reads another org's data, a secret leak, code
   execution through a flow script, denial of service);
 - steps to reproduce, or a proof of concept;
-- the affected version or commit, the operating system and the relevant configuration;
+- the affected version (the output of `poph --version` or the container image tag) or commit, how the server was
+  installed (Docker Compose or the Linux package), the operating system and the relevant configuration;
 - a suggested fix, if you have one.
 
 Do not include real customer data, tokens or keys. If the proof of concept needs them, use test values.
@@ -55,9 +56,17 @@ no exploit path) can go in a normal public issue.
 
 ## Good practices for whoever runs an instance
 
-- Keep `POPH_CIPHER_KEY` in a secrets manager. Whoever loses it loses access to the encrypted secrets.
-- The Console and the admin API are not designed for the open internet: put a reverse proxy with TLS in
-  front and restrict who can reach `/admin/v1`.
+- Keep `POPH_CIPHER_KEY` (or the managed `secrets/cipher.key` file) in a secrets manager and in your backups.
+  Whoever loses it loses access to the encrypted secrets. See
+  [Back up and restore the whole server](docs/guides/operations/server-backup.md).
+- Create environment files with `deploy/init-env.sh` (mode 0600) and never commit `deploy/.env`. Read the first
+  administrator token from `first-admin-token` (mode 0600), store it in a password manager and remove the file;
+  `poph doctor` warns while it exists.
+- The Console and the admin API are not designed for the open internet. The Compose stack publishes only
+  `127.0.0.1:7480` and the Linux package listens on loopback by default; use an SSH tunnel or put a reverse
+  proxy with TLS in front and restrict who can reach `/admin/v1`.
 - Use an org token, not the global one, for everything that is not administering the server.
+- In `[auth].mode = "external"`, permission is denied by default: keep `[auth.external.levels]` explicit and
+  follow [Authentication](docs/reference/api.md#authentication).
 - Run `poph doctor` after every configuration change.
 - Keep `cargo audit` and `cargo deny` in your pipeline if you build from source.
