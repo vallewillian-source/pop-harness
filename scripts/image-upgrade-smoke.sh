@@ -181,7 +181,8 @@ if [[ "$OWN_OLD_IMAGE" -eq 1 ]]; then
   cp "$ROOT/.dockerignore" "$WORK/snapshot/.dockerignore"
   printf 'image-upgrade-smoke: building old image from %s with deploy/Dockerfile (Cargo version %s)\n' \
     "$OLD_SHORT" "$OLD_VERSION"
-  if ! docker build --file "$WORK/snapshot/deploy/Dockerfile" \
+  if ! docker build --provenance=false --sbom=false \
+    --file "$WORK/snapshot/deploy/Dockerfile" \
     --build-arg "VERSION=${OLD_VERSION}" \
     --build-arg "REVISION=${OLD_COMMIT}" \
     --tag "$OLD_IMAGE" "$WORK/snapshot" > "$WORK/old-build.log" 2>&1; then

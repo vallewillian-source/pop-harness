@@ -91,6 +91,8 @@ jobs:
         run: |
           set -euo pipefail
           docker build \
+            --provenance=false \
+            --sbom=false \
             --file deploy/Dockerfile \
             --build-arg "VERSION=${VERSION}" \
             --build-arg "REVISION=${REVISION}" \
