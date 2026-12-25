@@ -57,6 +57,8 @@ agent, and triggers it from the test chat.
 
 - To install or run the desktop app, start at [the desktop install guide](desktop.md) and the
   [desktop app guide](../guides/desktop-app.md).
+- To connect WhatsApp, run beside an existing Evolution API and n8n, or check telemetry and the Evolution
+  version, read [WhatsApp and n8n](whatsapp.md).
 - To understand how a message becomes a reply, read the [overview](../concepts/overview.md) and then the
   [turn](../concepts/turn.md).
 - To operate an installed app, start at the [operational runbooks](../guides/operations/README.md).

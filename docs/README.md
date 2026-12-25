@@ -30,6 +30,8 @@ one flow end to end.
   arm64 or Windows x64, upgrade from 0.3, the first-run choice, the local setup wizard, data and log
   folders, backup, switching servers, troubleshooting and uninstall.
 - [Your first flow](getting-started/first-flow.md) — validate, publish, release and trigger an example flow.
+- [WhatsApp and n8n](getting-started/whatsapp.md) — connect a number with the package's Evolution API or your
+  own, and run beside n8n.
 
 ### Concepts
 
