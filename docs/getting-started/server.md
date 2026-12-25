@@ -1,5 +1,7 @@
 # Install and run the server
 
+> **Note:** version 0.5.0 is not published yet. Until it is, follow the [Quick start](../../README.md#quick-start) to build from source.
+
 This guide installs POP Harness on a Linux server, brings up the Console at `http://127.0.0.1:7480`, configures a
 model, creates an assistant and gets the first answer. It covers Docker Compose (the main path) and the Linux
 systemd package, plus updates, full-server backup, an SSH tunnel and HTTPS. For the desktop app see
@@ -38,7 +40,7 @@ or Ollama (`local-model`).
 ### 1. Get the `deploy/` folder
 
 ```bash
-git clone --depth 1 --branch 0.5.0 https://github.com/vallewillian-source/pop-harness.git
+git clone --depth 1 --branch v0.5.0 https://github.com/vallewillian-source/pop-harness.git
 cd pop-harness
 ls -a deploy
 ```

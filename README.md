@@ -105,6 +105,8 @@ In practice you get:
 
 ## Get started without compiling
 
+> **Note:** version 0.5.0 is not published yet. Until it is, follow the [Quick start](#quick-start) to build from source.
+
 Three paths need no Rust toolchain: Docker Compose, the Linux systemd package and the desktop app. The server
 paths are documented step by step, with measured requirements and expected output, in
 [Install and run the server](docs/getting-started/server.md). This README uses release `0.5.0`; follow the guide
@@ -118,7 +120,7 @@ PostgreSQL (`whatsapp`) or Ollama (`local-model`, experimental). Compose publish
 nothing else is exposed on the host.
 
 ```bash
-git clone --depth 1 --branch 0.5.0 https://github.com/vallewillian-source/pop-harness.git
+git clone --depth 1 --branch v0.5.0 https://github.com/vallewillian-source/pop-harness.git
 cd pop-harness
 bash deploy/init-env.sh                  # creates deploy/.env with mode 0600
 # edit deploy/.env: set POPH_LLM_URL_BASE, POPH_LLM_MODEL and LLM_API_KEY
