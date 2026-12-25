@@ -24,7 +24,9 @@ on the same volume. The proof checks:
   - a new org can be created through the API after the upgrade
 
 Default older commit: c85c31dd6495bade31a7b56cdaa5247a746b296b (schema 44,
-before deploy/Dockerfile existed; the current recipe builds its tree).'
+before deploy/Dockerfile existed; the current recipe builds its tree). The old
+snapshot Rust inputs are touched so a shared BuildKit Cargo cache mount cannot
+reuse newer artifacts from the head build when the old image builds second.'
 
 NEW_IMAGE=""
 OLD_COMMIT="$OLD_COMMIT_DEFAULT"
@@ -70,7 +72,7 @@ if [[ -z "$NEW_IMAGE" ]]; then
   exit 2
 fi
 
-for tool in docker curl python3 git tar sha256sum stat mktemp sed awk; do
+for tool in docker curl python3 git tar sha256sum stat mktemp sed awk find; do
   command -v "$tool" >/dev/null || { printf 'image-upgrade-smoke: missing tool: %s\n' "$tool" >&2; exit 127; }
 done
 
@@ -177,6 +179,8 @@ if [[ "$OWN_OLD_IMAGE" -eq 1 ]]; then
   mkdir -p "$WORK/snapshot/deploy"
   git -C "$ROOT" archive "$OLD_COMMIT" | tar -x -C "$WORK/snapshot" \
     || fail "could not export old commit tree"
+  find "$WORK/snapshot/crates" -type f -exec touch {} +
+  touch "$WORK/snapshot/Cargo.toml" "$WORK/snapshot/Cargo.lock"
   cp "$ROOT/deploy/Dockerfile" "$WORK/snapshot/deploy/Dockerfile"
   cp "$ROOT/.dockerignore" "$WORK/snapshot/.dockerignore"
   printf 'image-upgrade-smoke: building old image from %s with deploy/Dockerfile (Cargo version %s)\n' \
