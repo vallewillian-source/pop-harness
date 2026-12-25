@@ -167,7 +167,7 @@ run_with_model() {
     local token_json="$dir/token.json"
     "$BIN" token global --label measure --json >"$token_json" \
         || fail "generating the global token failed"
-    TOKEN="$(json_field valor_do_token "$token_json")"
+    TOKEN="$(python3 -I -c 'import json,sys; data = json.load(sys.stdin); print(data[[k for k in data if k.endswith("_token")][0]])' <"$token_json")"
     TOKEN_BLOCK="$(json_field config_toml "$token_json")"
     [ -n "$TOKEN" ] || fail "the generated token is empty"
     start_case "$dir"
