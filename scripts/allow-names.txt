@@ -1178,6 +1178,7 @@ name	POPH_CLUSTER_SECRET	published environment variable: POPH_CLUSTER_SECRET
 name	POPH_CONFIG	published environment variable: POPH_CONFIG
 name	poph_conversations_active	published metric: poph_conversations_active
 name	POPH_DATA_DIRECTORY	published environment variable: POPH_DATA_DIRECTORY
+name	POPH_DATA_MODELS	published environment variable: POPH_DATA_MODELS
 name	POPH_DESKTOP_LLM_KEY	published environment variable: POPH_DESKTOP_LLM_KEY
 name	POPH_E2E_BINARY	published environment variable: POPH_E2E_BINARY
 name	POPH_E2E_BROWSER	published environment variable: POPH_E2E_BROWSER
@@ -1195,8 +1196,11 @@ name	poph_errors_evolution_total	published metric: poph_errors_evolution_total
 name	poph_errors_jev_total	published metric: poph_errors_jev_total
 name	poph_errors_llm_total	published metric: poph_errors_llm_total
 name	POPH_EVO_SECRET_STORE	published environment variable: POPH_EVO_SECRET_STORE
+name	POPH_EVOLUTION_INBOUND	published environment variable: POPH_EVOLUTION_INBOUND
 name	POPH_EVOLUTION_REAL_KEY	published environment variable: POPH_EVOLUTION_REAL_KEY
 name	POPH_EVOLUTION_REAL_URL	published environment variable: POPH_EVOLUTION_REAL_URL
+name	POPH_EVOLUTION_URL_BASE	published environment variable: POPH_EVOLUTION_URL_BASE
+name	POPH_EVOLUTION_WEBHOOK_BASE_URL	published environment variable: POPH_EVOLUTION_WEBHOOK_BASE_URL
 name	POPH_EXTRACTOR_BINARY	published environment variable: POPH_EXTRACTOR_BINARY
 name	POPH_FLOWS_ACTIVE	published environment variable: POPH_FLOWS_ACTIVE
 name	poph_flows_cache_bytes	published metric: poph_flows_cache_bytes
@@ -1283,6 +1287,7 @@ name	POPH_SMOKE_FAKE_NOTIFIER_LOG	published environment variable: POPH_SMOKE_FAK
 name	POPH_TEST_S3_	published environment variable: POPH_TEST_S3_
 name	poph_tokens_total	published metric: poph_tokens_total
 name	poph_turn_queue	published metric: poph_turn_queue
+name	POPH_UI_DEFAULT_LOCALE	published environment variable: POPH_UI_DEFAULT_LOCALE
 name	POPH_VAPID_PRIVATE_KEY	published environment variable: POPH_VAPID_PRIVATE_KEY
 name	POPH_VAPID_PUBLIC_KEY	published environment variable: POPH_VAPID_PUBLIC_KEY
 name	POPH_VAPID_SUBJECT	published environment variable: POPH_VAPID_SUBJECT

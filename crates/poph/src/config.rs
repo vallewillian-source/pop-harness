@@ -78,6 +78,7 @@ const CONFIG_VARIABLES: &[(&str, &[&str], Kind)] = &[
     ("POPH_SERVER_ADDRESS", &["server", "address"], Kind::Text),
     ("POPH_SERVER_PORT", &["server", "port"], Kind::Integer),
     ("POPH_DATA_DIRECTORY", &["data", "directory"], Kind::Text),
+    ("POPH_DATA_MODELS", &["data", "models"], Kind::Text),
     ("POPH_LOG_LEVEL", &["log", "level"], Kind::Text),
     ("POPH_LOG_FORMAT", &["log", "format"], Kind::Text),
     ("POPH_RETENTION_DAYS", &["retention", "days"], Kind::Integer),
@@ -85,6 +86,21 @@ const CONFIG_VARIABLES: &[(&str, &[&str], Kind)] = &[
     ("POPH_LLM_MODEL", &["llm", "model"], Kind::Text),
     ("POPH_JEV_ACTIVE", &["jev", "active"], Kind::Boolean),
     ("POPH_JEV_URL_BASE", &["jev", "url_base"], Kind::Text),
+    (
+        "POPH_EVOLUTION_URL_BASE",
+        &["evolution", "url_base"],
+        Kind::Text,
+    ),
+    (
+        "POPH_EVOLUTION_WEBHOOK_BASE_URL",
+        &["evolution", "webhook_base_url"],
+        Kind::Text,
+    ),
+    (
+        "POPH_EVOLUTION_INBOUND",
+        &["evolution", "inbound"],
+        Kind::Text,
+    ),
     ("POPH_FLOWS_ACTIVE", &["flows", "active"], Kind::Boolean),
     (
         "POPH_FLOWS_MAX_FLOWS_PER_ORG",
@@ -176,6 +192,11 @@ const CONFIG_VARIABLES: &[(&str, &[&str], Kind)] = &[
         "POPH_MCP_MAX_UPLOAD_BYTES",
         &["mcp", "max_upload_bytes"],
         Kind::Integer,
+    ),
+    (
+        "POPH_UI_DEFAULT_LOCALE",
+        &["ui", "default_locale"],
+        Kind::Text,
     ),
 ];
 
@@ -520,6 +541,166 @@ mod tests {
             with_section.evolution.map(|e| e.url_base),
             Some("https://evo.example.test".to_owned())
         );
+    }
+
+    #[test]
+    fn data_models_and_ui_locale_use_defaults_then_file_values() {
+        let defaults = load(None, &Environment::new()).expect("loads");
+        assert_eq!(defaults.data.models, None);
+        assert_eq!(defaults.models(), PathBuf::from("data/models"));
+        assert_eq!(defaults.ui.default_locale, "");
+
+        let path = file("[data]\nmodels = \"file-models\"\n\n[ui]\ndefault_locale = \"en-US\"\n");
+        let from_file = load(Some(&path), &Environment::new()).expect("loads");
+        assert_eq!(from_file.data.models, Some(PathBuf::from("file-models")));
+        assert_eq!(from_file.models(), PathBuf::from("file-models"));
+        assert_eq!(from_file.ui.default_locale, "en-US");
+    }
+
+    #[test]
+    fn environment_overrides_data_models_evolution_and_ui_locale() {
+        let path = file(
+            "[data]\nmodels = \"file-models\"\n\n[evolution]\nurl_base = \"https://file.example.test\"\nwebhook_base_url = \"https://hook-file.example.test\"\ninbound = \"webhook\"\n\n[ui]\ndefault_locale = \"en-US\"\n",
+        );
+        let environment = env(&[
+            ("POPH_DATA_MODELS", "env-models"),
+            ("POPH_EVOLUTION_URL_BASE", "https://env.example.test"),
+            (
+                "POPH_EVOLUTION_WEBHOOK_BASE_URL",
+                "https://hook-env.example.test",
+            ),
+            ("POPH_EVOLUTION_INBOUND", "websocket"),
+            ("POPH_UI_DEFAULT_LOCALE", "pt-BR"),
+        ]);
+        let cfg = load(Some(&path), &environment).expect("loads");
+
+        assert_eq!(cfg.data.models, Some(PathBuf::from("env-models")));
+        let evolution = cfg.evolution.expect("evolution from the environment");
+        assert_eq!(evolution.url_base, "https://env.example.test");
+        assert_eq!(
+            evolution.webhook_base_url,
+            Some("https://hook-env.example.test".to_owned())
+        );
+        assert_eq!(
+            evolution.inbound,
+            poph_types::config::EvolutionInbound::Websocket
+        );
+        assert_eq!(cfg.ui.default_locale, "pt-BR");
+    }
+
+    #[test]
+    fn evolution_url_base_from_environment_creates_the_section() {
+        let cfg = load(
+            None,
+            &env(&[("POPH_EVOLUTION_URL_BASE", "https://env.example.test")]),
+        )
+        .expect("loads");
+        let evolution = cfg.evolution.expect("the variable creates the section");
+        assert_eq!(evolution.url_base, "https://env.example.test");
+        assert_eq!(evolution.webhook_base_url, None);
+        assert_eq!(
+            evolution.inbound,
+            poph_types::config::EvolutionInbound::Webhook
+        );
+    }
+
+    #[test]
+    fn empty_evolution_variables_do_not_create_a_section() {
+        for environment in [
+            env(&[("POPH_EVOLUTION_URL_BASE", "")]),
+            env(&[("POPH_EVOLUTION_WEBHOOK_BASE_URL", "  ")]),
+            env(&[("POPH_EVOLUTION_INBOUND", "")]),
+            env(&[
+                ("POPH_EVOLUTION_URL_BASE", ""),
+                ("POPH_EVOLUTION_WEBHOOK_BASE_URL", ""),
+                ("POPH_EVOLUTION_INBOUND", " "),
+            ]),
+        ] {
+            let cfg = load(None, &environment).expect("loads");
+            assert!(cfg.evolution.is_none());
+        }
+
+        let path = file("[data]\nmodels = \"file-models\"\n\n[ui]\ndefault_locale = \"en-US\"\n");
+        let cfg = load(
+            Some(&path),
+            &env(&[("POPH_DATA_MODELS", " "), ("POPH_UI_DEFAULT_LOCALE", "")]),
+        )
+        .expect("loads");
+        assert_eq!(cfg.data.models, Some(PathBuf::from("file-models")));
+        assert_eq!(cfg.ui.default_locale, "en-US");
+    }
+
+    #[test]
+    fn evolution_webhook_or_inbound_without_url_base_is_refused_naming_the_variable() {
+        for (variable, key) in [
+            (
+                "POPH_EVOLUTION_WEBHOOK_BASE_URL",
+                "evolution.webhook_base_url",
+            ),
+            ("POPH_EVOLUTION_INBOUND", "evolution.inbound"),
+        ] {
+            let value = if variable == "POPH_EVOLUTION_INBOUND" {
+                "websocket"
+            } else {
+                "https://hook.example.test"
+            };
+            match load(None, &env(&[(variable, value)])) {
+                Err(ConfigError::Key {
+                    origin, key: named, ..
+                }) => {
+                    assert_eq!(origin, variable);
+                    assert_eq!(named, key);
+                }
+                other => panic!("expected key error for {variable}, got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn invalid_evolution_and_locale_values_are_refused_naming_the_field() {
+        match load(None, &env(&[("POPH_UI_DEFAULT_LOCALE", "fr-FR")])) {
+            Err(ConfigError::Validation(DomainError::Validation { field, .. })) => {
+                assert_eq!(field, "ui.default_locale")
+            }
+            other => panic!("expected validation error, got {other:?}"),
+        }
+
+        match load(
+            None,
+            &env(&[("POPH_EVOLUTION_URL_BASE", "ftp://env.example.test")]),
+        ) {
+            Err(ConfigError::Validation(DomainError::Validation { field, .. })) => {
+                assert_eq!(field, "evolution.url_base")
+            }
+            other => panic!("expected validation error, got {other:?}"),
+        }
+
+        match load(
+            None,
+            &env(&[
+                ("POPH_EVOLUTION_URL_BASE", "https://env.example.test"),
+                ("POPH_EVOLUTION_WEBHOOK_BASE_URL", "not a url"),
+            ]),
+        ) {
+            Err(ConfigError::Validation(DomainError::Validation { field, .. })) => {
+                assert_eq!(field, "evolution.webhook_base_url")
+            }
+            other => panic!("expected validation error, got {other:?}"),
+        }
+
+        match load(
+            None,
+            &env(&[
+                ("POPH_EVOLUTION_URL_BASE", "https://env.example.test"),
+                ("POPH_EVOLUTION_INBOUND", "carrier-pigeon"),
+            ]),
+        ) {
+            Err(ConfigError::Key { origin, key, .. }) => {
+                assert_eq!(origin, "POPH_EVOLUTION_INBOUND");
+                assert_eq!(key, "evolution.inbound");
+            }
+            other => panic!("expected key error, got {other:?}"),
+        }
     }
 
     #[test]
