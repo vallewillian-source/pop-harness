@@ -292,7 +292,7 @@ fn backfill_in(
         let integration_id: IntegrationId = candidate
             .integration
             .parse()
-            .map_err(|error| StoreError::Domain(error))?;
+            .map_err(StoreError::Domain)?;
         let (phone, alias) = peer_identity(&candidate.peer);
         if apply {
             let line = line_phone(conn, &text_org, &candidate.integration);
