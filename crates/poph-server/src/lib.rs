@@ -9,6 +9,7 @@ pub mod cipher;
 pub mod cluster;
 pub mod console;
 mod contact_events;
+pub mod contact_profile;
 pub mod contact_sync;
 pub mod error;
 pub mod evolution;

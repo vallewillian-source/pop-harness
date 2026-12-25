@@ -154,6 +154,26 @@ describe("useAvatarSource", () => {
         expect(server.callsFor("GET", "/avatar")).toHaveLength(2);
     });
 
+    it("loads a contact avatar through the contact route without a conversation", async () => {
+        const server = new FakeServer()
+            .respond("GET", "/contacts/contact_1/avatar", avatarResponse({ maxAge: 60, etag: '"v1"' }))
+            .install();
+        const { result, rerender } = renderHook(
+            ({ version }: { version: string | null }) =>
+                useAvatarSource({ orgId: "org_1", contactId: "contact_1", version }),
+            { initialProps: { version: "v1" as string | null } },
+        );
+        await waitFor(() => expect(result.current).toBe("blob:avatar-1"));
+        const call = server.callsFor("GET", "/contacts/contact_1/avatar")[0];
+        expect(call?.url).toBe("/admin/v1/orgs/org_1/contacts/contact_1/avatar?v=v1");
+        expect(call?.url).not.toMatch(/conversations|whatsapp/i);
+        expect(call?.headers.authorization).toBe("Bearer poph_test_token");
+
+        rerender({ version: null });
+        await waitFor(() => expect(result.current).toBeNull());
+        expect(server.callsFor("GET", "/contacts/contact_1/avatar")).toHaveLength(1);
+    });
+
     it("deduplicates 50 parallel hook usages into a single fetch", async () => {
         const server = new FakeServer()
             .respond("GET", "/avatar", avatarResponse({ maxAge: 60, etag: '"v1"' }))

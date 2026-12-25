@@ -370,8 +370,8 @@ fn annotations_follow_each_effect() {
 
 #[test]
 fn exclusions_match_the_planned_groups_and_total() {
-    assert_eq!(excluded::count(), 59);
-    assert_eq!(Catalogue::exclusions().len(), 59);
+    assert_eq!(excluded::count(), 61);
+    assert_eq!(Catalogue::exclusions().len(), 61);
     let mut keys = BTreeSet::new();
     for (method, path, reason) in excluded::EXCLUSIONS {
         assert!(keys.insert((method, path)), "duplicate {method} {path}");
@@ -415,7 +415,7 @@ fn exclusions_match_the_planned_groups_and_total() {
         2
     );
     assert_eq!(count_prefix(|path| path.ends_with("/tokens")), 1);
-    assert_eq!(count_prefix(|path| path.contains("/contacts")), 6);
+    assert_eq!(count_prefix(|path| path.contains("/contacts")), 8);
     assert_eq!(
         count_prefix(|path| path.starts_with("/admin/v1/instance/")),
         3

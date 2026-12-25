@@ -5,8 +5,9 @@ export type AvatarKind = "contact" | "account";
 
 export type AvatarRequest = {
     orgId: string;
-    conversationId: string;
-    kind: AvatarKind;
+    conversationId?: string;
+    contactId?: string;
+    kind?: AvatarKind;
     version: string | null | undefined;
 };
 
@@ -83,6 +84,10 @@ export function isGroupPeer(peer: string | null | undefined): boolean {
     return (peer ?? "").trim().endsWith("@g.us");
 }
 
+export function isContactAvatarRequest(request: AvatarRequest): boolean {
+    return typeof request.contactId === "string" && request.contactId.trim() !== "";
+}
+
 export function avatarPath(
     orgId: string,
     conversationId: string,
@@ -95,8 +100,30 @@ export function avatarPath(
     )}/avatar?${parameters.toString()}`;
 }
 
+export function contactAvatarPath(orgId: string, contactId: string, version: string): string {
+    const parameters = new URLSearchParams({ v: version });
+    return `/admin/v1/orgs/${encodeURIComponent(orgId)}/contacts/${encodeURIComponent(
+        contactId,
+    )}/avatar?${parameters.toString()}`;
+}
+
+export function avatarRequestPath(request: AvatarRequest, version: string): string {
+    if (isContactAvatarRequest(request)) {
+        return contactAvatarPath(request.orgId, request.contactId ?? "", version);
+    }
+    return avatarPath(
+        request.orgId,
+        request.conversationId ?? "",
+        request.kind ?? "contact",
+        version,
+    );
+}
+
 export function avatarCacheKey(request: AvatarRequest, version: string): string {
-    return [request.orgId, request.conversationId, request.kind, version].join("\u0000");
+    const target = isContactAvatarRequest(request)
+        ? ["contact", request.contactId ?? ""]
+        : ["conversation", request.conversationId ?? "", request.kind ?? "contact"];
+    return [request.orgId, ...target, version].join("\u0000");
 }
 
 export function parseAvatarMaxAge(cacheControl: string | null): number | null {
@@ -243,10 +270,7 @@ async function fetchAvatar(
         headers["if-none-match"] = previous.etag;
     }
     try {
-        const response = await requestBytes(
-            avatarPath(request.orgId, request.conversationId, request.kind, version),
-            { headers },
-        );
+        const response = await requestBytes(avatarRequestPath(request, version), { headers });
         if (expectedGeneration !== generation) return null;
         const now = Date.now();
         if (response.status === 304) {

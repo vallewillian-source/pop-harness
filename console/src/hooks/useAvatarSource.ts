@@ -10,24 +10,24 @@ import {
 
 export type UseAvatarSourceOptions = {
     orgId: string;
-    conversationId: string;
-    kind: AvatarKind;
+    conversationId?: string;
+    contactId?: string;
+    kind?: AvatarKind;
     version: string | null | undefined;
 };
 
 export function useAvatarSource({
     orgId,
     conversationId,
-    kind,
+    contactId,
+    kind = "contact",
     version,
 }: UseAvatarSourceOptions): string | null {
     const normalizedVersion = normalizeAvatarVersion(version);
+    const request = { orgId, conversationId, contactId, kind, version: normalizedVersion };
     const [source, setSource] = useState<string | null>(() => {
         if (normalizedVersion === null) return null;
-        return (
-            peekAvatarSource({ orgId, conversationId, kind, version: normalizedVersion })?.url ??
-            null
-        );
+        return peekAvatarSource(request)?.url ?? null;
     });
     const sourceRef = useRef(source);
     sourceRef.current = source;
@@ -66,7 +66,7 @@ export function useAvatarSource({
             return;
         }
         let active = true;
-        const request = { orgId, conversationId, kind, version: normalizedVersion };
+        const request = { orgId, conversationId, contactId, kind, version: normalizedVersion };
         const apply = (next: AvatarSource | null) => {
             if (!active) return;
             clearTimer();
@@ -92,7 +92,7 @@ export function useAvatarSource({
             active = false;
             clearTimer();
         };
-    }, [orgId, conversationId, kind, normalizedVersion]);
+    }, [orgId, conversationId, contactId, kind, normalizedVersion]);
 
     return source;
 }

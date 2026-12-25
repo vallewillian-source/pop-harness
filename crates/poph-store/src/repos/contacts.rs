@@ -103,8 +103,10 @@ pub struct ContactListFilter {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ContactOrigin {
     pub integration_id: Option<IntegrationId>,
+    pub external_key: String,
     pub label: String,
     pub kind: String,
+    pub avatar_version: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -505,11 +507,13 @@ fn channel_list(
             name,
             letter,
             phone,
-            avatar_version,
+            avatar_version: avatar_version.clone(),
             origins: vec![ContactOrigin {
                 integration_id,
+                external_key,
                 label,
                 kind,
+                avatar_version,
             }],
             last_contact_at,
         });
@@ -576,15 +580,16 @@ fn org_list(
     let mut items = Vec::with_capacity(collected.len());
     for (id, name, letter, phone, last_contact_at) in collected {
         let origins = org_origins(conn, org, access, &id)?;
-        let avatar_version = origins.iter().find_map(|origin| origin.1.clone());
-        let public_origins = origins.into_iter().map(|(origin, _)| origin).collect();
+        let avatar_version = origins
+            .iter()
+            .find_map(|origin| origin.avatar_version.clone());
         items.push(ContactListItem {
             id,
             name,
             letter,
             phone,
             avatar_version,
-            origins: public_origins,
+            origins,
             last_contact_at,
         });
     }
@@ -600,7 +605,7 @@ fn org_origins(
     org: &str,
     access: &ContactAccess,
     contact_id: &str,
-) -> TransitionOutcome<Vec<(ContactOrigin, Option<String>)>> {
+) -> TransitionOutcome<Vec<ContactOrigin>> {
     let mut params = Params::new();
     let org_mark = params.text(org);
     let contact_mark = params.text(contact_id);
@@ -634,7 +639,7 @@ fn org_origins(
     for row in rows {
         let (
             integration_raw,
-            _external_key,
+            external_key,
             stored_label,
             stored_kind,
             live_kind,
@@ -653,14 +658,13 @@ fn org_origins(
         } else {
             stored_label
         };
-        origins.push((
-            ContactOrigin {
-                integration_id,
-                label,
-                kind,
-            },
-            avatar,
-        ));
+        origins.push(ContactOrigin {
+            integration_id,
+            external_key,
+            label,
+            kind,
+            avatar_version: avatar,
+        });
     }
     Ok(origins)
 }

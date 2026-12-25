@@ -1684,6 +1684,10 @@ const ROUTES_WITHOUT_ORG_AUDIT: &[(&str, &str)] = &[
         "/admin/v1/orgs/{org_id}/push/subscriptions/{subscription_id}",
     ),
     ("post", "/admin/v1/orgs/{org_id}/contacts/sync"),
+    (
+        "post",
+        "/admin/v1/orgs/{org_id}/contacts/{contact_id}/refresh",
+    ),
 ];
 
 #[tokio::test]
@@ -2035,6 +2039,10 @@ async fn all_openapi_writes_require_audit_coverage() {
         (
             "post".to_owned(),
             "/admin/v1/orgs/{org_id}/contacts/sync".to_owned(),
+        ),
+        (
+            "post".to_owned(),
+            "/admin/v1/orgs/{org_id}/contacts/{contact_id}/refresh".to_owned(),
         ),
         ("put".to_owned(), "/admin/v1/instance/model".to_owned()),
         (
@@ -4414,6 +4422,14 @@ async fn org_isolation_covers_all_published_operations() {
         (
             "post",
             "/admin/v1/orgs/{org_id}/contacts/{contact_id}/conversations",
+        ),
+        (
+            "post",
+            "/admin/v1/orgs/{org_id}/contacts/{contact_id}/refresh",
+        ),
+        (
+            "get",
+            "/admin/v1/orgs/{org_id}/contacts/{contact_id}/avatar",
         ),
         ("get", "/admin/v1/orgs/{org_id}/tokens"),
         ("post", "/admin/v1/orgs/{org_id}/tokens"),

@@ -26,7 +26,7 @@ pub const AVATAR_FAILURE_BACKOFF_MS: [i64; 4] = [
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 const HARD_MAX_AGE_MS: i64 = 20 * DAY_MS;
 const AVATAR_VANISHED_INTEGRATION: &str = "NOT EXISTS (SELECT 1 FROM integrations i WHERE i.id = contact_avatars.integration_id AND i.org_id = contact_avatars.org_id)";
-const AVATAR_WITHOUT_CONVERSATION: &str = "(kind = 'contact' AND NOT EXISTS (SELECT 1 FROM conversations c WHERE c.org_id = contact_avatars.org_id AND c.integration_id = contact_avatars.integration_id AND c.channel = 'whatsapp' AND c.external_peer = contact_avatars.identity_key)) OR (kind = 'account' AND NOT EXISTS (SELECT 1 FROM conversations c WHERE c.org_id = contact_avatars.org_id AND c.integration_id = contact_avatars.integration_id AND c.channel = 'whatsapp'))";
+const AVATAR_WITHOUT_CONVERSATION: &str = "(kind = 'contact' AND NOT EXISTS (SELECT 1 FROM conversations c WHERE c.org_id = contact_avatars.org_id AND c.integration_id = contact_avatars.integration_id AND c.channel = 'whatsapp' AND c.external_peer = contact_avatars.identity_key) AND NOT EXISTS (SELECT 1 FROM channel_contacts cc WHERE cc.org_id = contact_avatars.org_id AND cc.integration_id = contact_avatars.integration_id AND (cc.external_key = contact_avatars.identity_key OR cc.phone = contact_avatars.identity_key OR cc.alias = contact_avatars.identity_key))) OR (kind = 'account' AND NOT EXISTS (SELECT 1 FROM conversations c WHERE c.org_id = contact_avatars.org_id AND c.integration_id = contact_avatars.integration_id AND c.channel = 'whatsapp'))";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AvatarKind {
@@ -107,6 +107,13 @@ impl AvatarKey {
             identity_key: identity_key.into(),
         }
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AvatarContact {
+    pub external_key: String,
+    pub phone: Option<String>,
+    pub alias: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -251,6 +258,37 @@ struct AvatarStateRow {
 pub struct Avatars<'a>(pub(crate) &'a Store);
 
 impl Avatars<'_> {
+    pub fn contact_for_refresh(
+        &self,
+        org: OrgId,
+        integration: IntegrationId,
+        key: &str,
+    ) -> TransitionOutcome<Option<AvatarContact>> {
+        let text_org = org.to_string();
+        let text_integration = integration.to_string();
+        let text_key = key.to_owned();
+        self.0.read(move |conn| {
+            conn.query_row(
+                "SELECT external_key, phone, alias FROM channel_contacts
+                  WHERE org_id = ?1 AND integration_id = ?2
+                    AND (external_key = ?3 OR phone = ?3 OR alias = ?3)
+                  ORDER BY CASE WHEN external_key = ?3 THEN 0 ELSE 1 END,
+                           updated_at DESC, id
+                  LIMIT 1",
+                params![text_org, text_integration, text_key],
+                |row| {
+                    Ok(AvatarContact {
+                        external_key: row.get(0)?,
+                        phone: row.get(1)?,
+                        alias: row.get(2)?,
+                    })
+                },
+            )
+            .optional()
+            .map_err(StoreError::from)
+        })
+    }
+
     pub fn versions_for(
         &self,
         org: OrgId,

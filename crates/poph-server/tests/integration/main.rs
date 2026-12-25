@@ -21,6 +21,7 @@ mod cluster_forwarding;
 mod cluster_reload;
 mod console;
 mod contact_conversations;
+mod contact_profile;
 mod contact_sync;
 mod contacts_api;
 mod contracts_baseline;

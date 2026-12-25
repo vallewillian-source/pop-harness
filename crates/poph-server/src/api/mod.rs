@@ -17,6 +17,7 @@ mod cases;
 mod categories;
 mod cluster;
 mod contact_conversations;
+mod contact_profile;
 mod contacts;
 mod content;
 mod conversation_analytics;
@@ -499,6 +500,7 @@ pub(crate) fn rest_router(state: ServerState) -> Router {
         .merge(attachments::routes())
         .merge(avatars::routes())
         .merge(contacts::routes())
+        .merge(contact_profile::routes())
         .merge(instance_model::routes())
         .merge(contact_conversations::routes())
         .merge(files::routes(state.media_limit()))
@@ -767,6 +769,8 @@ pub fn document() -> utoipa::openapi::OpenApi {
         contacts::sources,
         contacts::detail,
         contacts::request_sync,
+        contact_profile::refresh,
+        contact_profile::avatar,
         instance_model::show,
         instance_model::update,
         instance_model::test_connection,
