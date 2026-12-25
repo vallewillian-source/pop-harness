@@ -186,8 +186,10 @@ change; it is always marked **Breaking** in the notes.
   and `state` responses carry `phone` (digits or `null`) and `inbound` (`ready`/`not_configured`).
   Provisioned instances ignore groups (`groupsIgnore`) and get the six instance settings; the pairing
   code path returns the code or `pairing_note: "unavailable"`; disconnect is idempotent and deleting
-  the integration logs out and deletes the instance. Still unproven with a real number: the QR scan and
-  real inbound/outbound payloads.
+  the integration logs out and deletes the instance. A real number was proven in production on 2026-12-21
+  (QR pairing, real inbound and outbound payloads), and the connection path is documented in
+  [`docs/getting-started/whatsapp.md`](docs/getting-started/whatsapp.md) and
+  [`docs/guides/whatsapp-evolution.md`](docs/guides/whatsapp-evolution.md).
 - Flows written in Starlark, with immutable revisions, per-agent permission and one Case per conversation.
 - Optional Matrix module: one room per conversation, spaces per department, agent replies in Element and
   pausing the AI agent.

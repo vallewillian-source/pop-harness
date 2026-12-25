@@ -172,7 +172,7 @@ conversations respectively. The drop is consistent with one transfer per convers
 ## Exact commands
 
 ```bash
-cd /home/willianvalle/Workspace/pop-harness/xfer-03
+cd xfer-03
 export PATH="$HOME/.cargo/bin:$PATH"
 cargo build --locked -p poph --release
 
