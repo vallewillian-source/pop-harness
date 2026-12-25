@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use poph_agent::turn::{SiteRun, SiteTurnError, TurnEvent, TurnInput, TurnObserver};
 use poph_store::{SiteOutcome, SiteTurnKey, Store};
@@ -10,6 +11,7 @@ use crate::ServerState;
 
 pub(crate) struct SiteWorkers {
     active: Mutex<HashMap<TurnId, TurnInput>>,
+    tasks: Mutex<HashMap<TurnId, tokio::task::JoinHandle<()>>>,
     pub changes: broadcast::Sender<(OrgId, ConversationId)>,
 }
 
@@ -17,6 +19,7 @@ impl Default for SiteWorkers {
     fn default() -> Self {
         Self {
             active: Mutex::default(),
+            tasks: Mutex::default(),
             changes: broadcast::channel(256).0,
         }
     }
@@ -38,18 +41,37 @@ impl SiteWorkers {
         }
         self.signal(key);
     }
+
+    fn track(&self, turn: TurnId, handle: tokio::task::JoinHandle<()>) {
+        let mut tasks = self.tasks.lock().unwrap_or_else(|error| error.into_inner());
+        tasks.retain(|_, task| !task.is_finished());
+        tasks.insert(turn, handle);
+    }
 }
 
-pub(crate) fn recover(state: &ServerState) -> Result<(), poph_store::StoreError> {
-    for key in state.store.site_chat().recover()? {
+pub(crate) fn recover_keys(
+    state: &ServerState,
+) -> Result<Vec<SiteTurnKey>, poph_store::StoreError> {
+    state.store.site_chat().recover()
+}
+
+pub(crate) fn launch_recovered(state: &ServerState, keys: Vec<SiteTurnKey>) {
+    for key in keys {
         launch(state.clone(), key);
     }
-    Ok(())
 }
 
 pub(crate) fn launch(state: ServerState, key: SiteTurnKey) {
     state.site_workers.signal(key);
-    tokio::spawn(async move {
+    let worker_state = state.clone();
+    let handle = tokio::spawn(async move {
+        run(worker_state, key).await;
+    });
+    state.site_workers.track(key.turn, handle);
+}
+
+async fn run(state: ServerState, key: SiteTurnKey) {
+    {
         let (job, entry) = {
             let mut active = state
                 .site_workers
@@ -111,7 +133,19 @@ pub(crate) fn launch(state: ServerState, key: SiteTurnKey) {
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             .remove(&key.turn);
-    });
+    }
+}
+
+pub(crate) async fn shutdown(state: &ServerState, limit: Duration) -> bool {
+    let handles = {
+        let mut tasks = state
+            .site_workers
+            .tasks
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        tasks.drain().map(|(_, handle)| handle).collect::<Vec<_>>()
+    };
+    crate::drain_tasks(handles, limit).await
 }
 
 fn finish(state: &ServerState, key: SiteTurnKey, outcome: SiteOutcome) {

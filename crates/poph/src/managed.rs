@@ -1,14 +1,17 @@
-use std::fs::{self, File, OpenOptions};
-use std::io::Write;
+use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use poph_server::CipherKey;
+use poph_server::instance_settings::{
+    ManagedFile, ManagedToken, ensure_private_directory, lock_managed_write, managed_path,
+    open_private_lock, read_managed, set_private_directory_permissions,
+    set_private_file_permissions, write_managed, write_private_atomic,
+};
 use poph_store::{RAG_MIGRATIONS, file_version, harness_target_version, migrate_databases};
 use poph_types::HarnessConfig;
 use poph_types::config::GlobalTokenConfig;
 use rusqlite::{Connection, OpenFlags};
-use serde::{Deserialize, Serialize};
 
 use crate::config;
 use crate::token;
@@ -16,26 +19,10 @@ use crate::token;
 const SECRETS_DIR: &str = "secrets";
 const CIPHER_FILE: &str = "cipher.key";
 const FIRST_TOKEN_FILE: &str = "first-admin-token";
-const MANAGED_FILE: &str = "managed.json";
 const BACKUPS_DIR: &str = "backups";
 const LOCK_FILE: &str = "managed.lock";
-const WRITE_LOCK_FILE: &str = "managed-write.lock";
 const FIRST_TOKEN_LABEL: &str = "first-admin";
-const MANAGED_VERSION: u32 = 1;
 const KEEP_BACKUPS: usize = 3;
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ManagedToken {
-    pub label: String,
-    pub hash: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ManagedFile {
-    pub version: u32,
-    #[serde(default)]
-    pub tokens: Vec<ManagedToken>,
-}
 
 pub struct Prepared {
     pub cipher_key: CipherKey,
@@ -74,10 +61,7 @@ pub fn prepare(
 pub fn save_global_token(directory: &Path, label: &str) -> Result<(String, PathBuf), String> {
     create_data_directory(directory)?;
     let _lock = lock_managed_write(directory)?;
-    let mut managed = read_managed(directory)?.unwrap_or(ManagedFile {
-        version: MANAGED_VERSION,
-        tokens: Vec::new(),
-    });
+    let mut managed = read_managed(directory)?.unwrap_or_else(ManagedFile::empty);
     let value = format!("{}{}", token::GLOBAL_PREFIX, token::generate_secret());
     let hash = token::generate_hash(&value)?;
     managed.tokens.push(ManagedToken {
@@ -85,7 +69,7 @@ pub fn save_global_token(directory: &Path, label: &str) -> Result<(String, PathB
         hash,
     });
     write_managed(directory, &managed)?;
-    Ok((value, directory.join(MANAGED_FILE)))
+    Ok((value, managed_path(directory)))
 }
 
 fn create_data_directory(directory: &Path) -> Result<(), String> {
@@ -108,29 +92,6 @@ fn acquire_serve_lock(directory: &Path) -> Result<File, String> {
         )
     })?;
     Ok(lock)
-}
-
-fn lock_managed_write(directory: &Path) -> Result<File, String> {
-    let path = directory.join(WRITE_LOCK_FILE);
-    let lock = open_private_lock(&path)?;
-    lock.lock()
-        .map_err(|error| format!("could not lock {}: {error}", path.display()))?;
-    Ok(lock)
-}
-
-fn open_private_lock(path: &Path) -> Result<File, String> {
-    let mut options = OpenOptions::new();
-    options.read(true).write(true).create(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let file = options
-        .open(path)
-        .map_err(|error| format!("could not open the lock {}: {error}", path.display()))?;
-    set_private_file_permissions(path)?;
-    Ok(file)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -265,10 +226,7 @@ fn ensure_first_admin_token(
 ) -> Result<(), String> {
     let _lock = lock_managed_write(directory)?;
     let token_path = first_token_path(directory);
-    let mut managed = read_managed(directory)?.unwrap_or(ManagedFile {
-        version: MANAGED_VERSION,
-        tokens: Vec::new(),
-    });
+    let mut managed = read_managed(directory)?.unwrap_or_else(ManagedFile::empty);
     let created = if managed.tokens.is_empty() {
         let (value, hash) = new_global_token()?;
         write_private_atomic(&token_path, format!("{value}\n").as_bytes())?;
@@ -327,47 +285,6 @@ fn log_first_token_present(path: &Path) {
         %command,
         "first admin token file still exists; read it with the command and remove the file after storing the token"
     );
-}
-
-fn read_managed(directory: &Path) -> Result<Option<ManagedFile>, String> {
-    let path = directory.join(MANAGED_FILE);
-    let text = match fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(format!("could not read {}: {error}", path.display())),
-    };
-    let file: ManagedFile = serde_json::from_str(&text).map_err(|error| {
-        format!(
-            "{} is not a valid managed state file: {error}",
-            path.display()
-        )
-    })?;
-    if file.version != MANAGED_VERSION {
-        return Err(format!(
-            "{} is at version {}, and this program supports version {MANAGED_VERSION}",
-            path.display(),
-            file.version
-        ));
-    }
-    if file
-        .tokens
-        .iter()
-        .any(|managed| managed.label.trim().is_empty() || managed.hash.is_empty())
-    {
-        return Err(format!(
-            "{} has a token entry without a label or hash",
-            path.display()
-        ));
-    }
-    Ok(Some(file))
-}
-
-fn write_managed(directory: &Path, managed: &ManagedFile) -> Result<(), String> {
-    let path = directory.join(MANAGED_FILE);
-    let mut text = serde_json::to_string_pretty(managed)
-        .map_err(|error| format!("could not encode {}: {error}", path.display()))?;
-    text.push('\n');
-    write_private_atomic(&path, text.as_bytes())
 }
 
 fn back_up_and_migrate(
@@ -556,88 +473,6 @@ fn prune_backups(directory: &Path, protected: &Path) {
             );
         }
     }
-}
-
-fn ensure_private_directory(path: &Path) -> Result<(), String> {
-    match fs::metadata(path) {
-        Ok(metadata) => {
-            if !metadata.is_dir() {
-                return Err(format!("{} exists and is not a folder", path.display()));
-            }
-        }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            fs::create_dir(path)
-                .map_err(|error| format!("could not create {}: {error}", path.display()))?;
-        }
-        Err(error) => {
-            return Err(format!("could not inspect {}: {error}", path.display()));
-        }
-    }
-    set_private_directory_permissions(path)
-}
-
-#[cfg(unix)]
-fn set_private_directory_permissions(path: &Path) -> Result<(), String> {
-    use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o700))
-        .map_err(|error| format!("could not protect {}: {error}", path.display()))
-}
-
-#[cfg(not(unix))]
-fn set_private_directory_permissions(_path: &Path) -> Result<(), String> {
-    Ok(())
-}
-
-#[cfg(unix)]
-fn set_private_file_permissions(path: &Path) -> Result<(), String> {
-    use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(path, fs::Permissions::from_mode(0o600))
-        .map_err(|error| format!("could not protect {}: {error}", path.display()))
-}
-
-#[cfg(not(unix))]
-fn set_private_file_permissions(_path: &Path) -> Result<(), String> {
-    Ok(())
-}
-
-fn write_private_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    let parent = path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    let name = path
-        .file_name()
-        .and_then(|name| name.to_str())
-        .ok_or_else(|| format!("{} has no usable file name", path.display()))?;
-    let temp = parent.join(format!(
-        ".{name}.tmp-{}-{}",
-        std::process::id(),
-        now_millis()
-    ));
-    let result = (|| -> Result<(), String> {
-        let mut options = OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        let mut file = options
-            .open(&temp)
-            .map_err(|error| format!("could not create {}: {error}", temp.display()))?;
-        file.write_all(bytes)
-            .map_err(|error| format!("could not write {}: {error}", temp.display()))?;
-        file.sync_all()
-            .map_err(|error| format!("could not sync {}: {error}", temp.display()))?;
-        set_private_file_permissions(&temp)?;
-        fs::rename(&temp, path)
-            .map_err(|error| format!("could not replace {}: {error}", path.display()))?;
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&temp);
-    }
-    result
 }
 
 fn now_millis() -> u64 {

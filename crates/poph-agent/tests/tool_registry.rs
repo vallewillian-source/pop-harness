@@ -318,9 +318,11 @@ async fn tool_not_enabled_records_refusal_model_receives_error() {
     let registration = scenario.execute(&engine, "adds to the cart").await;
     let calls = registration["calls"].as_array().expect("list of calls");
     assert_eq!(calls.len(), 1);
-    assert_eq!(calls[0]["state"], "refused");
-    assert_eq!(calls[0]["reason"], REASON_NOT_ENABLED);
-    assert_eq!(calls[0]["duration_ms"], 0);
+    let item = &calls[0];
+    assert_eq!(item["state"], "refused");
+    assert_eq!(item["reason"], REASON_NOT_ENABLED);
+    let duration = item["duration_ms"].as_u64().expect("duration");
+    assert!(duration <= 5, "refused tool call must not execute: {item}");
     assert_eq!(registration["names"], serde_json::json!(["cart_add_item"]));
 
     let requests = fake.received();

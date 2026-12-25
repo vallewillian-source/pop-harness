@@ -227,6 +227,21 @@ pub fn resolve_file(
 }
 
 pub fn load(file: Option<&Path>, environment: &Environment) -> Result<HarnessConfig, ConfigError> {
+    load_with(file, environment, false)
+}
+
+pub fn load_managed_base(
+    file: Option<&Path>,
+    environment: &Environment,
+) -> Result<HarnessConfig, ConfigError> {
+    load_with(file, environment, true)
+}
+
+fn load_with(
+    file: Option<&Path>,
+    environment: &Environment,
+    allow_partial_llm_endpoint: bool,
+) -> Result<HarnessConfig, ConfigError> {
     let base = defaults_as_table()?;
     let mut sources = Vec::new();
     if let Some(path) = file {
@@ -242,7 +257,11 @@ pub fn load(file: Option<&Path>, environment: &Environment) -> Result<HarnessCon
         Ok(config) => config,
         Err(_) => return Err(find_invalid_source(&base, &sources)),
     };
-    config.validate()?;
+    if allow_partial_llm_endpoint {
+        config.validate_managed_base()?;
+    } else {
+        config.validate()?;
+    }
     Ok(config)
 }
 
@@ -279,6 +298,43 @@ pub fn secrets(environment: &Environment) -> Secrets {
 
 pub fn llm_key(environment: &Environment, key_env: &str) -> Option<Secret> {
     read_secret(environment, key_env)
+}
+
+pub fn llm_overrides(
+    file: Option<&Path>,
+    environment: &Environment,
+) -> Result<poph_server::instance_settings::LlmOverrides, ConfigError> {
+    use poph_server::instance_settings::{LlmOverrides, OverrideSource};
+
+    let mut overrides = LlmOverrides::default();
+    if let Some(path) = file {
+        for source in file_sources(path)? {
+            match source.path.as_slice() {
+                [section, key] if section == "llm" && key == "url_base" => {
+                    overrides.url_base = Some(OverrideSource::File);
+                }
+                [section, key] if section == "llm" && key == "model" => {
+                    overrides.model = Some(OverrideSource::File);
+                }
+                [section, key] if section == "llm" && key == "key_env" => {
+                    overrides.key_env = Some(OverrideSource::File);
+                }
+                _ => {}
+            }
+        }
+    }
+    for source in environment_sources(environment)? {
+        match source.path.as_slice() {
+            [section, key] if section == "llm" && key == "url_base" => {
+                overrides.url_base = Some(OverrideSource::Environment);
+            }
+            [section, key] if section == "llm" && key == "model" => {
+                overrides.model = Some(OverrideSource::Environment);
+            }
+            _ => {}
+        }
+    }
+    Ok(overrides)
 }
 
 fn read_secret(environment: &Environment, variable: &str) -> Option<Secret> {

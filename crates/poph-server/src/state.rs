@@ -27,6 +27,7 @@ use crate::contact_sync::ContactSync;
 use crate::evolution::{EvolutionChannel, EvolutionRuntime, WhatsAppResolver};
 use crate::flow_metrics::FlowMetrics;
 use crate::http_effects::HttpEffectRegistry;
+use crate::instance_settings::InstanceSettings;
 use crate::manifests::ManifestCatalog;
 
 type ReactionLocks = Mutex<HashMap<(OrgId, MessageId), std::sync::Weak<tokio::sync::Mutex<()>>>>;
@@ -104,6 +105,10 @@ pub struct ServerState {
     reaction_locks: Arc<ReactionLocks>,
     pub avatar_sync: Arc<crate::avatar_sync::AvatarSync>,
     pub contact_sync: ContactSync,
+    instance_settings: Option<InstanceSettings>,
+    output_stop: tokio::sync::watch::Sender<bool>,
+    shutdown: tokio::sync::watch::Sender<bool>,
+    turn_drain_timeout_override: Option<Duration>,
     avatar_cdn_base: Option<Arc<str>>,
     pub(crate) instance_name_lock: Arc<tokio::sync::Mutex<()>>,
     pub(crate) whatsapp_mutation_lock: Arc<tokio::sync::Mutex<()>>,
@@ -364,6 +369,16 @@ impl ServerState {
             reaction_locks: Arc::new(Mutex::new(HashMap::new())),
             avatar_sync,
             contact_sync,
+            instance_settings: None,
+            output_stop: {
+                let (sender, _) = tokio::sync::watch::channel(false);
+                sender
+            },
+            shutdown: {
+                let (sender, _) = tokio::sync::watch::channel(false);
+                sender
+            },
+            turn_drain_timeout_override: None,
             avatar_cdn_base: None,
             mcp_cache: Arc::new(crate::mcp::settings::SettingsCache::new()),
             evolution_socket: Arc::default(),
@@ -454,6 +469,42 @@ impl ServerState {
 
     pub fn contact_sync(&self) -> &ContactSync {
         &self.contact_sync
+    }
+
+    pub fn with_instance_settings(mut self, settings: InstanceSettings) -> Self {
+        self.instance_settings = Some(settings);
+        self
+    }
+
+    pub fn instance_settings(&self) -> Option<&InstanceSettings> {
+        self.instance_settings.as_ref()
+    }
+
+    pub fn stop_output(&self) {
+        let _ = self.output_stop.send_replace(true);
+    }
+
+    pub(crate) fn output_stop(&self) -> tokio::sync::watch::Receiver<bool> {
+        self.output_stop.subscribe()
+    }
+
+    pub fn begin_shutdown(&self) {
+        let _ = self.shutdown.send_replace(true);
+    }
+
+    pub fn shutdown_signal(&self) -> tokio::sync::watch::Receiver<bool> {
+        self.shutdown.subscribe()
+    }
+
+    pub fn with_turn_drain_timeout(mut self, timeout: Duration) -> Self {
+        self.turn_drain_timeout_override = Some(timeout);
+        self
+    }
+
+    pub(crate) fn turn_drain_timeout(&self) -> Duration {
+        self.turn_drain_timeout_override.unwrap_or_else(|| {
+            Duration::from_secs(u64::from(self.config.llm.timeout_seconds).max(150) + 30)
+        })
     }
 
     pub fn wake_contact_sync(&self) {

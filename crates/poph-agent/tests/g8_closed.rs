@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use poph_agent::base_knowledge::{
     KnowledgeSearcher, QueryKnowledge, RecoveredPassage, SearchFuture, SearchParameters,
@@ -703,7 +703,7 @@ async fn g8_with_transfer_g1_transfer_wins() {
 
 #[tokio::test]
 async fn g8_closing_not_wait_search_progress() {
-    let scenario = Scenario::with_delay("abandona", Duration::from_millis(300), "");
+    let scenario = Scenario::with_delay("abandona", Duration::from_secs(3600), "");
     scenario.reply_agent("Anything else?");
     let jev = judge_by_text(&[(ENDS, &[("g8_encerrada", "encerrada", 1.0)])]);
     let (engine, provider) = scenario.engine(
@@ -712,16 +712,12 @@ async fn g8_closing_not_wait_search_progress() {
     );
 
     let trigger = scenario.say(ENDS);
-    let beginning = Instant::now();
-    let summary = scenario.turn(&engine, trigger).await;
-    let levou = beginning.elapsed();
+    let summary = tokio::time::timeout(Duration::from_secs(5), scenario.turn(&engine, trigger))
+        .await
+        .expect("closing, the turn cannot wait for the search in progress");
 
     assert_eq!(summary.state, TurnState::Completed);
     assert_eq!(provider.received().len(), 0);
-    assert!(
-        levou < Duration::from_millis(250),
-        "closing, the turn cannot wait for the 300 ms search: it took {levou:?}"
-    );
 }
 
 #[tokio::test]

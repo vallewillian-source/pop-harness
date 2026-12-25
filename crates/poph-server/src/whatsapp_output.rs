@@ -239,13 +239,27 @@ impl WhatsAppOutput {
     }
 
     pub async fn cycle_lane(&self, lane: OutboxLane) -> Result<WhatsAppOutputReport, StoreError> {
+        self.cycle_lane_until(lane, None).await
+    }
+
+    async fn cycle_lane_until(
+        &self,
+        lane: OutboxLane,
+        stop: Option<&tokio::sync::watch::Receiver<bool>>,
+    ) -> Result<WhatsAppOutputReport, StoreError> {
         let mut report = WhatsAppOutputReport::default();
         for org in self.orgs() {
+            if stop.is_some_and(|receiver| *receiver.borrow()) {
+                break;
+            }
             let items =
                 self.store
                     .outbox()
                     .list_pending_lane(org, lane, self.options.batch_size)?;
             for item in items {
+                if stop.is_some_and(|receiver| *receiver.borrow()) {
+                    break;
+                }
                 let id = item.id;
                 if let Err(error) = self.process(org, item, &mut report).await {
                     tracing::warn!(
@@ -825,16 +839,27 @@ fn kind_label(kind: &str) -> &'static str {
     }
 }
 
-async fn run_lane(output: Arc<WhatsAppOutput>, lane: OutboxLane, interval: Duration) {
-    loop {
-        if let Err(error) = output.cycle_lane(lane).await {
+async fn run_lane(
+    output: Arc<WhatsAppOutput>,
+    lane: OutboxLane,
+    interval: Duration,
+    mut stop: tokio::sync::watch::Receiver<bool>,
+) {
+    while !*stop.borrow() {
+        if let Err(error) = output.cycle_lane_until(lane, Some(&stop)).await {
             tracing::warn!(
                 target: "poph_server::saida_whatsapp",
                 reason = %error,
                 "WhatsApp outbox cycle failed; it goes on in the next one"
             );
         }
-        tokio::time::sleep(interval).await;
+        if *stop.borrow() {
+            break;
+        }
+        tokio::select! {
+            _ = tokio::time::sleep(interval) => {}
+            _ = stop.changed() => {}
+        }
     }
 }
 
@@ -855,9 +880,11 @@ pub fn start(state: &ServerState) -> Option<tokio::task::JoinHandle<()>> {
         options,
     ));
     let interval = output.options.interval;
+    let text_stop = state.output_stop();
+    let media_stop = state.output_stop();
     Some(tokio::spawn(async move {
-        let text = run_lane(Arc::clone(&output), OutboxLane::Text, interval);
-        let media = run_lane(Arc::clone(&output), OutboxLane::Media, interval);
+        let text = run_lane(Arc::clone(&output), OutboxLane::Text, interval, text_stop);
+        let media = run_lane(output, OutboxLane::Media, interval, media_stop);
         tokio::join!(text, media);
     }))
 }

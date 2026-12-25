@@ -392,18 +392,22 @@ pub async fn events_stream(
         .transpose()?;
     let after = after.max(cursor(header, "Last-Event-ID")?);
     let changes = state.site_workers.changes.subscribe();
+    let shutdown = state.shutdown_signal();
     let initial = state
         .store
         .site_chat()
         .events(org, conversation, after, 200)?;
     let stream = stream::unfold(
-        (state, changes, VecDeque::from(initial), after),
-        move |(state, mut changes, mut buffer, mut after)| async move {
+        (state, changes, shutdown, VecDeque::from(initial), after),
+        move |(state, mut changes, mut shutdown, mut buffer, mut after)| async move {
             loop {
+                if *shutdown.borrow() {
+                    return None;
+                }
                 if let Some(item) = buffer.pop_front() {
                     after = item.seq;
                     let event = encode(item);
-                    return Some((event, (state, changes, buffer, after)));
+                    return Some((event, (state, changes, shutdown, buffer, after)));
                 }
                 let page = match state
                     .store
@@ -421,10 +425,16 @@ pub async fn events_stream(
                     continue;
                 }
                 loop {
-                    match changes.recv().await {
-                        Ok(scope) if scope != (org, conversation) => {}
-                        Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => break,
-                        Err(broadcast::error::RecvError::Closed) => return None,
+                    tokio::select! {
+                        message = changes.recv() => match message {
+                            Ok(scope) if scope != (org, conversation) => {}
+                            Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => break,
+                            Err(broadcast::error::RecvError::Closed) => return None,
+                        },
+                        _ = shutdown.changed() => {}
+                    }
+                    if *shutdown.borrow() {
+                        return None;
                     }
                 }
             }

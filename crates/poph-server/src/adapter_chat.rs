@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
+use std::time::Duration;
 
 use poph_agent::turn::{Outcome, TurnEvent, TurnInput, TurnObserver};
 use poph_store::{AdapterTurnKey, AdapterTurnOutcome, AdapterTurnProgress, Store};
@@ -10,6 +11,7 @@ use crate::ServerState;
 #[derive(Default)]
 pub(crate) struct AdapterWorkers {
     active: Mutex<HashMap<TurnId, TurnInput>>,
+    tasks: Mutex<HashMap<TurnId, tokio::task::JoinHandle<()>>>,
 }
 
 impl AdapterWorkers {
@@ -37,17 +39,36 @@ impl AdapterWorkers {
             .unwrap_or_else(|error| error.into_inner())
             .remove(&turn);
     }
+
+    fn track(&self, turn: TurnId, handle: tokio::task::JoinHandle<()>) {
+        let mut tasks = self.tasks.lock().unwrap_or_else(|error| error.into_inner());
+        tasks.retain(|_, task| !task.is_finished());
+        tasks.insert(turn, handle);
+    }
 }
 
-pub(crate) fn recover(state: &ServerState) -> Result<(), poph_store::StoreError> {
-    for key in state.store.adapter_chat().recover_turns()? {
+pub(crate) fn recover_keys(
+    state: &ServerState,
+) -> Result<Vec<AdapterTurnKey>, poph_store::StoreError> {
+    state.store.adapter_chat().recover_turns()
+}
+
+pub(crate) fn launch_recovered(state: &ServerState, keys: Vec<AdapterTurnKey>) {
+    for key in keys {
         launch(state.clone(), key);
     }
-    Ok(())
 }
 
 pub(crate) fn launch(state: ServerState, key: AdapterTurnKey) {
-    tokio::spawn(async move {
+    let worker_state = state.clone();
+    let handle = tokio::spawn(async move {
+        run(worker_state, key).await;
+    });
+    state.adapter_workers.track(key.turn, handle);
+}
+
+async fn run(state: ServerState, key: AdapterTurnKey) {
+    {
         let input = match state.store.adapter_chat().claim_turn(key) {
             Ok(Some(claim)) => TurnInput::new(key.org, key.conversation, claim.message)
                 .without_outbox()
@@ -93,7 +114,19 @@ pub(crate) fn launch(state: ServerState, key: AdapterTurnKey) {
         };
         finish(&state, key, outcome);
         state.adapter_workers.remove(key.turn);
-    });
+    }
+}
+
+pub(crate) async fn shutdown(state: &ServerState, limit: Duration) -> bool {
+    let handles = {
+        let mut tasks = state
+            .adapter_workers
+            .tasks
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        tasks.drain().map(|(_, handle)| handle).collect::<Vec<_>>()
+    };
+    crate::drain_tasks(handles, limit).await
 }
 
 struct AdapterObserver<'a> {

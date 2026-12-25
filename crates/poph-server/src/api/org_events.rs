@@ -2,7 +2,7 @@
 #![doc = ""]
 #![doc = "`GET /admin/v1/orgs/{org_id}/events` opens a `text/event-stream` subscription for one organization. Each frame carries the monotonic `seq` in `id:` and the event kind in `event:`; the kinds are `message.created`, `message.updated`, `conversation.updated`, `assignment.changed`, `read.updated`, `message.reactions`, `conversation.avatar` and `contacts.changed`. The `conversation.avatar` payload is `{\"kind\":\"contact\",\"version\":\"...\"}` only, with `version` null when the picture was replaced by absent. The `data:` line is the stored event as JSON: `{\"seq\":42,\"org_id\":\"...\",\"conversation_id\":\"...\",\"kind\":\"message.created\",\"payload\":{...},\"created_at\":1700000000000}`."]
 #![doc = ""]
-#![doc = "`after` (query) and `Last-Event-ID` (header) are cursors: the stream resumes after the greater of the two, so a reconnection delivers what was missed without repeating a delivered event. `from=head` (query) starts at the current head of the organization log when no cursor is supplied, so the first frame is the next new event and the stored history is not replayed; with a cursor the stream still resumes after it. Every `200` response carries `x-org-events-cursor` with the effective starting cursor of the stream (the head when `from=head` starts without a cursor, or the greater query and header cursor), so a client that receives no event before a drop can reconnect with `Last-Event-ID` set to that value and replay everything written after it. The stream polls the append-only log while it is open, sends a keep-alive comment every 15 seconds and ends when the client disconnects."]
+#![doc = "`after` (query) and `Last-Event-ID` (header) are cursors: the stream resumes after the greater of the two, so a reconnection delivers what was missed without repeating a delivered event. `from=head` (query) starts at the current head of the organization log when no cursor is supplied, so the first frame is the next new event and the stored history is not replayed; with a cursor the stream still resumes after it. Every `200` response carries `x-org-events-cursor` with the effective starting cursor of the stream (the head when `from=head` starts without a cursor, or the greater query and header cursor), so a client that receives no event before a drop can reconnect with `Last-Event-ID` set to that value and replay everything written after it. The stream polls the append-only log while it is open, sends a keep-alive comment every 15 seconds and ends when the client disconnects or the server shuts down."]
 #![doc = ""]
 #![doc = "The feed also ends when the actor that opened it was offboarded: every poll tick reads the actor's cutoff from `actor_offboarding_state` once (never once per event) and closes the stream when the identity's `iat` is older than the stored cutoff, before any event appended after the cut is delivered. A reconnect with the same token answers `401` because the authentication applies the same rule."]
 #![doc = ""]
@@ -202,6 +202,7 @@ pub async fn events(
         Some(after),
         LIMIT_PAGE,
     )?;
+    let shutdown = state.shutdown_signal();
     let stream = stream::unfold(
         (
             state,
@@ -211,18 +212,37 @@ pub async fn events(
             offboarding,
             VecDeque::from(initial),
             after,
+            shutdown,
         ),
-        move |(state, org, viewer, actor, offboarding, mut buffer, mut after)| async move {
+        move |(state, org, viewer, actor, offboarding, mut buffer, mut after, mut shutdown)| async move {
             loop {
+                if *shutdown.borrow() {
+                    return None;
+                }
                 if let Some(item) = buffer.pop_front() {
                     after = item.seq;
                     let event = encode(item);
                     return Some((
                         event,
-                        (state, org, viewer, actor, offboarding, buffer, after),
+                        (
+                            state,
+                            org,
+                            viewer,
+                            actor,
+                            offboarding,
+                            buffer,
+                            after,
+                            shutdown,
+                        ),
                     ));
                 }
-                tokio::time::sleep(POLL_INTERVAL).await;
+                tokio::select! {
+                    _ = tokio::time::sleep(POLL_INTERVAL) => {}
+                    _ = shutdown.changed() => {}
+                }
+                if *shutdown.borrow() {
+                    return None;
+                }
                 let page = match state.store.org_events().list_visible_since_as(
                     org,
                     viewer.as_deref(),

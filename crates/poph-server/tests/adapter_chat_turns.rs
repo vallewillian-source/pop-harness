@@ -1,10 +1,11 @@
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use argon2::Argon2;
 use argon2::password_hash::{PasswordHasher, SaltString};
+use futures::future::BoxFuture;
 use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
 use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
@@ -13,7 +14,8 @@ use poph_agent::turn::{
     TurnOptions,
 };
 use poph_core::llm::{
-    FakeProvider, FinishReason, LlmError, LlmEvent, LlmProvider, Script, ToolCall,
+    FakeProvider, FinishReason, LlmError, LlmEvent, LlmProvider, LlmStream, Request, Script,
+    ToolCall,
 };
 use poph_flows::ProducedEffect;
 use poph_flows::ir::Effect;
@@ -58,6 +60,15 @@ struct Server {
     url: String,
     client: Client,
     task: JoinHandle<std::io::Result<()>>,
+    shutdown: Option<tokio::sync::oneshot::Sender<()>>,
+}
+
+impl Server {
+    fn request_shutdown(&mut self) {
+        if let Some(sender) = self.shutdown.take() {
+            let _ = sender.send(());
+        }
+    }
 }
 
 impl Drop for Server {
@@ -150,7 +161,7 @@ impl Fixture {
         }
     }
 
-    async fn start(&self, provider: Arc<dyn LlmProvider>) -> Server {
+    fn state_for(&self, provider: Arc<dyn LlmProvider>) -> ServerState {
         let memory = MetricsMemory::own();
         let engine = TurnEngine::new(
             self.store.clone(),
@@ -175,9 +186,13 @@ impl Fixture {
             .expect("HTTP tools");
             engine.with_http_tools(http)
         };
-        let state = ServerState::new(self.store.clone(), self.config.clone())
+        ServerState::new(self.store.clone(), self.config.clone())
             .expect("state")
-            .with_engine(Arc::new(engine));
+            .with_engine(Arc::new(engine))
+    }
+
+    async fn start(&self, provider: Arc<dyn LlmProvider>) -> Server {
+        let state = self.state_for(provider);
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("listener");
         let url = format!("http://{}", listener.local_addr().expect("address"));
         let task = tokio::spawn(poph_server::serve_at(
@@ -189,6 +204,30 @@ impl Fixture {
             url,
             client: Client::new(),
             task,
+            shutdown: None,
+        }
+    }
+
+    async fn start_controlled(
+        &self,
+        provider: Arc<dyn LlmProvider>,
+        drain_timeout: Option<Duration>,
+    ) -> Server {
+        let mut state = self.state_for(provider);
+        if let Some(timeout) = drain_timeout {
+            state = state.with_turn_drain_timeout(timeout);
+        }
+        let listener = TcpListener::bind("127.0.0.1:0").await.expect("listener");
+        let url = format!("http://{}", listener.local_addr().expect("address"));
+        let (sender, receiver) = tokio::sync::oneshot::channel();
+        let task = tokio::spawn(poph_server::serve_at(listener, state, async move {
+            let _ = receiver.await;
+        }));
+        Server {
+            url,
+            client: Client::new(),
+            task,
+            shutdown: Some(sender),
         }
     }
 }
@@ -1301,4 +1340,191 @@ async fn declared_http_tool_receives_the_adapter_turn_id() {
     server.stop().await;
     backend_task.abort();
     let _ = backend_task.await;
+}
+
+struct GatedProvider {
+    inner: FakeProvider,
+    entered: Arc<AtomicBool>,
+    entered_wake: Arc<tokio::sync::Notify>,
+    release: Arc<AtomicBool>,
+    release_wake: Arc<tokio::sync::Notify>,
+    calls: Arc<AtomicUsize>,
+}
+
+impl GatedProvider {
+    fn new(reply: &str) -> Self {
+        Self {
+            inner: FakeProvider::with_scripts(vec![answer(reply)]),
+            entered: Arc::new(AtomicBool::new(false)),
+            entered_wake: Arc::new(tokio::sync::Notify::new()),
+            release: Arc::new(AtomicBool::new(false)),
+            release_wake: Arc::new(tokio::sync::Notify::new()),
+            calls: Arc::new(AtomicUsize::new(0)),
+        }
+    }
+
+    async fn wait_entered(&self) {
+        loop {
+            let notified = self.entered_wake.notified();
+            if self.entered.load(Ordering::Acquire) {
+                return;
+            }
+            notified.await;
+        }
+    }
+
+    fn release(&self) {
+        self.release.store(true, Ordering::Release);
+        self.release_wake.notify_waiters();
+    }
+
+    fn calls(&self) -> usize {
+        self.calls.load(Ordering::SeqCst)
+    }
+}
+
+impl LlmProvider for GatedProvider {
+    fn stream<'a>(&'a self, request: Request) -> BoxFuture<'a, Result<LlmStream, LlmError>> {
+        Box::pin(async move {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            self.entered.store(true, Ordering::Release);
+            self.entered_wake.notify_waiters();
+            loop {
+                let notified = self.release_wake.notified();
+                if self.release.load(Ordering::Acquire) {
+                    break;
+                }
+                notified.await;
+            }
+            self.inner.stream(request).await
+        })
+    }
+}
+
+#[tokio::test]
+async fn graceful_shutdown_waits_for_adapter_turn_without_failing_it() {
+    let fixture = Fixture::new();
+    let account = &fixture.account;
+    let provider = Arc::new(GatedProvider::new("Adapter reply after drain."));
+    let mut server = fixture.start_controlled(provider.clone(), None).await;
+    let conversation = server
+        .open(account, account.agent, "adapter-held", StatusCode::CREATED)
+        .await;
+    let conversation_id = conversation["id"]
+        .as_str()
+        .expect("conversation")
+        .to_owned();
+    let accepted = server
+        .send_turn(
+            account,
+            &conversation_id,
+            "held-key",
+            "A held adapter question",
+            StatusCode::ACCEPTED,
+        )
+        .await;
+    let turn = accepted["turn_id"].as_str().expect("turn").to_owned();
+    tokio::time::timeout(Duration::from_secs(20), provider.wait_entered())
+        .await
+        .expect("the adapter model call started");
+
+    server.request_shutdown();
+    assert!(
+        tokio::time::timeout(Duration::from_millis(200), &mut server.task)
+            .await
+            .is_err(),
+        "shutdown must wait for the in-flight adapter turn"
+    );
+    provider.release();
+    let result = tokio::time::timeout(Duration::from_secs(20), &mut server.task)
+        .await
+        .expect("the server stopped")
+        .expect("the server task joined");
+    assert!(result.is_ok(), "serve result: {result:?}");
+    let key = AdapterTurnKey {
+        org: account.org,
+        conversation: conversation_id.parse().expect("conversation id"),
+        turn: turn.parse().expect("turn id"),
+    };
+    let stored = fixture.store.adapter_chat().turn(key).expect("turn state");
+    assert_eq!(stored.status, "succeeded", "{stored:?}");
+    assert_eq!(
+        stored.reply_text.as_deref(),
+        Some("Adapter reply after drain.")
+    );
+    assert_eq!(provider.calls(), 1, "the adapter turn ran exactly once");
+
+    let restarted = fixture
+        .start(Arc::new(FakeProvider::with_scripts(Vec::new())))
+        .await;
+    let status = restarted
+        .turn(account, &conversation_id, &turn, StatusCode::OK)
+        .await;
+    assert_eq!(status["status"], "succeeded", "{status}");
+    assert_eq!(
+        provider.calls(),
+        1,
+        "recovery did not rerun the finished turn"
+    );
+}
+
+#[tokio::test]
+async fn short_drain_timeout_aborts_adapter_turn_and_recovery_marks_it_once() {
+    let fixture = Fixture::new();
+    let account = &fixture.account;
+    let provider = Arc::new(GatedProvider::new("never delivered"));
+    let mut server = fixture
+        .start_controlled(provider.clone(), Some(Duration::from_millis(100)))
+        .await;
+    let conversation = server
+        .open(
+            account,
+            account.agent,
+            "adapter-timeout",
+            StatusCode::CREATED,
+        )
+        .await;
+    let conversation_id = conversation["id"]
+        .as_str()
+        .expect("conversation")
+        .to_owned();
+    let accepted = server
+        .send_turn(
+            account,
+            &conversation_id,
+            "timeout-key",
+            "An adapter question that outlives the drain timeout",
+            StatusCode::ACCEPTED,
+        )
+        .await;
+    let turn = accepted["turn_id"].as_str().expect("turn").to_owned();
+    tokio::time::timeout(Duration::from_secs(20), provider.wait_entered())
+        .await
+        .expect("the adapter model call started");
+
+    server.request_shutdown();
+    let result = tokio::time::timeout(Duration::from_secs(5), &mut server.task)
+        .await
+        .expect("the server must stop after the short drain timeout")
+        .expect("the server task joined");
+    assert!(result.is_ok(), "serve result: {result:?}");
+    provider.release();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let restarted = fixture
+        .start(Arc::new(FakeProvider::with_scripts(Vec::new())))
+        .await;
+    let status = restarted
+        .turn(account, &conversation_id, &turn, StatusCode::OK)
+        .await;
+    assert_eq!(status["status"], "failed", "{status}");
+    assert_eq!(status["error_code"], "server_restarted", "{status}");
+    assert_eq!(provider.calls(), 1, "no concurrent adapter turn ran");
+    let key = AdapterTurnKey {
+        org: account.org,
+        conversation: conversation_id.parse().expect("conversation id"),
+        turn: turn.parse().expect("turn id"),
+    };
+    let stored = fixture.store.adapter_chat().turn(key).expect("turn state");
+    assert_eq!(stored.status, "failed");
+    assert_eq!(stored.error_code.as_deref(), Some("server_restarted"));
 }
