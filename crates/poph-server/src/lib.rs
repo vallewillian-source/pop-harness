@@ -20,6 +20,7 @@ pub mod flow_service;
 pub mod flow_transition;
 pub mod forwarding;
 pub mod http_effects;
+pub mod instance_settings;
 pub mod manifests;
 pub mod matrix_beginning;
 pub mod matrix_expiry;
@@ -50,6 +51,7 @@ pub use api::matrix_as::{
 };
 pub use cipher::CipherKey;
 pub use error::{ApiError, ErrorResponse};
+pub use instance_settings::InstanceSettings;
 pub use manifests::ManifestCatalog;
 pub use matrix_response::{AttendantResponse, HarnessResponsePort, ResponsePort};
 pub use state::ServerState;
@@ -60,6 +62,8 @@ pub(crate) fn last_response_error(failure: &poph_store::HumanResponseFailure) ->
 }
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+pub const TURN_DRAIN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(180);
 
 pub fn router(state: ServerState) -> Router {
     api::router(state)
@@ -120,11 +124,11 @@ where
     let media = media_sync::start(&state);
     let auto_close = auto_close::start(&state);
     let matrix = matrix_beginning::start(&mut state);
+    let drain_state = state.clone();
     let result = axum::serve(listener, router(state))
         .with_graceful_shutdown(desligamento)
         .await;
-    reconcile.abort();
-    let _ = reconcile.await;
+    join_aborted(Some(reconcile)).await;
     if let Some(evolution_socket) = evolution_socket {
         evolution_socket.stop().await;
     }
@@ -132,35 +136,38 @@ where
     if let Some(matrix) = matrix {
         matrix.stop().await;
     }
+    join_aborted(turn).await;
+    if let Some(flow) = drain_state.turn.clone()
+        && !flow.shutdown(TURN_DRAIN_TIMEOUT).await
+    {
+        tracing::warn!(
+            target: "poph_server::turno",
+            timeout_ms = u64::try_from(TURN_DRAIN_TIMEOUT.as_millis()).unwrap_or(u64::MAX),
+            "in-flight turns did not finish before shutdown"
+        );
+    }
+    drain_state.stop_output();
     if let Some(output) = output {
-        output.abort();
+        let _ = output.await;
     }
-    if let Some(turn) = turn {
-        turn.abort();
-    }
-    if let Some(effects) = effects {
-        effects.abort();
-    }
-    if let Some(push) = push {
-        push.abort();
-    }
-    if let Some(reaction) = reaction {
-        reaction.abort();
-    }
-    if let Some(avatar) = avatar {
-        avatar.abort();
-    }
-    if let Some(media) = media {
-        media.abort();
-    }
+    join_aborted(effects).await;
+    join_aborted(push).await;
+    join_aborted(reaction).await;
+    join_aborted(avatar).await;
+    join_aborted(media).await;
     media_process.stop().await;
     if let Some(media_download) = media_download {
         media_download.stop().await;
     }
-    if let Some(auto_close) = auto_close {
-        auto_close.abort();
-    }
+    join_aborted(auto_close).await;
     result
+}
+
+async fn join_aborted(handle: Option<tokio::task::JoinHandle<()>>) {
+    if let Some(handle) = handle {
+        handle.abort();
+        let _ = handle.await;
+    }
 }
 
 pub async fn serve<F>(

@@ -5,7 +5,10 @@ from the PRD (§7.4, §8.4, §10, §15) or from POP Atende.
 
 ## Precedence
 
-From weakest to strongest: **default < TOML file < environment variable**.
+From weakest to strongest: **default < TOML file < environment variable**. In managed mode
+(`poph serve --managed`) the saved model settings in `managed.json` sit between the defaults and the TOML file:
+**default < saved < TOML file < environment variable**. A value from the file or from the environment wins over
+the saved one and is read-only for the Console.
 
 File, in search order:
 1. `--config <file>` (applies to any command);
@@ -722,6 +725,19 @@ At startup, before opening the databases:
 6. **Recovery token.** `poph token global --save` (`--config` or `POPH_DATA_DIRECTORY` selects the data
    folder) appends a new global token label and hash to `managed.json` and prints the value once; it does not
    write a TOML block or recreate `first-admin-token`. Restart the server to accept the new token.
+7. **Saved model settings and in-process reload.** In managed mode `managed.json` may also carry `model` with
+   `url_base`, `model` and `encrypted_key`. The key is stored only as the hex encoding of the AES-256-GCM blob
+   produced by the managed cipher key; the plaintext key is never written to a file, returned by an API or
+   logged. Precedence for the default `[llm]` endpoint is default < saved < file < environment: a `url_base` or
+   `model` set in `poph.toml` or by `POPH_LLM_URL_BASE`/`POPH_LLM_MODEL`, and a key set in the variable named by
+   `llm.key_env`, win over the saved values and are reported as read-only. Saving a new model validates the
+   candidate, persists it and reloads the server in the same process: the running server stops accepting new
+   connections, waits for in-flight HTTP requests, finishes in-flight turns and the current outbound send, and
+   leaves pending inbox items and outbox items in the databases; the new server reuses the same store, managed
+   lock and migrated databases without running migrations or creating a second lock. If the candidate fails to
+   resolve, bind or assemble, the previous saved settings are restored on disk and in memory, the previous
+   server starts again, and the sanitized reason is recorded in the reload status and the log. Without
+   `--managed` nothing is saved or reloaded.
 
 The path resolution for `data.directory` follows the Configuration precedence. `poph doctor` reports the
 environment variable as set when `secrets/cipher.key` supplies the cipher key, and warns while

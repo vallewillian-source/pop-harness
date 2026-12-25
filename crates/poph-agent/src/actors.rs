@@ -145,6 +145,10 @@ impl Actors {
         }
         self.internal.pending_totais() == 0
     }
+
+    pub fn shutdown(&self) {
+        self.internal.lock().clear();
+    }
 }
 
 impl Internal {

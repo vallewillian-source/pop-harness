@@ -346,6 +346,11 @@ impl Flow {
         self.internal.release_entry(id);
     }
 
+    pub async fn shutdown(&self, limit: Duration) -> bool {
+        self.internal.actors.shutdown();
+        self.internal.actors.wait_despejo(limit).await
+    }
+
     pub fn dispatch(&self, org: OrgId) -> TransitionOutcome<DispatchReport> {
         let items = self
             .internal
