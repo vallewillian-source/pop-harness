@@ -76,15 +76,15 @@ describe("useContactList", () => {
     it("ignores a late response from a superseded search", async () => {
         const stale = deferred<ContactsList>();
         const fetcher: ContactListFetcher = vi.fn((params) =>
-            params.q === "velho"
+            params.q === "old"
                 ? stale.promise
                 : Promise.resolve(pageOf([contact("ct_2", "New Name")], 1)),
         );
         const { result, rerender } = renderHook(
             ({ query }: { query: string }) => useContactList("org_1", { fetcher, query, debounceMs: 0 }),
-            { initialProps: { query: "velho" } },
+            { initialProps: { query: "old" } },
         );
-        rerender({ query: "novo" });
+        rerender({ query: "new" });
         await waitFor(() => expect(result.current.items[0]?.name).toBe("New Name"));
 
         await act(async () => {
