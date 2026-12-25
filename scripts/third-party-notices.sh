@@ -128,13 +128,11 @@ for package in metadata.get("packages", []):
         continue
     key = (package.get("name", ""), package.get("version", ""))
     license_expr = clean(package.get("license"))
-    authors = clean("; ".join(package.get("authors") or []))
     if not compatible(license_expr):
         incompatible.append(f"Rust crate {key[0]} {key[1]}: {license_expr or 'no license'}")
     rust_packages[key] = {
         "license": license_expr,
         "repository": clean(package.get("repository")),
-        "authors": authors,
     }
 
 console = root / "console"
@@ -294,8 +292,6 @@ lines.append("")
 for name, version in sorted(rust_packages, key=lambda key: (key[0].lower(), version_key(key[1]), key[0])):
     info = rust_packages[(name, version)]
     entry = f"- `{name}` {version} — {info['license']}"
-    if info["authors"]:
-        entry += f" — {info['authors']}"
     if info["repository"]:
         entry += f" — {info['repository']}"
     lines.append(entry)

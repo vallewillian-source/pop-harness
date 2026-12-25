@@ -12,156 +12,156 @@ has no allowed alternative.
 
 Rust crates (excluding this workspace's own crates): 513
 
-- `adler2` 2.0.1 — 0BSD OR MIT OR Apache-2.0 — Jonas Schievink <jonasschievink@gmail.com>; oyvindln <oyvindln@users.noreply.github.com> — https://github.com/oyvindln/adler2
-- `adobe-cmap-parser` 0.4.1 — MIT — Jeff Muizelaar <jmuizelaar@mozilla.com> — https://github.com/jrmuizel/adobe-cmap-parser
-- `aes` 0.8.4 — MIT OR Apache-2.0 — RustCrypto Developers — https://github.com/RustCrypto/block-ciphers
-- `ahash` 0.8.12 — MIT OR Apache-2.0 — Tom Kaitchuck <Tom.Kaitchuck@gmail.com> — https://github.com/tkaitchuck/ahash
-- `aho-corasick` 1.1.5 — Unlicense OR MIT — Andrew Gallant <jamslam@gmail.com> — https://github.com/BurntSushi/aho-corasick
-- `allocative` 0.3.7 — MIT OR Apache-2.0 — Meta — https://github.com/facebook/buck2
-- `allocative_derive` 0.3.6 — Apache-2.0 — Meta — https://github.com/facebookexperimental/allocative
-- `allocator-api2` 0.2.21 — MIT OR Apache-2.0 — Zakarum <zaq.dev@icloud.com> — https://github.com/zakarumych/allocator-api2
-- `annotate-snippets` 0.9.2 — Apache-2.0/MIT — Zibi Braniecki <gandalf@mozilla.com> — https://github.com/rust-lang/annotate-snippets-rs
+- `adler2` 2.0.1 — 0BSD OR MIT OR Apache-2.0 — https://github.com/oyvindln/adler2
+- `adobe-cmap-parser` 0.4.1 — MIT — https://github.com/jrmuizel/adobe-cmap-parser
+- `aes` 0.8.4 — MIT OR Apache-2.0 — https://github.com/RustCrypto/block-ciphers
+- `ahash` 0.8.12 — MIT OR Apache-2.0 — https://github.com/tkaitchuck/ahash
+- `aho-corasick` 1.1.5 — Unlicense OR MIT — https://github.com/BurntSushi/aho-corasick
+- `allocative` 0.3.7 — MIT OR Apache-2.0 — https://github.com/facebook/buck2
+- `allocative_derive` 0.3.6 — Apache-2.0 — https://github.com/facebookexperimental/allocative
+- `allocator-api2` 0.2.21 — MIT OR Apache-2.0 — https://github.com/zakarumych/allocator-api2
+- `annotate-snippets` 0.9.2 — Apache-2.0/MIT — https://github.com/rust-lang/annotate-snippets-rs
 - `anstream` 1.0.0 — MIT OR Apache-2.0 — https://github.com/rust-cli/anstyle.git
 - `anstyle` 1.0.14 — MIT OR Apache-2.0 — https://github.com/rust-cli/anstyle.git
 - `anstyle-parse` 1.0.0 — MIT OR Apache-2.0 — https://github.com/rust-cli/anstyle.git
 - `anstyle-query` 1.1.5 — MIT OR Apache-2.0 — https://github.com/rust-cli/anstyle.git
 - `anstyle-wincon` 3.0.11 — MIT OR Apache-2.0 — https://github.com/rust-cli/anstyle.git
-- `anyhow` 1.0.104 — MIT OR Apache-2.0 — David Tolnay <dtolnay@gmail.com> — https://github.com/dtolnay/anyhow
-- `argon2` 0.5.3 — MIT OR Apache-2.0 — RustCrypto Developers — https://github.com/RustCrypto/password-hashes/tree/master/argon2
-- `arrayvec` 0.7.8 — MIT OR Apache-2.0 — bluss — https://github.com/bluss/arrayvec
-- `async-trait` 0.1.92 — MIT OR Apache-2.0 — David Tolnay <dtolnay@gmail.com> — https://github.com/dtolnay/async-trait
-- `atoi_simd` 0.18.1 — MIT OR Apache-2.0 — Dmitry Rodionov <gh@rdmtr.com> — https://github.com/RoDmitry/atoi_simd
-- `atomic` 0.5.3 — Apache-2.0/MIT — Amanieu d'Antras <amanieu@gmail.com> — https://github.com/Amanieu/atomic-rs
-- `atomic-polyfill` 1.0.3 — MIT OR Apache-2.0 — Dario Nieuwenhuis <dirbaio@dirbaio.net> — https://github.com/embassy-rs/atomic-polyfill
-- `atomic-waker` 1.1.2 — Apache-2.0 OR MIT — Stjepan Glavina <stjepang@gmail.com>; Contributors to futures-rs — https://github.com/smol-rs/atomic-waker
-- `autocfg` 1.5.1 — Apache-2.0 OR MIT — Josh Stone <cuviper@gmail.com> — https://github.com/cuviper/autocfg
-- `aws-lc-rs` 1.19.0 — ISC AND (Apache-2.0 OR ISC) — AWS-LibCrypto — https://github.com/aws/aws-lc-rs
-- `aws-lc-sys` 0.47.0 — ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0) — AWS-LC — https://github.com/aws/aws-lc-rs
+- `anyhow` 1.0.104 — MIT OR Apache-2.0 — https://github.com/dtolnay/anyhow
+- `argon2` 0.5.3 — MIT OR Apache-2.0 — https://github.com/RustCrypto/password-hashes/tree/master/argon2
+- `arrayvec` 0.7.8 — MIT OR Apache-2.0 — https://github.com/bluss/arrayvec
+- `async-trait` 0.1.92 — MIT OR Apache-2.0 — https://github.com/dtolnay/async-trait
+- `atoi_simd` 0.18.1 — MIT OR Apache-2.0 — https://github.com/RoDmitry/atoi_simd
+- `atomic` 0.5.3 — Apache-2.0/MIT — https://github.com/Amanieu/atomic-rs
+- `atomic-polyfill` 1.0.3 — MIT OR Apache-2.0 — https://github.com/embassy-rs/atomic-polyfill
+- `atomic-waker` 1.1.2 — Apache-2.0 OR MIT — https://github.com/smol-rs/atomic-waker
+- `autocfg` 1.5.1 — Apache-2.0 OR MIT — https://github.com/cuviper/autocfg
+- `aws-lc-rs` 1.19.0 — ISC AND (Apache-2.0 OR ISC) — https://github.com/aws/aws-lc-rs
+- `aws-lc-sys` 0.47.0 — ISC AND (Apache-2.0 OR ISC) AND Apache-2.0 AND MIT AND BSD-3-Clause AND (Apache-2.0 OR ISC OR MIT) AND (Apache-2.0 OR ISC OR MIT-0) — https://github.com/aws/aws-lc-rs
 - `axum` 0.8.9 — MIT — https://github.com/tokio-rs/axum
 - `axum-core` 0.5.6 — MIT — https://github.com/tokio-rs/axum
 - `axum-macros` 0.5.1 — MIT — https://github.com/tokio-rs/axum
-- `base64` 0.13.1 — MIT/Apache-2.0 — Alice Maz <alice@alicemaz.com>; Marshall Pierce <marshall@mpierce.org> — https://github.com/marshallpierce/rust-base64
-- `base64` 0.22.1 — MIT OR Apache-2.0 — Marshall Pierce <marshall@mpierce.org> — https://github.com/marshallpierce/rust-base64
-- `base64` 0.23.1 — MIT OR Apache-2.0 — Marshall Pierce <marshall@mpierce.org> — https://github.com/marshallpierce/rust-base64
-- `base64ct` 1.8.3 — Apache-2.0 OR MIT — RustCrypto Developers — https://github.com/RustCrypto/formats
-- `beef` 0.5.2 — MIT OR Apache-2.0 — Maciej Hirsz <hello@maciej.codes> — https://github.com/maciejhirsz/beef
-- `bit-set` 0.8.0 — Apache-2.0 OR MIT — Alexis Beingessner <a.beingessner@gmail.com> — https://github.com/contain-rs/bit-set
-- `bit-vec` 0.8.0 — Apache-2.0 OR MIT — Alexis Beingessner <a.beingessner@gmail.com> — https://github.com/contain-rs/bit-vec
-- `bitflags` 1.3.2 — MIT/Apache-2.0 — The Rust Project Developers — https://github.com/bitflags/bitflags
-- `bitflags` 2.13.2 — MIT OR Apache-2.0 — The Rust Project Developers — https://github.com/bitflags/bitflags
-- `blake2` 0.10.6 — MIT OR Apache-2.0 — RustCrypto Developers — https://github.com/RustCrypto/hashes
-- `blake3` 1.8.7 — CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception — Jack O'Connor <oconnor663@gmail.com>; Samuel Neves — https://github.com/BLAKE3-team/BLAKE3
-- `block-buffer` 0.10.4 — MIT OR Apache-2.0 — RustCrypto Developers — https://github.com/RustCrypto/utils
-- `block-buffer` 0.12.1 — MIT OR Apache-2.0 — RustCrypto Developers — https://github.com/RustCrypto/utils
-- `block-padding` 0.3.3 — MIT OR Apache-2.0 — RustCrypto Developers — https://github.com/RustCrypto/utils
-- `bumpalo` 3.20.4 — MIT OR Apache-2.0 — Nick Fitzgerald <fitzgen@gmail.com> — https://github.com/fitzgen/bumpalo
-- `bytemuck` 1.25.2 — Zlib OR Apache-2.0 OR MIT — Lokathor <zefria@gmail.com> — https://github.com/Lokathor/bytemuck
-- `bytemuck_derive` 1.12.1 — Zlib OR Apache-2.0 OR MIT — Lokathor <zefria@gmail.com> — https://github.com/Lokathor/bytemuck
-- `byteorder` 1.5.1 — Unlicense OR MIT — Andrew Gallant <jamslam@gmail.com> — https://github.com/BurntSushi/byteorder
+- `base64` 0.13.1 — MIT/Apache-2.0 — https://github.com/marshallpierce/rust-base64
+- `base64` 0.22.1 — MIT OR Apache-2.0 — https://github.com/marshallpierce/rust-base64
+- `base64` 0.23.1 — MIT OR Apache-2.0 — https://github.com/marshallpierce/rust-base64
+- `base64ct` 1.8.3 — Apache-2.0 OR MIT — https://github.com/RustCrypto/formats
+- `beef` 0.5.2 — MIT OR Apache-2.0 — https://github.com/maciejhirsz/beef
+- `bit-set` 0.8.0 — Apache-2.0 OR MIT — https://github.com/contain-rs/bit-set
+- `bit-vec` 0.8.0 — Apache-2.0 OR MIT — https://github.com/contain-rs/bit-vec
+- `bitflags` 1.3.2 — MIT/Apache-2.0 — https://github.com/bitflags/bitflags
+- `bitflags` 2.13.2 — MIT OR Apache-2.0 — https://github.com/bitflags/bitflags
+- `blake2` 0.10.6 — MIT OR Apache-2.0 — https://github.com/RustCrypto/hashes
+- `blake3` 1.8.7 — CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception — https://github.com/BLAKE3-team/BLAKE3
+- `block-buffer` 0.10.4 — MIT OR Apache-2.0 — https://github.com/RustCrypto/utils
+- `block-buffer` 0.12.1 — MIT OR Apache-2.0 — https://github.com/RustCrypto/utils
+- `block-padding` 0.3.3 — MIT OR Apache-2.0 — https://github.com/RustCrypto/utils
+- `bumpalo` 3.20.4 — MIT OR Apache-2.0 — https://github.com/fitzgen/bumpalo
+- `bytemuck` 1.25.2 — Zlib OR Apache-2.0 OR MIT — https://github.com/Lokathor/bytemuck
+- `bytemuck_derive` 1.12.1 — Zlib OR Apache-2.0 OR MIT — https://github.com/Lokathor/bytemuck
+- `byteorder` 1.5.1 — Unlicense OR MIT — https://github.com/BurntSushi/byteorder
 - `byteorder-lite` 0.1.0 — Unlicense OR MIT — https://github.com/image-rs/byteorder-lite
-- `bytes` 1.12.2 — MIT — Carl Lerche <me@carllerche.com>; Sean McArthur <sean@seanmonstar.com> — https://github.com/tokio-rs/bytes
-- `calamine` 0.38.0 — MIT — Johann Tuffe <tafia973@gmail.com> — https://github.com/tafia/calamine
-- `castaway` 0.2.4 — MIT — Stephen M. Coakley <me@stephencoakley.com> — https://github.com/sagebind/castaway
-- `cbc` 0.1.2 — MIT OR Apache-2.0 — RustCrypto Developers — https://github.com/RustCrypto/block-modes
+- `bytes` 1.12.2 — MIT — https://github.com/tokio-rs/bytes
+- `calamine` 0.38.0 — MIT — https://github.com/tafia/calamine
+- `castaway` 0.2.4 — MIT — https://github.com/sagebind/castaway
+- `cbc` 0.1.2 — MIT OR Apache-2.0 — https://github.com/RustCrypto/block-modes
 - `cc` 1.11.2 — MIT OR Apache-2.0 — https://github.com/rust-lang/cc-rs
-- `cfb` 0.14.0 — MIT — Matthew D. Steele <mdsteele@alum.mit.edu> — https://github.com/mdsteele/rust-cfb
-- `cff-parser` 0.2.0 — MIT OR Apache-2.0 — Evgeniy Reizner <razrfalcon@gmail.com>; Jeff Muizelaar <jrmuizel@gmail.com> — https://github.com/jrmuizel/cff-parser
-- `cfg-if` 1.0.5 — MIT OR Apache-2.0 — Alex Crichton <alex@alexcrichton.com> — https://github.com/rust-lang/cfg-if
-- `cfg_aliases` 0.1.1 — MIT — Zicklag <zicklag@katharostech.com> — https://github.com/katharostech/cfg_aliases
-- `cfg_aliases` 0.2.2 — MIT — Zicklag <zicklag@katharostech.com> — https://github.com/katharostech/cfg_aliases
-- `chacha20` 0.10.2 — MIT OR Apache-2.0 — RustCrypto Developers — https://github.com/RustCrypto/stream-ciphers
-- `cipher` 0.4.4 — MIT OR Apache-2.0 — RustCrypto Developers — https://github.com/RustCrypto/traits
+- `cfb` 0.14.0 — MIT — https://github.com/mdsteele/rust-cfb
+- `cff-parser` 0.2.0 — MIT OR Apache-2.0 — https://github.com/jrmuizel/cff-parser
+- `cfg-if` 1.0.5 — MIT OR Apache-2.0 — https://github.com/rust-lang/cfg-if
+- `cfg_aliases` 0.1.1 — MIT — https://github.com/katharostech/cfg_aliases
+- `cfg_aliases` 0.2.2 — MIT — https://github.com/katharostech/cfg_aliases
+- `chacha20` 0.10.2 — MIT OR Apache-2.0 — https://github.com/RustCrypto/stream-ciphers
+- `cipher` 0.4.4 — MIT OR Apache-2.0 — https://github.com/RustCrypto/traits
 - `clap` 4.6.8 — MIT OR Apache-2.0 — https://github.com/clap-rs/clap
 - `clap_builder` 4.6.7 — MIT OR Apache-2.0 — https://github.com/clap-rs/clap
 - `clap_derive` 4.6.8 — MIT OR Apache-2.0 — https://github.com/clap-rs/clap
 - `clap_lex` 1.1.2 — MIT OR Apache-2.0 — https://github.com/clap-rs/clap
-- `clipboard-win` 5.4.3 — BSL-1.0 — Douman <douman@gmx.se> — https://github.com/DoumanAsh/clipboard-win
-- `cmake` 0.1.58 — MIT OR Apache-2.0 — Alex Crichton <alex@alexcrichton.com> — https://github.com/rust-lang/cmake-rs
-- `cmov` 0.5.4 — Apache-2.0 OR MIT — RustCrypto Developers — https://github.com/RustCrypto/utils
-- `cmp_any` 0.8.1 — MIT OR Apache-2.0 — Facebook — https://github.com/facebookincubator/gazebo
-- `cobs` 0.3.0 — MIT OR Apache-2.0 — Allen Welkie <>; James Munns <james@onevariable.com> — https://github.com/jamesmunns/cobs.rs
-- `codepage` 0.1.3 — Apache-2.0 OR MIT — Henri Sivonen <hsivonen@hsivonen.fi> — https://github.com/hsivonen/codepage
-- `color_quant` 1.1.0 — MIT — nwin <nwin@users.noreply.github.com> — https://github.com/image-rs/color_quant.git
+- `clipboard-win` 5.4.3 — BSL-1.0 — https://github.com/DoumanAsh/clipboard-win
+- `cmake` 0.1.58 — MIT OR Apache-2.0 — https://github.com/rust-lang/cmake-rs
+- `cmov` 0.5.4 — Apache-2.0 OR MIT — https://github.com/RustCrypto/utils
+- `cmp_any` 0.8.1 — MIT OR Apache-2.0 — https://github.com/facebookincubator/gazebo
+- `cobs` 0.3.0 — MIT OR Apache-2.0 — https://github.com/jamesmunns/cobs.rs
+- `codepage` 0.1.3 — Apache-2.0 OR MIT — https://github.com/hsivonen/codepage
+- `color_quant` 1.1.0 — MIT — https://github.com/image-rs/color_quant.git
 - `colorchoice` 1.0.5 — MIT OR Apache-2.0 — https://github.com/rust-cli/anstyle.git
-- `combine` 4.6.9 — MIT — Markus Westerlind <marwes91@gmail.com> — https://github.com/Marwes/combine
-- `compact_str` 0.9.1 — MIT — Parker Timmerman <parker@parkertimmerman.com> — https://github.com/ParkMyCar/compact_str
-- `const-oid` 0.10.3 — Apache-2.0 OR MIT — RustCrypto Developers — https://github.com/RustCrypto/formats
-- `constant_time_eq` 0.4.2 — CC0-1.0 OR MIT-0 OR Apache-2.0 — Cesar Eduardo Barros <cesarb@cesarb.eti.br> — https://github.com/cesarb/constant_time_eq
-- `constant_time_eq` 0.6.1 — CC0-1.0 OR MIT-0 OR Apache-2.0 — Cesar Eduardo Barros <cesarb@cesarb.eti.br> — https://codeberg.org/cesarb/constant_time_eq
-- `convert_case` 0.6.0 — MIT — Rutrum <dave@rutrum.net> — https://github.com/rutrum/convert-case
-- `convert_case` 0.10.0 — MIT — rutrum <dave@rutrum.net> — https://github.com/rutrum/convert-case
-- `core-foundation` 0.10.1 — MIT OR Apache-2.0 — The Servo Project Developers — https://github.com/servo/core-foundation-rs
-- `core-foundation-sys` 0.8.7 — MIT OR Apache-2.0 — The Servo Project Developers — https://github.com/servo/core-foundation-rs
-- `core_detect` 1.0.0 — MIT/Apache-2.0 — Thom Chiovoloni <chiovolonit@gmail.com> — https://github.com/thomcc/core_detect
-- `cpufeatures` 0.2.17 — MIT OR Apache-2.0 — RustCrypto Developers — https://github.com/RustCrypto/utils
-- `cpufeatures` 0.3.1 — MIT OR Apache-2.0 — RustCrypto Developers — https://github.com/RustCrypto/utils
-- `crc` 3.4.0 — MIT OR Apache-2.0 — Rui Hu <code@mrhooray.com>; Akhil Velagapudi <4@4khil.com> — https://github.com/mrhooray/crc-rs.git
-- `crc-catalog` 2.5.0 — MIT OR Apache-2.0 — Akhil Velagapudi <akhilvelagapudi@gmail.com> — https://github.com/akhilles/crc-catalog.git
-- `crc32fast` 1.5.5 — MIT OR Apache-2.0 — Sam Rijs <srijs@airpost.net>; Alex Crichton <alex@alexcrichton.com> — https://github.com/srijs/rust-crc32fast
+- `combine` 4.6.9 — MIT — https://github.com/Marwes/combine
+- `compact_str` 0.9.1 — MIT — https://github.com/ParkMyCar/compact_str
+- `const-oid` 0.10.3 — Apache-2.0 OR MIT — https://github.com/RustCrypto/formats
+- `constant_time_eq` 0.4.2 — CC0-1.0 OR MIT-0 OR Apache-2.0 — https://github.com/cesarb/constant_time_eq
+- `constant_time_eq` 0.6.1 — CC0-1.0 OR MIT-0 OR Apache-2.0 — https://codeberg.org/cesarb/constant_time_eq
+- `convert_case` 0.6.0 — MIT — https://github.com/rutrum/convert-case
+- `convert_case` 0.10.0 — MIT — https://github.com/rutrum/convert-case
+- `core-foundation` 0.10.1 — MIT OR Apache-2.0 — https://github.com/servo/core-foundation-rs
+- `core-foundation-sys` 0.8.7 — MIT OR Apache-2.0 — https://github.com/servo/core-foundation-rs
+- `core_detect` 1.0.0 — MIT/Apache-2.0 — https://github.com/thomcc/core_detect
+- `cpufeatures` 0.2.17 — MIT OR Apache-2.0 — https://github.com/RustCrypto/utils
+- `cpufeatures` 0.3.1 — MIT OR Apache-2.0 — https://github.com/RustCrypto/utils
+- `crc` 3.4.0 — MIT OR Apache-2.0 — https://github.com/mrhooray/crc-rs.git
+- `crc-catalog` 2.5.0 — MIT OR Apache-2.0 — https://github.com/akhilles/crc-catalog.git
+- `crc32fast` 1.5.5 — MIT OR Apache-2.0 — https://github.com/srijs/rust-crc32fast
 - `critical-section` 1.2.0 — MIT OR Apache-2.0 — https://github.com/rust-embedded/critical-section
 - `crossbeam-channel` 0.5.17 — MIT OR Apache-2.0 — https://github.com/crossbeam-rs/crossbeam
 - `crossbeam-deque` 0.8.8 — MIT OR Apache-2.0 — https://github.com/crossbeam-rs/crossbeam
 - `crossbeam-epoch` 0.9.21 — MIT OR Apache-2.0 — https://github.com/crossbeam-rs/crossbeam
 - `crossbeam-utils` 0.8.23 — MIT OR Apache-2.0 — https://github.com/crossbeam-rs/crossbeam
-- `crypto-common` 0.1.7 — MIT OR Apache-2.0 — RustCrypto Developers — https://github.com/RustCrypto/traits
-- `crypto-common` 0.2.2 — MIT OR Apache-2.0 — RustCrypto Developers — https://github.com/RustCrypto/traits
-- `ctor` 1.0.14 — Apache-2.0 OR MIT — Matt Mastracci <matthew@mastracci.com> — https://github.com/mmastrac/linktime
-- `ctutils` 0.4.8 — Apache-2.0 OR MIT — RustCrypto Developers — https://github.com/RustCrypto/utils
-- `daachorse` 3.0.3 — MIT OR Apache-2.0 — Koichi Akabe <vbkaisetsu@gmail.com>; Shunsuke Kanda <shnsk.knd@gmail.com> — https://github.com/daac-tools/daachorse
-- `darling` 0.20.11 — MIT — Ted Driggs <ted.driggs@outlook.com> — https://github.com/TedDriggs/darling
-- `darling_core` 0.20.11 — MIT — Ted Driggs <ted.driggs@outlook.com> — https://github.com/TedDriggs/darling
-- `darling_macro` 0.20.11 — MIT — Ted Driggs <ted.driggs@outlook.com> — https://github.com/TedDriggs/darling
-- `dary_heap` 0.3.9 — MIT OR Apache-2.0 — Han Mertens <hanmertens@outlook.com> — https://github.com/hanmertens/dary_heap
-- `dashmap` 6.2.1 — MIT — Acrimon <joel.wejdenstal@gmail.com> — https://github.com/xacrimon/dashmap
+- `crypto-common` 0.1.7 — MIT OR Apache-2.0 — https://github.com/RustCrypto/traits
+- `crypto-common` 0.2.2 — MIT OR Apache-2.0 — https://github.com/RustCrypto/traits
+- `ctor` 1.0.14 — Apache-2.0 OR MIT — https://github.com/mmastrac/linktime
+- `ctutils` 0.4.8 — Apache-2.0 OR MIT — https://github.com/RustCrypto/utils
+- `daachorse` 3.0.3 — MIT OR Apache-2.0 — https://github.com/daac-tools/daachorse
+- `darling` 0.20.11 — MIT — https://github.com/TedDriggs/darling
+- `darling_core` 0.20.11 — MIT — https://github.com/TedDriggs/darling
+- `darling_macro` 0.20.11 — MIT — https://github.com/TedDriggs/darling
+- `dary_heap` 0.3.9 — MIT OR Apache-2.0 — https://github.com/hanmertens/dary_heap
+- `dashmap` 6.2.1 — MIT — https://github.com/xacrimon/dashmap
 - `data-encoding` 2.11.1 — MIT — https://github.com/ia0/data-encoding
-- `debug_unsafe` 0.1.4 — MIT OR Apache-2.0 — Dmitry Rodionov <gh@rdmtr.com> — https://github.com/RoDmitry/debug_unsafe
-- `debugserver-types` 0.5.0 — MIT — Markus Westerlind <marwes91@gmail.com> — https://github.com/Marwes/debugserver-types
-- `derivative` 2.2.0 — MIT/Apache-2.0 — mcarton <cartonmartin+git@gmail.com> — https://github.com/mcarton/rust-derivative
-- `derive_builder` 0.20.2 — MIT OR Apache-2.0 — Colin Kiegel <kiegel@gmx.de>; Pascal Hertleif <killercup@gmail.com>; Jan-Erik Rediger <janerik@fnordig.de>; Ted Driggs <ted.driggs@outlook.com> — https://github.com/colin-kiegel/rust-derive-builder
-- `derive_builder_core` 0.20.2 — MIT OR Apache-2.0 — Colin Kiegel <kiegel@gmx.de>; Pascal Hertleif <killercup@gmail.com>; Jan-Erik Rediger <janerik@fnordig.de>; Ted Driggs <ted.driggs@outlook.com> — https://github.com/colin-kiegel/rust-derive-builder
-- `derive_builder_macro` 0.20.2 — MIT OR Apache-2.0 — Colin Kiegel <kiegel@gmx.de>; Pascal Hertleif <killercup@gmail.com>; Jan-Erik Rediger <janerik@fnordig.de>; Ted Driggs <ted.driggs@outlook.com> — https://github.com/colin-kiegel/rust-derive-builder
-- `derive_more` 1.0.0 — MIT — Jelte Fennema <github-tech@jeltef.nl> — https://github.com/JelteF/derive_more
-- `derive_more` 2.1.1 — MIT — Jelte Fennema <github-tech@jeltef.nl> — https://github.com/JelteF/derive_more
-- `derive_more-impl` 1.0.0 — MIT — Jelte Fennema <github-tech@jeltef.nl> — https://github.com/JelteF/derive_more
-- `derive_more-impl` 2.1.1 — MIT — Jelte Fennema <github-tech@jeltef.nl> — https://github.com/JelteF/derive_more
-- `digest` 0.10.7 — MIT OR Apache-2.0 — RustCrypto Developers — https://github.com/RustCrypto/traits
-- `digest` 0.11.3 — MIT OR Apache-2.0 — RustCrypto Developers — https://github.com/RustCrypto/traits
-- `display_container` 0.9.0 — MIT OR Apache-2.0 — Facebook — https://github.com/facebookincubator/gazebo
-- `displaydoc` 0.2.7 — MIT OR Apache-2.0 — Jane Lusby <jlusby@yaah.dev> — https://github.com/yaahc/displaydoc
-- `dunce` 1.0.5 — CC0-1.0 OR MIT-0 OR Apache-2.0 — Kornel <kornel@geekhood.net> — https://gitlab.com/kornelski/dunce
-- `dupe` 0.9.1 — MIT OR Apache-2.0 — Facebook — https://github.com/facebookincubator/gazebo
-- `dupe_derive` 0.9.1 — MIT OR Apache-2.0 — Facebook — https://github.com/facebookincubator/gazebo
-- `dyn-clone` 1.0.20 — MIT OR Apache-2.0 — David Tolnay <dtolnay@gmail.com> — https://github.com/dtolnay/dyn-clone
-- `ecb` 0.1.2 — MIT — RustCrypto Developers; magic-akari — https://github.com/magic-akari/ecb
+- `debug_unsafe` 0.1.4 — MIT OR Apache-2.0 — https://github.com/RoDmitry/debug_unsafe
+- `debugserver-types` 0.5.0 — MIT — https://github.com/Marwes/debugserver-types
+- `derivative` 2.2.0 — MIT/Apache-2.0 — https://github.com/mcarton/rust-derivative
+- `derive_builder` 0.20.2 — MIT OR Apache-2.0 — https://github.com/colin-kiegel/rust-derive-builder
+- `derive_builder_core` 0.20.2 — MIT OR Apache-2.0 — https://github.com/colin-kiegel/rust-derive-builder
+- `derive_builder_macro` 0.20.2 — MIT OR Apache-2.0 — https://github.com/colin-kiegel/rust-derive-builder
+- `derive_more` 1.0.0 — MIT — https://github.com/JelteF/derive_more
+- `derive_more` 2.1.1 — MIT — https://github.com/JelteF/derive_more
+- `derive_more-impl` 1.0.0 — MIT — https://github.com/JelteF/derive_more
+- `derive_more-impl` 2.1.1 — MIT — https://github.com/JelteF/derive_more
+- `digest` 0.10.7 — MIT OR Apache-2.0 — https://github.com/RustCrypto/traits
+- `digest` 0.11.3 — MIT OR Apache-2.0 — https://github.com/RustCrypto/traits
+- `display_container` 0.9.0 — MIT OR Apache-2.0 — https://github.com/facebookincubator/gazebo
+- `displaydoc` 0.2.7 — MIT OR Apache-2.0 — https://github.com/yaahc/displaydoc
+- `dunce` 1.0.5 — CC0-1.0 OR MIT-0 OR Apache-2.0 — https://gitlab.com/kornelski/dunce
+- `dupe` 0.9.1 — MIT OR Apache-2.0 — https://github.com/facebookincubator/gazebo
+- `dupe_derive` 0.9.1 — MIT OR Apache-2.0 — https://github.com/facebookincubator/gazebo
+- `dyn-clone` 1.0.20 — MIT OR Apache-2.0 — https://github.com/dtolnay/dyn-clone
+- `ecb` 0.1.2 — MIT — https://github.com/magic-akari/ecb
 - `either` 1.19.0 — MIT OR Apache-2.0 — https://github.com/rayon-rs/either
 - `embedded-io` 0.4.0 — MIT OR Apache-2.0 — https://github.com/embassy-rs/embedded-io
 - `embedded-io` 0.6.1 — MIT OR Apache-2.0 — https://github.com/rust-embedded/embedded-hal
-- `encoding_rs` 0.8.44 — (Apache-2.0 OR MIT) AND BSD-3-Clause — Henri Sivonen <hsivonen@hsivonen.fi> — https://github.com/hsivonen/encoding_rs
-- `endian-type` 0.1.2 — MIT — Lolirofle <lolipopple@hotmail.com> — https://github.com/Lolirofle/endian-type.git
+- `encoding_rs` 0.8.44 — (Apache-2.0 OR MIT) AND BSD-3-Clause — https://github.com/hsivonen/encoding_rs
+- `endian-type` 0.1.2 — MIT — https://github.com/Lolirofle/endian-type.git
 - `env_filter` 2.1.0 — MIT OR Apache-2.0 — https://github.com/rust-cli/env_logger
 - `env_logger` 0.11.12 — MIT OR Apache-2.0 — https://github.com/rust-cli/env_logger
 - `equivalent` 1.0.3 — Apache-2.0 OR MIT — https://github.com/indexmap-rs/equivalent
-- `erased-serde` 0.3.31 — MIT OR Apache-2.0 — David Tolnay <dtolnay@gmail.com> — https://github.com/dtolnay/erased-serde
-- `erased-serde` 0.4.11 — MIT OR Apache-2.0 — David Tolnay <dtolnay@gmail.com> — https://github.com/dtolnay/erased-serde
-- `errno` 0.3.15 — MIT OR Apache-2.0 — Chris Wong <lambda.fairy@gmail.com>; Dan Gohman <dev@sunfishcode.online> — https://github.com/lambda-fairy/rust-errno
-- `error-code` 3.4.0 — BSL-1.0 — Douman <douman@gmx.se> — https://github.com/DoumanAsh/error-code
-- `esaxx-rs` 0.1.10 — Apache-2.0 — Nicolas Patry <patry.nicolas@protonmail.com> — https://github.com/Narsil/esaxx-rs
-- `euclid` 0.20.14 — MIT / Apache-2.0 — The Servo Project Developers — https://github.com/servo/euclid
-- `fallible-iterator` 0.3.0 — MIT/Apache-2.0 — Steven Fackler <sfackler@gmail.com> — https://github.com/sfackler/rust-fallible-iterator
-- `fallible-streaming-iterator` 0.1.9 — MIT/Apache-2.0 — Steven Fackler <sfackler@gmail.com> — https://github.com/sfackler/fallible-streaming-iterator
-- `fancy-regex` 0.16.2 — MIT — Raph Levien <raph@google.com>; Robin Stocker <robin@nibor.org>; Keith Hall <keith.hall@available.systems> — https://github.com/fancy-regex/fancy-regex
-- `fancy-regex` 0.17.0 — MIT — Raph Levien <raph@google.com>; Robin Stocker <robin@nibor.org>; Keith Hall <keith.hall@available.systems> — https://github.com/fancy-regex/fancy-regex
-- `fast-float2` 0.2.4 — MIT OR Apache-2.0 — Ivan Smirnov <i.s.smirnov@gmail.com>; Alex Huszagh <ahuszagh@gmail.com> — https://github.com/Alexhuszagh/fast-float-rust
-- `fastrand` 2.5.0 — Apache-2.0 OR MIT — Stjepan Glavina <stjepang@gmail.com> — https://github.com/smol-rs/fastrand
-- `fd-lock` 4.0.4 — MIT OR Apache-2.0 — Yoshua Wuyts <yoshuawuyts@gmail.com> — https://github.com/yoshuawuyts/fd-lock
-- `fdeflate` 0.3.7 — MIT OR Apache-2.0 — The image-rs Developers — https://github.com/image-rs/fdeflate
+- `erased-serde` 0.3.31 — MIT OR Apache-2.0 — https://github.com/dtolnay/erased-serde
+- `erased-serde` 0.4.11 — MIT OR Apache-2.0 — https://github.com/dtolnay/erased-serde
+- `errno` 0.3.15 — MIT OR Apache-2.0 — https://github.com/lambda-fairy/rust-errno
+- `error-code` 3.4.0 — BSL-1.0 — https://github.com/DoumanAsh/error-code
+- `esaxx-rs` 0.1.10 — Apache-2.0 — https://github.com/Narsil/esaxx-rs
+- `euclid` 0.20.14 — MIT / Apache-2.0 — https://github.com/servo/euclid
+- `fallible-iterator` 0.3.0 — MIT/Apache-2.0 — https://github.com/sfackler/rust-fallible-iterator
+- `fallible-streaming-iterator` 0.1.9 — MIT/Apache-2.0 — https://github.com/sfackler/fallible-streaming-iterator
+- `fancy-regex` 0.16.2 — MIT — https://github.com/fancy-regex/fancy-regex
+- `fancy-regex` 0.17.0 — MIT — https://github.com/fancy-regex/fancy-regex
+- `fast-float2` 0.2.4 — MIT OR Apache-2.0 — https://github.com/Alexhuszagh/fast-float-rust
+- `fastrand` 2.5.0 — Apache-2.0 OR MIT — https://github.com/smol-rs/fastrand
+- `fd-lock` 4.0.4 — MIT OR Apache-2.0 — https://github.com/yoshuawuyts/fd-lock
+- `fdeflate` 0.3.7 — MIT OR Apache-2.0 — https://github.com/image-rs/fdeflate
 - `find-msvc-tools` 0.1.15 — MIT OR Apache-2.0 — https://github.com/rust-lang/cc-rs
-- `flate2` 1.1.11 — MIT OR Apache-2.0 — Alex Crichton <alex@alexcrichton.com>; Josh Triplett <josh@joshtriplett.org> — https://github.com/rust-lang/flate2-rs
-- `fluent-uri` 0.1.4 — MIT — Scallop Ye <yescallop@gmail.com> — https://github.com/yescallop/fluent-uri-rs
-- `fnv` 1.0.7 — Apache-2.0 / MIT — Alex Crichton <alex@alexcrichton.com> — https://github.com/servo/rust-fnv
-- `foldhash` 0.2.0 — Zlib — Orson Peters <orsonpeters@gmail.com> — https://github.com/orlp/foldhash
-- `form_urlencoded` 1.2.3 — MIT OR Apache-2.0 — The rust-url developers — https://github.com/servo/rust-url
-- `fs_extra` 1.3.0 — MIT — Denis Kurilenko <webdesus@gmail.com> — https://github.com/webdesus/fs_extra
+- `flate2` 1.1.11 — MIT OR Apache-2.0 — https://github.com/rust-lang/flate2-rs
+- `fluent-uri` 0.1.4 — MIT — https://github.com/yescallop/fluent-uri-rs
+- `fnv` 1.0.7 — Apache-2.0 / MIT — https://github.com/servo/rust-fnv
+- `foldhash` 0.2.0 — Zlib — https://github.com/orlp/foldhash
+- `form_urlencoded` 1.2.3 — MIT OR Apache-2.0 — https://github.com/servo/rust-url
+- `fs_extra` 1.3.0 — MIT — https://github.com/webdesus/fs_extra
 - `futures` 0.3.34 — MIT OR Apache-2.0 — https://github.com/rust-lang/futures-rs
 - `futures-channel` 0.3.34 — MIT OR Apache-2.0 — https://github.com/rust-lang/futures-rs
 - `futures-core` 0.3.34 — MIT OR Apache-2.0 — https://github.com/rust-lang/futures-rs
@@ -171,360 +171,360 @@ Rust crates (excluding this workspace's own crates): 513
 - `futures-sink` 0.3.34 — MIT OR Apache-2.0 — https://github.com/rust-lang/futures-rs
 - `futures-task` 0.3.34 — MIT OR Apache-2.0 — https://github.com/rust-lang/futures-rs
 - `futures-util` 0.3.34 — MIT OR Apache-2.0 — https://github.com/rust-lang/futures-rs
-- `fxhash` 0.2.1 — Apache-2.0/MIT — cbreeden <github@u.breeden.cc> — https://github.com/cbreeden/fxhash
-- `generic-array` 0.14.7 — MIT — Bartłomiej Kamiński <fizyk20@gmail.com>; Aaron Trent <novacrazy@gmail.com> — https://github.com/fizyk20/generic-array.git
-- `getrandom` 0.2.17 — MIT OR Apache-2.0 — The Rand Project Developers — https://github.com/rust-random/getrandom
-- `getrandom` 0.3.4 — MIT OR Apache-2.0 — The Rand Project Developers — https://github.com/rust-random/getrandom
-- `getrandom` 0.4.3 — MIT OR Apache-2.0 — The Rand Project Developers — https://github.com/rust-random/getrandom
-- `gif` 0.14.2 — MIT OR Apache-2.0 — The image-rs Developers — https://github.com/image-rs/image-gif
-- `hash32` 0.2.1 — MIT OR Apache-2.0 — Jorge Aparicio <jorge@japaric.io> — https://github.com/japaric/hash32
-- `hashbrown` 0.14.5 — MIT OR Apache-2.0 — Amanieu d'Antras <amanieu@gmail.com> — https://github.com/rust-lang/hashbrown
-- `hashbrown` 0.16.1 — MIT OR Apache-2.0 — Amanieu d'Antras <amanieu@gmail.com> — https://github.com/rust-lang/hashbrown
+- `fxhash` 0.2.1 — Apache-2.0/MIT — https://github.com/cbreeden/fxhash
+- `generic-array` 0.14.7 — MIT — https://github.com/fizyk20/generic-array.git
+- `getrandom` 0.2.17 — MIT OR Apache-2.0 — https://github.com/rust-random/getrandom
+- `getrandom` 0.3.4 — MIT OR Apache-2.0 — https://github.com/rust-random/getrandom
+- `getrandom` 0.4.3 — MIT OR Apache-2.0 — https://github.com/rust-random/getrandom
+- `gif` 0.14.2 — MIT OR Apache-2.0 — https://github.com/image-rs/image-gif
+- `hash32` 0.2.1 — MIT OR Apache-2.0 — https://github.com/japaric/hash32
+- `hashbrown` 0.14.5 — MIT OR Apache-2.0 — https://github.com/rust-lang/hashbrown
+- `hashbrown` 0.16.1 — MIT OR Apache-2.0 — https://github.com/rust-lang/hashbrown
 - `hashbrown` 0.17.1 — MIT OR Apache-2.0 — https://github.com/rust-lang/hashbrown
 - `hashlink` 0.12.2 — MIT OR Apache-2.0 — https://github.com/djc/hashlink
-- `heapless` 0.7.17 — MIT OR Apache-2.0 — Jorge Aparicio <jorge@japaric.io>; Per Lindgren <per.lindgren@ltu.se>; Emil Fresk <emil.fresk@gmail.com> — https://github.com/japaric/heapless
+- `heapless` 0.7.17 — MIT OR Apache-2.0 — https://github.com/japaric/heapless
 - `heck` 0.5.0 — MIT OR Apache-2.0 — https://github.com/withoutboats/heck
-- `hmac` 0.13.0 — MIT OR Apache-2.0 — RustCrypto Developers — https://github.com/RustCrypto/MACs
-- `hmac-sha256` 1.1.15 — ISC — Frank Denis <github@pureftpd.org> — https://github.com/jedisct1/rust-hmac-sha256
-- `home` 0.5.12 — MIT OR Apache-2.0 — Brian Anderson <andersrb@gmail.com> — https://github.com/rust-lang/cargo
-- `http` 1.5.0 — MIT OR Apache-2.0 — Alex Crichton <alex@alexcrichton.com>; Carl Lerche <me@carllerche.com>; Sean McArthur <sean@seanmonstar.com> — https://github.com/hyperium/http
-- `http-body` 1.1.0 — MIT — Carl Lerche <me@carllerche.com>; Lucio Franco <luciofranco14@gmail.com>; Sean McArthur <sean@seanmonstar.com> — https://github.com/hyperium/http-body
-- `http-body-util` 0.1.5 — MIT — Carl Lerche <me@carllerche.com>; Lucio Franco <luciofranco14@gmail.com>; Sean McArthur <sean@seanmonstar.com> — https://github.com/hyperium/http-body
-- `httparse` 1.10.1 — MIT OR Apache-2.0 — Sean McArthur <sean@seanmonstar.com> — https://github.com/seanmonstar/httparse
-- `httpdate` 1.0.3 — MIT OR Apache-2.0 — Pyfisch <pyfisch@posteo.org> — https://github.com/pyfisch/httpdate
-- `hybrid-array` 0.4.15 — MIT OR Apache-2.0 — RustCrypto Developers — https://github.com/RustCrypto/hybrid-array
-- `hyper` 1.12.0 — MIT — Sean McArthur <sean@seanmonstar.com> — https://github.com/hyperium/hyper
+- `hmac` 0.13.0 — MIT OR Apache-2.0 — https://github.com/RustCrypto/MACs
+- `hmac-sha256` 1.1.15 — ISC — https://github.com/jedisct1/rust-hmac-sha256
+- `home` 0.5.12 — MIT OR Apache-2.0 — https://github.com/rust-lang/cargo
+- `http` 1.5.0 — MIT OR Apache-2.0 — https://github.com/hyperium/http
+- `http-body` 1.1.0 — MIT — https://github.com/hyperium/http-body
+- `http-body-util` 0.1.5 — MIT — https://github.com/hyperium/http-body
+- `httparse` 1.10.1 — MIT OR Apache-2.0 — https://github.com/seanmonstar/httparse
+- `httpdate` 1.0.3 — MIT OR Apache-2.0 — https://github.com/pyfisch/httpdate
+- `hybrid-array` 0.4.15 — MIT OR Apache-2.0 — https://github.com/RustCrypto/hybrid-array
+- `hyper` 1.12.0 — MIT — https://github.com/hyperium/hyper
 - `hyper-rustls` 0.27.10 — Apache-2.0 OR ISC OR MIT — https://github.com/rustls/hyper-rustls
-- `hyper-util` 0.1.21 — MIT — Sean McArthur <sean@seanmonstar.com> — https://github.com/hyperium/hyper-util
-- `icu_collections` 2.4.0 — Unicode-3.0 — The ICU4X Project Developers — https://github.com/unicode-org/icu4x
-- `icu_locale_core` 2.4.0 — Unicode-3.0 — The ICU4X Project Developers — https://github.com/unicode-org/icu4x
-- `icu_normalizer` 2.4.0 — Unicode-3.0 — The ICU4X Project Developers — https://github.com/unicode-org/icu4x
-- `icu_normalizer_data` 2.4.0 — Unicode-3.0 — The ICU4X Project Developers — https://github.com/unicode-org/icu4x
-- `icu_properties` 2.4.0 — Unicode-3.0 — The ICU4X Project Developers — https://github.com/unicode-org/icu4x
-- `icu_properties_data` 2.4.0 — Unicode-3.0 — The ICU4X Project Developers — https://github.com/unicode-org/icu4x
-- `icu_provider` 2.4.0 — Unicode-3.0 — The ICU4X Project Developers — https://github.com/unicode-org/icu4x
-- `ident_case` 1.0.1 — MIT/Apache-2.0 — Ted Driggs <ted.driggs@outlook.com> — https://github.com/TedDriggs/ident_case
-- `idna` 1.1.0 — MIT OR Apache-2.0 — The rust-url developers — https://github.com/servo/rust-url/
-- `idna_adapter` 1.2.2 — Apache-2.0 OR MIT — The rust-url developers — https://github.com/hsivonen/idna_adapter
-- `image` 0.25.10 — MIT OR Apache-2.0 — The image-rs Developers — https://github.com/image-rs/image
+- `hyper-util` 0.1.21 — MIT — https://github.com/hyperium/hyper-util
+- `icu_collections` 2.4.0 — Unicode-3.0 — https://github.com/unicode-org/icu4x
+- `icu_locale_core` 2.4.0 — Unicode-3.0 — https://github.com/unicode-org/icu4x
+- `icu_normalizer` 2.4.0 — Unicode-3.0 — https://github.com/unicode-org/icu4x
+- `icu_normalizer_data` 2.4.0 — Unicode-3.0 — https://github.com/unicode-org/icu4x
+- `icu_properties` 2.4.0 — Unicode-3.0 — https://github.com/unicode-org/icu4x
+- `icu_properties_data` 2.4.0 — Unicode-3.0 — https://github.com/unicode-org/icu4x
+- `icu_provider` 2.4.0 — Unicode-3.0 — https://github.com/unicode-org/icu4x
+- `ident_case` 1.0.1 — MIT/Apache-2.0 — https://github.com/TedDriggs/ident_case
+- `idna` 1.1.0 — MIT OR Apache-2.0 — https://github.com/servo/rust-url/
+- `idna_adapter` 1.2.2 — Apache-2.0 OR MIT — https://github.com/hsivonen/idna_adapter
+- `image` 0.25.10 — MIT OR Apache-2.0 — https://github.com/image-rs/image
 - `image-webp` 0.2.5 — MIT OR Apache-2.0 — https://github.com/image-rs/image-webp
-- `imagesize` 0.14.0 — MIT — Maid Dog <maiddogsrl@gmail.com> — https://github.com/Roughsketch/imagesize
-- `indenter` 0.3.4 — MIT OR Apache-2.0 — Jane Lusby <jlusby@yaah.dev> — https://github.com/yaahc/indenter
+- `imagesize` 0.14.0 — MIT — https://github.com/Roughsketch/imagesize
+- `indenter` 0.3.4 — MIT OR Apache-2.0 — https://github.com/yaahc/indenter
 - `indexmap` 2.14.2 — Apache-2.0 OR MIT — https://github.com/indexmap-rs/indexmap
-- `infer` 0.22.0 — MIT — Bojan <dbojan@gmail.com> — https://github.com/bojand/infer
-- `Inflector` 0.11.4 — BSD-2-Clause — Josh Teeter<joshteeter@gmail.com> — https://github.com/whatisinternet/inflector
-- `inout` 0.1.4 — MIT OR Apache-2.0 — RustCrypto Developers — https://github.com/RustCrypto/utils
+- `infer` 0.22.0 — MIT — https://github.com/bojand/infer
+- `Inflector` 0.11.4 — BSD-2-Clause — https://github.com/whatisinternet/inflector
+- `inout` 0.1.4 — MIT OR Apache-2.0 — https://github.com/RustCrypto/utils
 - `instant-xml` 0.7.9 — Apache-2.0 OR MIT — https://github.com/djc/instant-xml
 - `instant-xml-macros` 0.7.4 — Apache-2.0 OR MIT — https://github.com/djc/instant-xml
-- `inventory` 0.3.25 — MIT OR Apache-2.0 — David Tolnay <dtolnay@gmail.com> — https://github.com/dtolnay/inventory
-- `ipnet` 2.12.2 — MIT OR Apache-2.0 — Kris Price <kris@krisprice.nz> — https://github.com/krisprice/ipnet
+- `inventory` 0.3.25 — MIT OR Apache-2.0 — https://github.com/dtolnay/inventory
+- `ipnet` 2.12.2 — MIT OR Apache-2.0 — https://github.com/krisprice/ipnet
 - `is_terminal_polyfill` 1.70.2 — MIT OR Apache-2.0 — https://github.com/polyfill-rs/is_terminal_polyfill
-- `itertools` 0.14.0 — MIT OR Apache-2.0 — bluss — https://github.com/rust-itertools/itertools
-- `itoa` 1.0.19 — MIT OR Apache-2.0 — David Tolnay <dtolnay@gmail.com> — https://github.com/dtolnay/itoa
-- `jiff` 1.1.1 — Unlicense OR MIT — Andrew Gallant <jamslam@gmail.com> — https://github.com/BurntSushi/jiff
-- `jiff-core` 1.1.1 — Unlicense OR MIT — Andrew Gallant <jamslam@gmail.com> — https://github.com/BurntSushi/jiff
-- `jiff-static` 1.1.1 — Unlicense OR MIT — Andrew Gallant <jamslam@gmail.com> — https://github.com/BurntSushi/jiff
-- `jni` 0.22.4 — MIT OR Apache-2.0 — jni team — https://github.com/jni-rs/jni-rs
+- `itertools` 0.14.0 — MIT OR Apache-2.0 — https://github.com/rust-itertools/itertools
+- `itoa` 1.0.19 — MIT OR Apache-2.0 — https://github.com/dtolnay/itoa
+- `jiff` 1.1.1 — Unlicense OR MIT — https://github.com/BurntSushi/jiff
+- `jiff-core` 1.1.1 — Unlicense OR MIT — https://github.com/BurntSushi/jiff
+- `jiff-static` 1.1.1 — Unlicense OR MIT — https://github.com/BurntSushi/jiff
+- `jni` 0.22.4 — MIT OR Apache-2.0 — https://github.com/jni-rs/jni-rs
 - `jni-macros` 0.22.4 — MIT OR Apache-2.0 — https://github.com/jni-rs/jni-rs
-- `jni-sys` 0.4.1 — MIT OR Apache-2.0 — Steven Fackler <sfackler@gmail.com>; Robert Bragg <robert@sixbynine.org> — https://github.com/jni-rs/jni-sys
-- `jni-sys-macros` 0.4.1 — MIT OR Apache-2.0 — Robert Bragg <robert@sixbynine.org> — https://github.com/jni-rs/jni-sys
-- `jobserver` 0.1.35 — MIT OR Apache-2.0 — Alex Crichton <alex@alexcrichton.com> — https://github.com/rust-lang/jobserver-rs
-- `js-sys` 0.3.107 — MIT OR Apache-2.0 — The wasm-bindgen Developers — https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/js-sys
-- `jsonwebtoken` 9.3.1 — MIT — Vincent Prouillet <hello@vincentprouillet.com> — https://github.com/Keats/jsonwebtoken
-- `lazy_static` 1.5.1 — MIT OR Apache-2.0 — Marvin Löbel <loebel.marvin@gmail.com> — https://github.com/rust-lang-nursery/lazy-static.rs
+- `jni-sys` 0.4.1 — MIT OR Apache-2.0 — https://github.com/jni-rs/jni-sys
+- `jni-sys-macros` 0.4.1 — MIT OR Apache-2.0 — https://github.com/jni-rs/jni-sys
+- `jobserver` 0.1.35 — MIT OR Apache-2.0 — https://github.com/rust-lang/jobserver-rs
+- `js-sys` 0.3.107 — MIT OR Apache-2.0 — https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/js-sys
+- `jsonwebtoken` 9.3.1 — MIT — https://github.com/Keats/jsonwebtoken
+- `lazy_static` 1.5.1 — MIT OR Apache-2.0 — https://github.com/rust-lang-nursery/lazy-static.rs
 - `libc` 0.2.191 — MIT OR Apache-2.0 — https://github.com/rust-lang/libc
-- `libsqlite3-sys` 0.40.0 — MIT — The rusqlite developers — https://github.com/rusqlite/rusqlite
-- `link-section` 0.19.4 — Apache-2.0 OR MIT — Matt Mastracci <matthew@mastracci.com> — https://github.com/mmastrac/linktime
-- `linktime-proc-macro` 0.2.3 — Apache-2.0 OR MIT — Matt Mastracci <matthew@mastracci.com> — https://github.com/mmastrac/linktime
-- `linux-raw-sys` 0.12.1 — Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT — Dan Gohman <dev@sunfishcode.online> — https://github.com/sunfishcode/linux-raw-sys
-- `litemap` 0.8.3 — Unicode-3.0 — The ICU4X Project Developers — https://github.com/unicode-org/icu4x
-- `lock_api` 0.4.14 — MIT OR Apache-2.0 — Amanieu d'Antras <amanieu@gmail.com> — https://github.com/Amanieu/parking_lot
+- `libsqlite3-sys` 0.40.0 — MIT — https://github.com/rusqlite/rusqlite
+- `link-section` 0.19.4 — Apache-2.0 OR MIT — https://github.com/mmastrac/linktime
+- `linktime-proc-macro` 0.2.3 — Apache-2.0 OR MIT — https://github.com/mmastrac/linktime
+- `linux-raw-sys` 0.12.1 — Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT — https://github.com/sunfishcode/linux-raw-sys
+- `litemap` 0.8.3 — Unicode-3.0 — https://github.com/unicode-org/icu4x
+- `lock_api` 0.4.14 — MIT OR Apache-2.0 — https://github.com/Amanieu/parking_lot
 - `lock_free_hashtable` 0.1.4 — MIT OR Apache-2.0 — https://github.com/facebook/buck2
-- `lofty` 0.26.0 — MIT OR Apache-2.0 — Serial <69764315+Serial-ATA@users.noreply.github.com> — https://github.com/Serial-ATA/lofty-rs
-- `lofty_attr` 0.14.0 — MIT OR Apache-2.0 — Serial <69764315+Serial-ATA@users.noreply.github.com> — https://github.com/Serial-ATA/lofty-rs
-- `log` 0.4.35 — MIT OR Apache-2.0 — The Rust Project Developers — https://github.com/rust-lang/log
-- `logos` 0.15.1 — MIT OR Apache-2.0 — Maciej Hirsz <hello@maciej.codes>; Jérome Eertmans (maintainer) <jeertmans@icloud.com> — https://github.com/maciejhirsz/logos
-- `logos-codegen` 0.15.1 — MIT OR Apache-2.0 — Maciej Hirsz <hello@maciej.codes>; Jérome Eertmans (maintainer) <jeertmans@icloud.com> — https://github.com/maciejhirsz/logos
-- `logos-derive` 0.15.1 — MIT OR Apache-2.0 — Maciej Hirsz <hello@maciej.codes>; Jérome Eertmans (maintainer) <jeertmans@icloud.com> — https://github.com/maciejhirsz/logos
-- `lopdf` 0.42.0 — MIT — Junfeng Liu <china.liujunfeng@gmail.com>; Emulator <emulator@hotmail.it> — https://github.com/J-F-Liu/lopdf.git
-- `lru-slab` 0.1.3 — MIT OR Apache-2.0 OR Zlib — Benjamin Saunders <ben.e.saunders@gmail.com> — https://github.com/Ralith/lru-slab
-- `lsp-types` 0.97.0 — MIT — Markus Westerlind <marwes91@gmail.com>; Bruno Medeiros <bruno.do.medeiros@gmail.com> — https://github.com/gluon-lang/lsp-types
+- `lofty` 0.26.0 — MIT OR Apache-2.0 — https://github.com/Serial-ATA/lofty-rs
+- `lofty_attr` 0.14.0 — MIT OR Apache-2.0 — https://github.com/Serial-ATA/lofty-rs
+- `log` 0.4.35 — MIT OR Apache-2.0 — https://github.com/rust-lang/log
+- `logos` 0.15.1 — MIT OR Apache-2.0 — https://github.com/maciejhirsz/logos
+- `logos-codegen` 0.15.1 — MIT OR Apache-2.0 — https://github.com/maciejhirsz/logos
+- `logos-derive` 0.15.1 — MIT OR Apache-2.0 — https://github.com/maciejhirsz/logos
+- `lopdf` 0.42.0 — MIT — https://github.com/J-F-Liu/lopdf.git
+- `lru-slab` 0.1.3 — MIT OR Apache-2.0 OR Zlib — https://github.com/Ralith/lru-slab
+- `lsp-types` 0.97.0 — MIT — https://github.com/gluon-lang/lsp-types
 - `lzma-rust2` 0.15.8 — Apache-2.0 — https://github.com/hasenbanck/lzma-rust2/
-- `macro_rules_attribute` 0.2.3 — Apache-2.0 OR MIT OR Zlib — Daniel Henry-Mantilla <daniel.henry.mantilla@gmail.com> — https://github.com/danielhenrymantilla/macro_rules_attribute-rs
-- `macro_rules_attribute-proc_macro` 0.2.3 — Apache-2.0 OR MIT OR Zlib — Daniel Henry-Mantilla <daniel.henry.mantilla@gmail.com> — https://github.com/danielhenrymantilla/macro_rules_attribute-rs
-- `maplit` 1.0.2 — MIT/Apache-2.0 — bluss — https://github.com/bluss/maplit
-- `matchers` 0.2.0 — MIT — Eliza Weisman <eliza@buoyant.io> — https://github.com/hawkw/matchers
-- `matchit` 0.8.4 — MIT AND BSD-3-Clause — Ibraheem Ahmed <ibraheem@ibraheem.ca> — https://github.com/ibraheemdev/matchit
-- `matrixmultiply` 0.3.11 — MIT/Apache-2.0 — bluss; R. Janis Goldschmidt — https://github.com/bluss/matrixmultiply/
-- `md-5` 0.10.6 — MIT OR Apache-2.0 — RustCrypto Developers — https://github.com/RustCrypto/hashes
-- `memchr` 2.8.3 — Unlicense OR MIT — Andrew Gallant <jamslam@gmail.com>; bluss — https://github.com/BurntSushi/memchr
-- `memoffset` 0.9.1 — MIT — Gilad Naaman <gilad.naaman@gmail.com> — https://github.com/Gilnaa/memoffset
-- `mime` 0.3.18 — MIT OR Apache-2.0 — Sean McArthur <sean@seanmonstar.com> — https://github.com/hyperium/mime
-- `minimal-lexical` 0.2.1 — MIT/Apache-2.0 — Alex Huszagh <ahuszagh@gmail.com> — https://github.com/Alexhuszagh/minimal-lexical
-- `miniz_oxide` 0.8.9 — MIT OR Zlib OR Apache-2.0 — Frommi <daniil.liferenko@gmail.com>; oyvindln <oyvindln@users.noreply.github.com>; Rich Geldreich richgel99@gmail.com — https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide
-- `miniz_oxide` 0.9.1 — MIT OR Zlib OR Apache-2.0 — Frommi <daniil.liferenko@gmail.com>; oyvindln <oyvindln@users.noreply.github.com>; Rich Geldreich richgel99@gmail.com — https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide
-- `mio` 1.2.5 — MIT — Carl Lerche <me@carllerche.com>; Thomas de Zeeuw <thomasdezeeuw@gmail.com>; Tokio Contributors <team@tokio.rs> — https://github.com/tokio-rs/mio
+- `macro_rules_attribute` 0.2.3 — Apache-2.0 OR MIT OR Zlib — https://github.com/danielhenrymantilla/macro_rules_attribute-rs
+- `macro_rules_attribute-proc_macro` 0.2.3 — Apache-2.0 OR MIT OR Zlib — https://github.com/danielhenrymantilla/macro_rules_attribute-rs
+- `maplit` 1.0.2 — MIT/Apache-2.0 — https://github.com/bluss/maplit
+- `matchers` 0.2.0 — MIT — https://github.com/hawkw/matchers
+- `matchit` 0.8.4 — MIT AND BSD-3-Clause — https://github.com/ibraheemdev/matchit
+- `matrixmultiply` 0.3.11 — MIT/Apache-2.0 — https://github.com/bluss/matrixmultiply/
+- `md-5` 0.10.6 — MIT OR Apache-2.0 — https://github.com/RustCrypto/hashes
+- `memchr` 2.8.3 — Unlicense OR MIT — https://github.com/BurntSushi/memchr
+- `memoffset` 0.9.1 — MIT — https://github.com/Gilnaa/memoffset
+- `mime` 0.3.18 — MIT OR Apache-2.0 — https://github.com/hyperium/mime
+- `minimal-lexical` 0.2.1 — MIT/Apache-2.0 — https://github.com/Alexhuszagh/minimal-lexical
+- `miniz_oxide` 0.8.9 — MIT OR Zlib OR Apache-2.0 — https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide
+- `miniz_oxide` 0.9.1 — MIT OR Zlib OR Apache-2.0 — https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide
+- `mio` 1.2.5 — MIT — https://github.com/tokio-rs/mio
 - `moka` 0.12.16 — (MIT OR Apache-2.0) AND Apache-2.0 — https://github.com/moka-rs/moka
-- `monostate` 0.1.18 — MIT OR Apache-2.0 — David Tolnay <dtolnay@gmail.com> — https://github.com/dtolnay/monostate
-- `monostate-impl` 0.1.18 — MIT OR Apache-2.0 — David Tolnay <dtolnay@gmail.com> — https://github.com/dtolnay/monostate
-- `moxcms` 0.8.2 — BSD-3-Clause OR Apache-2.0 — Radzivon Bartoshyk — https://github.com/awxkee/moxcms.git
-- `multer` 3.1.0 — MIT — Rousan Ali <hello@rousan.io> — https://github.com/rwf2/multer
-- `multiversion_no_op` 1.0.0 — Apache-2.0 OR MIT — Henri Sivonen <hsivonen@hsivonen.fi> — https://github.com/hsivonen/multiversion_no_op
-- `ndarray` 0.17.2 — MIT OR Apache-2.0 — Ulrik Sverdrup "bluss"; Jim Turner — https://github.com/rust-ndarray/ndarray
-- `nibble_vec` 0.1.0 — MIT — Michael Sproul <micsproul@gmail.com> — https://github.com/michaelsproul/rust_nibble_vec
-- `nix` 0.28.0 — MIT — The nix-rust Project Developers — https://github.com/nix-rust/nix
+- `monostate` 0.1.18 — MIT OR Apache-2.0 — https://github.com/dtolnay/monostate
+- `monostate-impl` 0.1.18 — MIT OR Apache-2.0 — https://github.com/dtolnay/monostate
+- `moxcms` 0.8.2 — BSD-3-Clause OR Apache-2.0 — https://github.com/awxkee/moxcms.git
+- `multer` 3.1.0 — MIT — https://github.com/rwf2/multer
+- `multiversion_no_op` 1.0.0 — Apache-2.0 OR MIT — https://github.com/hsivonen/multiversion_no_op
+- `ndarray` 0.17.2 — MIT OR Apache-2.0 — https://github.com/rust-ndarray/ndarray
+- `nibble_vec` 0.1.0 — MIT — https://github.com/michaelsproul/rust_nibble_vec
+- `nix` 0.28.0 — MIT — https://github.com/nix-rust/nix
 - `nix` 0.32.0 — MIT — https://github.com/nix-rust/nix
-- `nom` 7.1.3 — MIT — contact@geoffroycouprie.com — https://github.com/Geal/nom
-- `nom` 8.0.0 — MIT — contact@geoffroycouprie.com — https://github.com/rust-bakery/nom
-- `nu-ansi-term` 0.50.3 — MIT — ogham@bsago.me; Ryan Scheel (Havvy) <ryan.havvy@gmail.com>; Josh Triplett <josh@joshtriplett.org>; The Nushell Project Developers — https://github.com/nushell/nu-ansi-term
-- `num-bigint` 0.4.8 — MIT OR Apache-2.0 — The Rust Project Developers — https://github.com/rust-num/num-bigint
-- `num-complex` 0.4.6 — MIT OR Apache-2.0 — The Rust Project Developers — https://github.com/rust-num/num-complex
-- `num-integer` 0.1.47 — MIT OR Apache-2.0 — The Rust Project Developers — https://github.com/rust-num/num-integer
-- `num-traits` 0.2.19 — MIT OR Apache-2.0 — The Rust Project Developers — https://github.com/rust-num/num-traits
-- `oas3` 0.22.0 — MIT — softprops <d.tangren@gmail.com>; Rob Ede <robjtede@icloud.com> — https://github.com/x52dev/oas3-rs
-- `ogg_pager` 0.8.0 — MIT OR Apache-2.0 — Serial <69764315+Serial-ATA@users.noreply.github.com> — https://github.com/Serial-ATA/lofty-rs
-- `once_cell` 1.21.4 — MIT OR Apache-2.0 — Aleksey Kladov <aleksey.kladov@gmail.com> — https://github.com/matklad/once_cell
+- `nom` 7.1.3 — MIT — https://github.com/Geal/nom
+- `nom` 8.0.0 — MIT — https://github.com/rust-bakery/nom
+- `nu-ansi-term` 0.50.3 — MIT — https://github.com/nushell/nu-ansi-term
+- `num-bigint` 0.4.8 — MIT OR Apache-2.0 — https://github.com/rust-num/num-bigint
+- `num-complex` 0.4.6 — MIT OR Apache-2.0 — https://github.com/rust-num/num-complex
+- `num-integer` 0.1.47 — MIT OR Apache-2.0 — https://github.com/rust-num/num-integer
+- `num-traits` 0.2.19 — MIT OR Apache-2.0 — https://github.com/rust-num/num-traits
+- `oas3` 0.22.0 — MIT — https://github.com/x52dev/oas3-rs
+- `ogg_pager` 0.8.0 — MIT OR Apache-2.0 — https://github.com/Serial-ATA/lofty-rs
+- `once_cell` 1.21.4 — MIT OR Apache-2.0 — https://github.com/matklad/once_cell
 - `once_cell_polyfill` 1.70.2 — MIT OR Apache-2.0 — https://github.com/polyfill-rs/once_cell_polyfill
-- `openssl-probe` 0.2.2 — MIT OR Apache-2.0 — Alex Crichton <alex@alexcrichton.com> — https://github.com/rustls/openssl-probe
-- `ort` 2.0.0-rc.15 — MIT OR Apache-2.0 — pyke.io <contact@pyke.io>; Nicolas Bigaouette <nbigaouette@gmail.com> — https://github.com/pykeio/ort
-- `ort-sys` 2.0.0-rc.15 — MIT OR Apache-2.0 — pyke.io <contact@pyke.io> — https://github.com/pykeio/ort
+- `openssl-probe` 0.2.2 — MIT OR Apache-2.0 — https://github.com/rustls/openssl-probe
+- `ort` 2.0.0-rc.15 — MIT OR Apache-2.0 — https://github.com/pykeio/ort
+- `ort-sys` 2.0.0-rc.15 — MIT OR Apache-2.0 — https://github.com/pykeio/ort
 - `pagable` 0.4.2 — Apache-2.0 — https://github.com/facebook/starlark-rust
-- `pagable_derive` 0.4.2 — Apache-2.0 — Meta
-- `parking_lot` 0.12.5 — MIT OR Apache-2.0 — Amanieu d'Antras <amanieu@gmail.com> — https://github.com/Amanieu/parking_lot
-- `parking_lot_core` 0.9.12 — MIT OR Apache-2.0 — Amanieu d'Antras <amanieu@gmail.com> — https://github.com/Amanieu/parking_lot
-- `password-hash` 0.5.0 — MIT OR Apache-2.0 — RustCrypto Developers — https://github.com/RustCrypto/traits/tree/master/password-hash
-- `paste` 1.0.15 — MIT OR Apache-2.0 — David Tolnay <dtolnay@gmail.com> — https://github.com/dtolnay/paste
-- `pastey` 0.2.3 — MIT OR Apache-2.0 — Aditya Kumar <git@adityais.dev>; David Tolnay <dtolnay@gmail.com> — https://github.com/as1100k/pastey
-- `pdf-extract` 0.12.1 — MIT — Jeff Muizelaar <jmuizelaar@mozilla.com> — https://github.com/jrmuizel/pdf-extract
-- `percent-encoding` 2.3.2 — MIT OR Apache-2.0 — The rust-url developers — https://github.com/servo/rust-url/
+- `pagable_derive` 0.4.2 — Apache-2.0
+- `parking_lot` 0.12.5 — MIT OR Apache-2.0 — https://github.com/Amanieu/parking_lot
+- `parking_lot_core` 0.9.12 — MIT OR Apache-2.0 — https://github.com/Amanieu/parking_lot
+- `password-hash` 0.5.0 — MIT OR Apache-2.0 — https://github.com/RustCrypto/traits/tree/master/password-hash
+- `paste` 1.0.15 — MIT OR Apache-2.0 — https://github.com/dtolnay/paste
+- `pastey` 0.2.3 — MIT OR Apache-2.0 — https://github.com/as1100k/pastey
+- `pdf-extract` 0.12.1 — MIT — https://github.com/jrmuizel/pdf-extract
+- `percent-encoding` 2.3.2 — MIT OR Apache-2.0 — https://github.com/servo/rust-url/
 - `pin-project-lite` 0.2.19 — Apache-2.0 OR MIT — https://github.com/taiki-e/pin-project-lite
-- `pkg-config` 0.3.34 — MIT OR Apache-2.0 — Alex Crichton <alex@alexcrichton.com> — https://github.com/rust-lang/pkg-config-rs
-- `png` 0.18.1 — MIT OR Apache-2.0 — The image-rs Developers — https://github.com/image-rs/image-png
-- `pom` 1.1.0 — MIT — Junfeng Liu <china.liujunfeng@gmail.com> — https://github.com/J-F-Liu/pom.git
+- `pkg-config` 0.3.34 — MIT OR Apache-2.0 — https://github.com/rust-lang/pkg-config-rs
+- `png` 0.18.1 — MIT OR Apache-2.0 — https://github.com/image-rs/image-png
+- `pom` 1.1.0 — MIT — https://github.com/J-F-Liu/pom.git
 - `portable-atomic` 1.15.0 — Apache-2.0 OR MIT — https://github.com/taiki-e/portable-atomic
 - `portable-atomic-util` 0.2.8 — Apache-2.0 OR MIT — https://github.com/taiki-e/portable-atomic-util
-- `postcard` 1.2.0 — MIT OR Apache-2.0 — James Munns <james@onevariable.com> — https://github.com/jamesmunns/postcard
-- `postscript` 0.14.1 — Apache-2.0/MIT — Ivan Ukhov <ivan.ukhov@gmail.com> — https://github.com/bodoni/postscript
-- `potential_utf` 0.1.6 — Unicode-3.0 — The ICU4X Project Developers — https://github.com/unicode-org/icu4x
-- `ppv-lite86` 0.2.21 — MIT OR Apache-2.0 — The CryptoCorrosion Contributors — https://github.com/cryptocorrosion/cryptocorrosion
-- `proc-macro2` 1.0.107 — MIT OR Apache-2.0 — David Tolnay <dtolnay@gmail.com>; Alex Crichton <alex@alexcrichton.com> — https://github.com/dtolnay/proc-macro2
-- `pxfm` 0.2.3 — BSD-3-Clause OR Apache-2.0 — Radzivon Bartoshyk — https://github.com/awxkee/pxfm
-- `quick-error` 2.0.1 — MIT/Apache-2.0 — Paul Colomiets <paul@colomiets.name>; Colin Kiegel <kiegel@gmx.de> — http://github.com/tailhook/quick-error
+- `postcard` 1.2.0 — MIT OR Apache-2.0 — https://github.com/jamesmunns/postcard
+- `postscript` 0.14.1 — Apache-2.0/MIT — https://github.com/bodoni/postscript
+- `potential_utf` 0.1.6 — Unicode-3.0 — https://github.com/unicode-org/icu4x
+- `ppv-lite86` 0.2.21 — MIT OR Apache-2.0 — https://github.com/cryptocorrosion/cryptocorrosion
+- `proc-macro2` 1.0.107 — MIT OR Apache-2.0 — https://github.com/dtolnay/proc-macro2
+- `pxfm` 0.2.3 — BSD-3-Clause OR Apache-2.0 — https://github.com/awxkee/pxfm
+- `quick-error` 2.0.1 — MIT/Apache-2.0 — http://github.com/tailhook/quick-error
 - `quick-xml` 0.42.0 — MIT — https://github.com/tafia/quick-xml
-- `quickcheck` 1.1.0 — Unlicense OR MIT — Andrew Gallant <jamslam@gmail.com> — https://github.com/BurntSushi/quickcheck
+- `quickcheck` 1.1.0 — Unlicense OR MIT — https://github.com/BurntSushi/quickcheck
 - `quinn` 0.11.12 — MIT OR Apache-2.0 — https://github.com/quinn-rs/quinn
 - `quinn-proto` 0.11.19 — MIT OR Apache-2.0 — https://github.com/quinn-rs/quinn
 - `quinn-udp` 0.5.16 — MIT OR Apache-2.0 — https://github.com/quinn-rs/quinn
-- `quote` 1.0.47 — MIT OR Apache-2.0 — David Tolnay <dtolnay@gmail.com> — https://github.com/dtolnay/quote
+- `quote` 1.0.47 — MIT OR Apache-2.0 — https://github.com/dtolnay/quote
 - `r-efi` 5.3.0 — MIT OR Apache-2.0 OR LGPL-2.1-or-later — https://github.com/r-efi/r-efi
 - `r-efi` 6.0.0 — MIT OR Apache-2.0 OR LGPL-2.1-or-later — https://github.com/r-efi/r-efi
-- `radix_trie` 0.2.1 — MIT — Michael Sproul <micsproul@gmail.com> — https://github.com/michaelsproul/rust_radix_trie
-- `rand` 0.9.5 — MIT OR Apache-2.0 — The Rand Project Developers; The Rust Project Developers — https://github.com/rust-random/rand
-- `rand` 0.10.4 — MIT OR Apache-2.0 — The Rand Project Developers; The Rust Project Developers — https://github.com/rust-random/rand
-- `rand_chacha` 0.9.0 — MIT OR Apache-2.0 — The Rand Project Developers; The Rust Project Developers; The CryptoCorrosion Contributors — https://github.com/rust-random/rand
-- `rand_core` 0.6.4 — MIT OR Apache-2.0 — The Rand Project Developers; The Rust Project Developers — https://github.com/rust-random/rand
-- `rand_core` 0.9.5 — MIT OR Apache-2.0 — The Rand Project Developers; The Rust Project Developers — https://github.com/rust-random/rand
-- `rand_core` 0.10.1 — MIT OR Apache-2.0 — The Rand Project Developers — https://github.com/rust-random/rand_core
-- `rand_pcg` 0.10.3 — MIT OR Apache-2.0 — The Rand Project Developers — https://github.com/rust-random/rngs
-- `rangemap` 1.8.0 — MIT/Apache-2.0 — Jeff Parsons <jeff@parsons.io> — https://github.com/jeffparsons/rangemap
-- `rawpointer` 0.2.1 — MIT/Apache-2.0 — bluss — https://github.com/bluss/rawpointer/
+- `radix_trie` 0.2.1 — MIT — https://github.com/michaelsproul/rust_radix_trie
+- `rand` 0.9.5 — MIT OR Apache-2.0 — https://github.com/rust-random/rand
+- `rand` 0.10.4 — MIT OR Apache-2.0 — https://github.com/rust-random/rand
+- `rand_chacha` 0.9.0 — MIT OR Apache-2.0 — https://github.com/rust-random/rand
+- `rand_core` 0.6.4 — MIT OR Apache-2.0 — https://github.com/rust-random/rand
+- `rand_core` 0.9.5 — MIT OR Apache-2.0 — https://github.com/rust-random/rand
+- `rand_core` 0.10.1 — MIT OR Apache-2.0 — https://github.com/rust-random/rand_core
+- `rand_pcg` 0.10.3 — MIT OR Apache-2.0 — https://github.com/rust-random/rngs
+- `rangemap` 1.8.0 — MIT/Apache-2.0 — https://github.com/jeffparsons/rangemap
+- `rawpointer` 0.2.1 — MIT/Apache-2.0 — https://github.com/bluss/rawpointer/
 - `rayon` 1.12.0 — MIT OR Apache-2.0 — https://github.com/rayon-rs/rayon
-- `rayon-cond` 0.4.0 — Apache-2.0/MIT — Josh Stone <cuviper@gmail.com> — https://github.com/cuviper/rayon-cond
+- `rayon-cond` 0.4.0 — Apache-2.0/MIT — https://github.com/cuviper/rayon-cond
 - `rayon-core` 1.13.0 — MIT OR Apache-2.0 — https://github.com/rayon-rs/rayon
-- `redox_syscall` 0.5.18 — MIT — Jeremy Soller <jackpot51@gmail.com> — https://gitlab.redox-os.org/redox-os/syscall
-- `ref-cast` 1.0.27 — MIT OR Apache-2.0 — David Tolnay <dtolnay@gmail.com> — https://github.com/dtolnay/ref-cast
-- `ref-cast-impl` 1.0.27 — MIT OR Apache-2.0 — David Tolnay <dtolnay@gmail.com> — https://github.com/dtolnay/ref-cast
-- `regex` 1.13.2 — MIT OR Apache-2.0 — The Rust Project Developers; Andrew Gallant <jamslam@gmail.com> — https://github.com/rust-lang/regex
-- `regex-automata` 0.4.19 — MIT OR Apache-2.0 — The Rust Project Developers; Andrew Gallant <jamslam@gmail.com> — https://github.com/rust-lang/regex
-- `regex-syntax` 0.8.12 — MIT OR Apache-2.0 — The Rust Project Developers; Andrew Gallant <jamslam@gmail.com> — https://github.com/rust-lang/regex
-- `reqwest` 0.12.28 — MIT OR Apache-2.0 — Sean McArthur <sean@seanmonstar.com> — https://github.com/seanmonstar/reqwest
-- `reqwest` 0.13.5 — MIT OR Apache-2.0 — Sean McArthur <sean@seanmonstar.com> — https://github.com/seanmonstar/reqwest
+- `redox_syscall` 0.5.18 — MIT — https://gitlab.redox-os.org/redox-os/syscall
+- `ref-cast` 1.0.27 — MIT OR Apache-2.0 — https://github.com/dtolnay/ref-cast
+- `ref-cast-impl` 1.0.27 — MIT OR Apache-2.0 — https://github.com/dtolnay/ref-cast
+- `regex` 1.13.2 — MIT OR Apache-2.0 — https://github.com/rust-lang/regex
+- `regex-automata` 0.4.19 — MIT OR Apache-2.0 — https://github.com/rust-lang/regex
+- `regex-syntax` 0.8.12 — MIT OR Apache-2.0 — https://github.com/rust-lang/regex
+- `reqwest` 0.12.28 — MIT OR Apache-2.0 — https://github.com/seanmonstar/reqwest
+- `reqwest` 0.13.5 — MIT OR Apache-2.0 — https://github.com/seanmonstar/reqwest
 - `ring` 0.17.14 — Apache-2.0 AND ISC — https://github.com/briansmith/ring
-- `rlimit` 0.11.0 — MIT — Nugine <nugine@foxmail.com> — https://github.com/Nugine/rlimit/
+- `rlimit` 0.11.0 — MIT — https://github.com/Nugine/rlimit/
 - `rmcp` 3.16.0 — Apache-2.0 — https://github.com/modelcontextprotocol/rust-sdk/
 - `rsqlite-vfs` 0.2.0 — MIT — https://github.com/Spxg/sqlite-wasm-rs
-- `rusqlite` 0.43.0 — MIT — The rusqlite developers — https://github.com/rusqlite/rusqlite
-- `rustc-hash` 2.1.3 — Apache-2.0 OR MIT — The Rust Project Developers — https://github.com/rust-lang/rustc-hash
+- `rusqlite` 0.43.0 — MIT — https://github.com/rusqlite/rusqlite
+- `rustc-hash` 2.1.3 — Apache-2.0 OR MIT — https://github.com/rust-lang/rustc-hash
 - `rustc_version` 0.4.1 — MIT OR Apache-2.0 — https://github.com/djc/rustc-version-rs
-- `rustix` 1.1.6 — Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT — Dan Gohman <dev@sunfishcode.online>; Jakub Konka <kubkon@jakubkonka.com> — https://github.com/bytecodealliance/rustix
+- `rustix` 1.1.6 — Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT — https://github.com/bytecodealliance/rustix
 - `rustls` 0.23.46 — Apache-2.0 OR ISC OR MIT — https://github.com/rustls/rustls
 - `rustls-native-certs` 0.8.5 — Apache-2.0 OR ISC OR MIT — https://github.com/rustls/rustls-native-certs
 - `rustls-pki-types` 1.16.0 — MIT OR Apache-2.0 — https://github.com/rustls/pki-types
 - `rustls-platform-verifier` 0.7.1 — MIT OR Apache-2.0 — https://github.com/rustls/rustls-platform-verifier
 - `rustls-platform-verifier-android` 0.2.0 — MIT OR Apache-2.0 — https://github.com/rustls/rustls-platform-verifier
 - `rustls-webpki` 0.103.17 — ISC — https://github.com/rustls/webpki
-- `rustversion` 1.0.23 — MIT OR Apache-2.0 — David Tolnay <dtolnay@gmail.com> — https://github.com/dtolnay/rustversion
-- `rusty-s3` 0.12.0 — BSD-2-Clause — Paolo Barbolini <paolo@paolobarbolini.it>; Federico Guerinoni <guerinoni.federico@gmail.com> — https://github.com/paolobarbolini/rusty-s3
-- `rustyline` 14.0.0 — MIT — Katsu Kawakami <kkawa1570@gmail.com> — https://github.com/kkawakam/rustyline
-- `ryu` 1.0.23 — Apache-2.0 OR BSL-1.0 — David Tolnay <dtolnay@gmail.com> — https://github.com/dtolnay/ryu
-- `same-file` 1.0.6 — Unlicense/MIT — Andrew Gallant <jamslam@gmail.com> — https://github.com/BurntSushi/same-file
-- `schannel` 0.1.30 — MIT — Steven Fackler <sfackler@gmail.com>; Steffen Butzer <steffen.butzer@outlook.com> — https://github.com/steffengy/schannel-rs
-- `schemafy` 0.5.2 — MIT — Markus Westerlind <marwes91@gmail.com> — https://github.com/Marwes/schemafy
-- `schemafy_core` 0.5.2 — MIT — Markus Westerlind <marwes91@gmail.com> — https://github.com/Marwes/schemafy
-- `schemafy_lib` 0.5.2 — MIT — Markus Westerlind <marwes91@gmail.com>; MATILLAT Quentin <qmatillat@gmail.com> — https://github.com/Marwes/schemafy
-- `schemars` 1.2.3 — MIT — Graham Esau <gesau@hotmail.co.uk> — https://github.com/GREsau/schemars
-- `schemars_derive` 1.2.3 — MIT — Graham Esau <gesau@hotmail.co.uk> — https://github.com/GREsau/schemars
-- `scopeguard` 1.2.0 — MIT OR Apache-2.0 — bluss — https://github.com/bluss/scopeguard
-- `security-framework` 3.7.0 — MIT OR Apache-2.0 — Steven Fackler <sfackler@gmail.com>; Kornel <kornel@geekhood.net> — https://github.com/kornelski/rust-security-framework
-- `security-framework-sys` 2.17.0 — MIT OR Apache-2.0 — Steven Fackler <sfackler@gmail.com>; Kornel <kornel@geekhood.net> — https://github.com/kornelski/rust-security-framework
-- `semver` 1.0.28 — MIT OR Apache-2.0 — David Tolnay <dtolnay@gmail.com> — https://github.com/dtolnay/semver
-- `sequence_trie` 0.3.6 — MIT/Apache-2.0 — Michael Sproul <micsproul@gmail.com>; Alex Gulyás <gulyas.alex@gmail.com> — https://github.com/michaelsproul/rust_sequence_trie
-- `serde` 1.0.230 — MIT OR Apache-2.0 — Erick Tryzelaar <erick.tryzelaar@gmail.com>; David Tolnay <dtolnay@gmail.com> — https://github.com/serde-rs/serde
-- `serde_core` 1.0.230 — MIT OR Apache-2.0 — Erick Tryzelaar <erick.tryzelaar@gmail.com>; David Tolnay <dtolnay@gmail.com> — https://github.com/serde-rs/serde
-- `serde_derive` 1.0.230 — MIT OR Apache-2.0 — Erick Tryzelaar <erick.tryzelaar@gmail.com>; David Tolnay <dtolnay@gmail.com> — https://github.com/serde-rs/serde
-- `serde_derive_internals` 0.30.0 — MIT OR Apache-2.0 — Erick Tryzelaar <erick.tryzelaar@gmail.com>; David Tolnay <dtolnay@gmail.com> — https://github.com/serde-rs/serde
+- `rustversion` 1.0.23 — MIT OR Apache-2.0 — https://github.com/dtolnay/rustversion
+- `rusty-s3` 0.12.0 — BSD-2-Clause — https://github.com/paolobarbolini/rusty-s3
+- `rustyline` 14.0.0 — MIT — https://github.com/kkawakam/rustyline
+- `ryu` 1.0.23 — Apache-2.0 OR BSL-1.0 — https://github.com/dtolnay/ryu
+- `same-file` 1.0.6 — Unlicense/MIT — https://github.com/BurntSushi/same-file
+- `schannel` 0.1.30 — MIT — https://github.com/steffengy/schannel-rs
+- `schemafy` 0.5.2 — MIT — https://github.com/Marwes/schemafy
+- `schemafy_core` 0.5.2 — MIT — https://github.com/Marwes/schemafy
+- `schemafy_lib` 0.5.2 — MIT — https://github.com/Marwes/schemafy
+- `schemars` 1.2.3 — MIT — https://github.com/GREsau/schemars
+- `schemars_derive` 1.2.3 — MIT — https://github.com/GREsau/schemars
+- `scopeguard` 1.2.0 — MIT OR Apache-2.0 — https://github.com/bluss/scopeguard
+- `security-framework` 3.7.0 — MIT OR Apache-2.0 — https://github.com/kornelski/rust-security-framework
+- `security-framework-sys` 2.17.0 — MIT OR Apache-2.0 — https://github.com/kornelski/rust-security-framework
+- `semver` 1.0.28 — MIT OR Apache-2.0 — https://github.com/dtolnay/semver
+- `sequence_trie` 0.3.6 — MIT/Apache-2.0 — https://github.com/michaelsproul/rust_sequence_trie
+- `serde` 1.0.230 — MIT OR Apache-2.0 — https://github.com/serde-rs/serde
+- `serde_core` 1.0.230 — MIT OR Apache-2.0 — https://github.com/serde-rs/serde
+- `serde_derive` 1.0.230 — MIT OR Apache-2.0 — https://github.com/serde-rs/serde
+- `serde_derive_internals` 0.30.0 — MIT OR Apache-2.0 — https://github.com/serde-rs/serde
 - `serde_json` 1.0.157 — MIT OR Apache-2.0 — https://github.com/serde-rs/json
-- `serde_path_to_error` 0.1.20 — MIT OR Apache-2.0 — David Tolnay <dtolnay@gmail.com> — https://github.com/dtolnay/path-to-error
-- `serde_repr` 0.1.21 — MIT OR Apache-2.0 — David Tolnay <dtolnay@gmail.com> — https://github.com/dtolnay/serde-repr
+- `serde_path_to_error` 0.1.20 — MIT OR Apache-2.0 — https://github.com/dtolnay/path-to-error
+- `serde_repr` 0.1.21 — MIT OR Apache-2.0 — https://github.com/dtolnay/serde-repr
 - `serde_spanned` 1.1.3 — MIT OR Apache-2.0 — https://github.com/toml-rs/toml
-- `serde_urlencoded` 0.7.1 — MIT/Apache-2.0 — Anthony Ramine <n.oxyde@gmail.com> — https://github.com/nox/serde_urlencoded
-- `sha1` 0.10.7 — MIT OR Apache-2.0 — RustCrypto Developers — https://github.com/RustCrypto/hashes
-- `sha2` 0.10.9 — MIT OR Apache-2.0 — RustCrypto Developers — https://github.com/RustCrypto/hashes
-- `sha2` 0.11.1 — MIT OR Apache-2.0 — RustCrypto Developers — https://github.com/RustCrypto/hashes
-- `sharded-slab` 0.1.7 — MIT — Eliza Weisman <eliza@buoyant.io> — https://github.com/hawkw/sharded-slab
-- `shlex` 2.0.1 — MIT OR Apache-2.0 — comex <comexk@gmail.com>; Fenhl <fenhl@fenhl.net>; Adrian Taylor <adetaylor@chromium.org>; Alex Touchet <alextouchet@outlook.com>; Daniel Parks <dp+git@oxidized.org>; Garrett Berg <googberg@gmail.com> — https://github.com/comex/rust-shlex
-- `signal-hook-registry` 1.4.8 — MIT OR Apache-2.0 — Michal 'vorner' Vaner <vorner@vorner.cz>; Masaki Hara <ackie.h.gmai@gmail.com> — https://github.com/vorner/signal-hook
-- `simd-adler32` 0.3.10 — MIT — Marvin Countryman <me@maar.vin> — https://github.com/mcountryman/simd-adler32
-- `simd_cesu8` 1.2.0 — Apache-2.0 OR MIT — Sean C. Roach <me@seancroach.dev> — https://github.com/seancroach/simd_cesu8
-- `simdutf8` 0.1.5 — MIT OR Apache-2.0 — Hans Kratz <hans@appfour.com> — https://github.com/rusticstuff/simdutf8
-- `slab` 0.4.12 — MIT — Carl Lerche <me@carllerche.com> — https://github.com/tokio-rs/slab
-- `smallvec` 1.16.6 — MIT OR Apache-2.0 — The Servo Project Developers — https://github.com/smallvec/smallvec
-- `socket2` 0.6.5 — MIT OR Apache-2.0 — Alex Crichton <alex@alexcrichton.com>; Thomas de Zeeuw <thomasdezeeuw@gmail.com> — https://github.com/rust-lang/socket2
-- `sorted_vector_map` 0.2.1 — MIT OR Apache-2.0 — Facebook <opensource+crates-sorted-vector-map@fb.com> — https://github.com/facebookexperimental/rust-shed
-- `spin` 0.9.9 — MIT — Mathijs van de Nes <git@mathijs.vd-nes.nl>; John Ericson <git@JohnEricson.me>; Joshua Barretto <joshua.s.barretto@gmail.com> — https://github.com/mvdnes/spin-rs.git
-- `spm_precompiled` 0.1.4 — Apache-2.0 — Nicolas Patry <patry.nicolas@protonmail.com> — https://github.com/huggingface/spm_precompiled
-- `sqlite-wasm-rs` 0.6.3 — MIT — Spxg <noz@live.com> — https://github.com/Spxg/sqlite-wasm-rs
-- `sse-stream` 0.2.6 — MIT OR Apache-2.0 — 4t145 <u4t145@163.com> — https://github.com/4t145/sse-stream/
-- `stable_deref_trait` 1.2.1 — MIT OR Apache-2.0 — Robert Grosse <n210241048576@gmail.com> — https://github.com/storyyeller/stable_deref_trait
-- `starlark` 0.14.3 — Apache-2.0 — Damien Martin-Guillerez <dmarting@google.com>; Stepan Koltsov <stepan.koltsov@gmail.com>; Facebook — https://github.com/facebook/starlark-rust
-- `starlark_derive` 0.14.2 — Apache-2.0 — Facebook — https://github.com/facebook/starlark-rust
-- `starlark_map` 0.14.2 — Apache-2.0 — Facebook — https://github.com/facebook/starlark-rust
-- `starlark_syntax` 0.14.2 — Apache-2.0 — Damien Martin-Guillerez <dmarting@google.com>; Facebook — https://github.com/facebook/starlark-rust
-- `static_assertions` 1.1.0 — MIT OR Apache-2.0 — Nikolai Vazquez — https://github.com/nvzqz/static-assertions-rs
+- `serde_urlencoded` 0.7.1 — MIT/Apache-2.0 — https://github.com/nox/serde_urlencoded
+- `sha1` 0.10.7 — MIT OR Apache-2.0 — https://github.com/RustCrypto/hashes
+- `sha2` 0.10.9 — MIT OR Apache-2.0 — https://github.com/RustCrypto/hashes
+- `sha2` 0.11.1 — MIT OR Apache-2.0 — https://github.com/RustCrypto/hashes
+- `sharded-slab` 0.1.7 — MIT — https://github.com/hawkw/sharded-slab
+- `shlex` 2.0.1 — MIT OR Apache-2.0 — https://github.com/comex/rust-shlex
+- `signal-hook-registry` 1.4.8 — MIT OR Apache-2.0 — https://github.com/vorner/signal-hook
+- `simd-adler32` 0.3.10 — MIT — https://github.com/mcountryman/simd-adler32
+- `simd_cesu8` 1.2.0 — Apache-2.0 OR MIT — https://github.com/seancroach/simd_cesu8
+- `simdutf8` 0.1.5 — MIT OR Apache-2.0 — https://github.com/rusticstuff/simdutf8
+- `slab` 0.4.12 — MIT — https://github.com/tokio-rs/slab
+- `smallvec` 1.16.6 — MIT OR Apache-2.0 — https://github.com/smallvec/smallvec
+- `socket2` 0.6.5 — MIT OR Apache-2.0 — https://github.com/rust-lang/socket2
+- `sorted_vector_map` 0.2.1 — MIT OR Apache-2.0 — https://github.com/facebookexperimental/rust-shed
+- `spin` 0.9.9 — MIT — https://github.com/mvdnes/spin-rs.git
+- `spm_precompiled` 0.1.4 — Apache-2.0 — https://github.com/huggingface/spm_precompiled
+- `sqlite-wasm-rs` 0.6.3 — MIT — https://github.com/Spxg/sqlite-wasm-rs
+- `sse-stream` 0.2.6 — MIT OR Apache-2.0 — https://github.com/4t145/sse-stream/
+- `stable_deref_trait` 1.2.1 — MIT OR Apache-2.0 — https://github.com/storyyeller/stable_deref_trait
+- `starlark` 0.14.3 — Apache-2.0 — https://github.com/facebook/starlark-rust
+- `starlark_derive` 0.14.2 — Apache-2.0 — https://github.com/facebook/starlark-rust
+- `starlark_map` 0.14.2 — Apache-2.0 — https://github.com/facebook/starlark-rust
+- `starlark_syntax` 0.14.2 — Apache-2.0 — https://github.com/facebook/starlark-rust
+- `static_assertions` 1.1.0 — MIT OR Apache-2.0 — https://github.com/nvzqz/static-assertions-rs
 - `static_interner` 0.1.3 — MIT OR Apache-2.0 — https://github.com/facebook/buck2
-- `stringprep` 0.1.5 — MIT/Apache-2.0 — Steven Fackler <sfackler@gmail.com> — https://github.com/sfackler/rust-stringprep
+- `stringprep` 0.1.5 — MIT/Apache-2.0 — https://github.com/sfackler/rust-stringprep
 - `strong_hash` 0.1.0 — MIT OR Apache-2.0 — https://github.com/facebook/buck2
 - `strong_hash_derive` 0.1.0 — MIT OR Apache-2.0 — https://github.com/facebook/buck2
-- `strsim` 0.10.0 — MIT — Danny Guo <danny@dannyguo.com> — https://github.com/dguo/strsim-rs
-- `strsim` 0.11.1 — MIT — Danny Guo <danny@dannyguo.com>; maxbachmann <oss@maxbachmann.de> — https://github.com/rapidfuzz/strsim-rs
-- `subtle` 2.6.1 — BSD-3-Clause — Isis Lovecruft <isis@patternsinthevoid.net>; Henry de Valence <hdevalence@hdevalence.ca> — https://github.com/dalek-cryptography/subtle
-- `syn` 1.0.109 — MIT OR Apache-2.0 — David Tolnay <dtolnay@gmail.com> — https://github.com/dtolnay/syn
-- `syn` 2.0.119 — MIT OR Apache-2.0 — David Tolnay <dtolnay@gmail.com> — https://github.com/dtolnay/syn
-- `syn` 3.0.10 — MIT OR Apache-2.0 — David Tolnay <dtolnay@gmail.com> — https://github.com/dtolnay/syn
-- `sync_wrapper` 1.0.2 — Apache-2.0 — Actyx AG <developer@actyx.io> — https://github.com/Actyx/sync_wrapper
-- `synstructure` 0.14.0 — MIT — Nika Layzell <nika@thelayzells.com> — https://github.com/mystor/synstructure
-- `tagptr` 0.2.0 — MIT/Apache-2.0 — Oliver Giersch — https://github.com/oliver-giersch/tagptr.git
-- `take_mut` 0.2.2 — MIT — Sgeo <sgeoster@gmail.com> — https://github.com/Sgeo/take_mut
-- `tempfile` 3.27.0 — MIT OR Apache-2.0 — Steven Allen <steven@stebalien.com>; The Rust Project Developers; Ashley Mannix <ashleymannix@live.com.au>; Jason White <me@jasonwhite.io> — https://github.com/Stebalien/tempfile
-- `textwrap` 0.11.0 — MIT — Martin Geisler <martin@geisler.net> — https://github.com/mgeisler/textwrap
-- `thiserror` 2.0.21 — MIT OR Apache-2.0 — David Tolnay <dtolnay@gmail.com> — https://github.com/dtolnay/thiserror
-- `thiserror-impl` 2.0.21 — MIT OR Apache-2.0 — David Tolnay <dtolnay@gmail.com> — https://github.com/dtolnay/thiserror
-- `thread_local` 1.1.10 — MIT OR Apache-2.0 — Amanieu d'Antras <amanieu@gmail.com> — https://github.com/Amanieu/thread_local-rs
-- `tinystr` 0.8.5 — Unicode-3.0 — The ICU4X Project Developers — https://github.com/unicode-org/icu4x
-- `tinyvec` 1.13.3 — Zlib OR Apache-2.0 OR MIT — Lokathor <zefria@gmail.com> — https://github.com/Lokathor/tinyvec
-- `tokenizers` 0.23.2 — Apache-2.0 — Anthony MOI <m.anthony.moi@gmail.com>; Nicolas Patry <patry.nicolas@protonmail.com> — https://github.com/huggingface/tokenizers
-- `tokio` 1.54.1 — MIT — Tokio Contributors <team@tokio.rs> — https://github.com/tokio-rs/tokio
-- `tokio-macros` 2.7.2 — MIT — Tokio Contributors <team@tokio.rs> — https://github.com/tokio-rs/tokio
+- `strsim` 0.10.0 — MIT — https://github.com/dguo/strsim-rs
+- `strsim` 0.11.1 — MIT — https://github.com/rapidfuzz/strsim-rs
+- `subtle` 2.6.1 — BSD-3-Clause — https://github.com/dalek-cryptography/subtle
+- `syn` 1.0.109 — MIT OR Apache-2.0 — https://github.com/dtolnay/syn
+- `syn` 2.0.119 — MIT OR Apache-2.0 — https://github.com/dtolnay/syn
+- `syn` 3.0.10 — MIT OR Apache-2.0 — https://github.com/dtolnay/syn
+- `sync_wrapper` 1.0.2 — Apache-2.0 — https://github.com/Actyx/sync_wrapper
+- `synstructure` 0.14.0 — MIT — https://github.com/mystor/synstructure
+- `tagptr` 0.2.0 — MIT/Apache-2.0 — https://github.com/oliver-giersch/tagptr.git
+- `take_mut` 0.2.2 — MIT — https://github.com/Sgeo/take_mut
+- `tempfile` 3.27.0 — MIT OR Apache-2.0 — https://github.com/Stebalien/tempfile
+- `textwrap` 0.11.0 — MIT — https://github.com/mgeisler/textwrap
+- `thiserror` 2.0.21 — MIT OR Apache-2.0 — https://github.com/dtolnay/thiserror
+- `thiserror-impl` 2.0.21 — MIT OR Apache-2.0 — https://github.com/dtolnay/thiserror
+- `thread_local` 1.1.10 — MIT OR Apache-2.0 — https://github.com/Amanieu/thread_local-rs
+- `tinystr` 0.8.5 — Unicode-3.0 — https://github.com/unicode-org/icu4x
+- `tinyvec` 1.13.3 — Zlib OR Apache-2.0 OR MIT — https://github.com/Lokathor/tinyvec
+- `tokenizers` 0.23.2 — Apache-2.0 — https://github.com/huggingface/tokenizers
+- `tokio` 1.54.1 — MIT — https://github.com/tokio-rs/tokio
+- `tokio-macros` 2.7.2 — MIT — https://github.com/tokio-rs/tokio
 - `tokio-rustls` 0.26.6 — MIT OR Apache-2.0 — https://github.com/rustls/tokio-rustls
-- `tokio-stream` 0.1.19 — MIT — Tokio Contributors <team@tokio.rs> — https://github.com/tokio-rs/tokio
-- `tokio-tungstenite` 0.29.0 — MIT — Daniel Abramov <dabramov@snapview.de>; Alexey Galakhov <agalakhov@snapview.de> — https://github.com/snapview/tokio-tungstenite
-- `tokio-util` 0.7.20 — MIT — Tokio Contributors <team@tokio.rs> — https://github.com/tokio-rs/tokio
+- `tokio-stream` 0.1.19 — MIT — https://github.com/tokio-rs/tokio
+- `tokio-tungstenite` 0.29.0 — MIT — https://github.com/snapview/tokio-tungstenite
+- `tokio-util` 0.7.20 — MIT — https://github.com/tokio-rs/tokio
 - `toml` 1.2.1+spec-1.1.0 — MIT OR Apache-2.0 — https://github.com/toml-rs/toml
 - `toml_datetime` 1.1.3+spec-1.1.0 — MIT OR Apache-2.0 — https://github.com/toml-rs/toml
 - `toml_parser` 1.1.5+spec-1.1.0 — MIT OR Apache-2.0 — https://github.com/toml-rs/toml
 - `toml_writer` 1.2.0+spec-1.1.0 — MIT OR Apache-2.0 — https://github.com/toml-rs/toml
-- `tower` 0.5.3 — MIT — Tower Maintainers <team@tower-rs.com> — https://github.com/tower-rs/tower
-- `tower-http` 0.6.11 — MIT — Tower Maintainers <team@tower-rs.com> — https://github.com/tower-rs/tower-http
-- `tower-layer` 0.3.3 — MIT — Tower Maintainers <team@tower-rs.com> — https://github.com/tower-rs/tower
-- `tower-service` 0.3.3 — MIT — Tower Maintainers <team@tower-rs.com> — https://github.com/tower-rs/tower
-- `tracing` 0.1.44 — MIT — Eliza Weisman <eliza@buoyant.io>; Tokio Contributors <team@tokio.rs> — https://github.com/tokio-rs/tracing
-- `tracing-attributes` 0.1.31 — MIT — Tokio Contributors <team@tokio.rs>; Eliza Weisman <eliza@buoyant.io>; David Barsky <dbarsky@amazon.com> — https://github.com/tokio-rs/tracing
-- `tracing-core` 0.1.36 — MIT — Tokio Contributors <team@tokio.rs> — https://github.com/tokio-rs/tracing
-- `tracing-log` 0.2.0 — MIT — Tokio Contributors <team@tokio.rs> — https://github.com/tokio-rs/tracing
-- `tracing-serde` 0.2.0 — MIT — Tokio Contributors <team@tokio.rs> — https://github.com/tokio-rs/tracing
-- `tracing-subscriber` 0.3.23 — MIT — Eliza Weisman <eliza@buoyant.io>; David Barsky <me@davidbarsky.com>; Tokio Contributors <team@tokio.rs> — https://github.com/tokio-rs/tracing
-- `triomphe` 0.1.17 — MIT OR Apache-2.0 — Manish Goregaokar <manishsmail@gmail.com>; The Servo Project Developers — https://github.com/Manishearth/triomphe
-- `try-lock` 0.2.5 — MIT — Sean McArthur <sean@seanmonstar.com> — https://github.com/seanmonstar/try-lock
-- `ttf-parser` 0.25.1 — MIT OR Apache-2.0 — Caleb Maclennan <caleb@alerque.com>; Laurenz Stampfl <laurenz.stampfl@gmail.com>; Yevhenii Reizner <razrfalcon@gmail.com>; خالد حسني (Khaled Hosny) <khaled@aliftype.com> — https://github.com/harfbuzz/ttf-parser
-- `tungstenite` 0.29.0 — MIT OR Apache-2.0 — Alexey Galakhov; Daniel Abramov — https://github.com/snapview/tungstenite-rs
-- `type1-encoding-parser` 0.1.1 — MIT — Jeff Muizelaar <jmuizelaar@mozilla.com> — https://github.com/jrmuizel/type1-encoding-parser
-- `typed-path` 0.13.0 — MIT OR Apache-2.0 — Chip Senkbeil <chip@senkbeil.org> — https://github.com/chipsenkbeil/typed-path
-- `typeid` 1.0.3 — MIT OR Apache-2.0 — David Tolnay <dtolnay@gmail.com> — https://github.com/dtolnay/typeid
+- `tower` 0.5.3 — MIT — https://github.com/tower-rs/tower
+- `tower-http` 0.6.11 — MIT — https://github.com/tower-rs/tower-http
+- `tower-layer` 0.3.3 — MIT — https://github.com/tower-rs/tower
+- `tower-service` 0.3.3 — MIT — https://github.com/tower-rs/tower
+- `tracing` 0.1.44 — MIT — https://github.com/tokio-rs/tracing
+- `tracing-attributes` 0.1.31 — MIT — https://github.com/tokio-rs/tracing
+- `tracing-core` 0.1.36 — MIT — https://github.com/tokio-rs/tracing
+- `tracing-log` 0.2.0 — MIT — https://github.com/tokio-rs/tracing
+- `tracing-serde` 0.2.0 — MIT — https://github.com/tokio-rs/tracing
+- `tracing-subscriber` 0.3.23 — MIT — https://github.com/tokio-rs/tracing
+- `triomphe` 0.1.17 — MIT OR Apache-2.0 — https://github.com/Manishearth/triomphe
+- `try-lock` 0.2.5 — MIT — https://github.com/seanmonstar/try-lock
+- `ttf-parser` 0.25.1 — MIT OR Apache-2.0 — https://github.com/harfbuzz/ttf-parser
+- `tungstenite` 0.29.0 — MIT OR Apache-2.0 — https://github.com/snapview/tungstenite-rs
+- `type1-encoding-parser` 0.1.1 — MIT — https://github.com/jrmuizel/type1-encoding-parser
+- `typed-path` 0.13.0 — MIT OR Apache-2.0 — https://github.com/chipsenkbeil/typed-path
+- `typeid` 1.0.3 — MIT OR Apache-2.0 — https://github.com/dtolnay/typeid
 - `typenum` 1.20.1 — MIT OR Apache-2.0 — https://github.com/paholg/typenum
-- `unicode-bidi` 0.3.18 — MIT OR Apache-2.0 — The Servo Project Developers — https://github.com/servo/unicode-bidi
-- `unicode-general-category` 1.1.0 — Apache-2.0 — YesLogic Pty. Ltd. <info@yeslogic.com> — https://github.com/yeslogic/unicode-general-category
-- `unicode-ident` 1.0.27 — (MIT OR Apache-2.0) AND Unicode-3.0 — David Tolnay <dtolnay@gmail.com> — https://github.com/dtolnay/unicode-ident
-- `unicode-normalization` 0.1.26 — (MIT OR Apache-2.0) AND Unicode-3.0 — kwantam <kwantam@gmail.com>; Manish Goregaokar <manishsmail@gmail.com> — https://github.com/unicode-rs/unicode-normalization
-- `unicode-normalization-alignments` 0.1.12 — MIT/Apache-2.0 — Anthony MOI <m.anthony.moi@gmail.com> — https://github.com/n1t0/unicode-normalization
-- `unicode-properties` 0.1.5 — (MIT OR Apache-2.0) AND Unicode-3.0 — Charles Lew <crlf0710@gmail.com>; Manish Goregaokar <manishsmail@gmail.com> — https://github.com/unicode-rs/unicode-properties
-- `unicode-segmentation` 1.13.3 — MIT OR Apache-2.0 — kwantam <kwantam@gmail.com>; Manish Goregaokar <manishsmail@gmail.com> — https://github.com/unicode-rs/unicode-segmentation
-- `unicode-width` 0.1.14 — MIT OR Apache-2.0 — kwantam <kwantam@gmail.com>; Manish Goregaokar <manishsmail@gmail.com> — https://github.com/unicode-rs/unicode-width
-- `unicode-xid` 0.2.6 — MIT OR Apache-2.0 — erick.tryzelaar <erick.tryzelaar@gmail.com>; kwantam <kwantam@gmail.com>; Manish Goregaokar <manishsmail@gmail.com> — https://github.com/unicode-rs/unicode-xid
-- `unicode_categories` 0.1.1 — MIT OR Apache-2.0 — Sean Gillespie <sean@swgillespie.me> — https://github.com/swgillespie/unicode-categories
-- `untrusted` 0.9.0 — ISC — Brian Smith <brian@briansmith.org> — https://github.com/briansmith/untrusted
-- `ureq` 3.5.2 — MIT OR Apache-2.0 — Martin Algesten <martin@algesten.se>; Jacob Hoffman-Andrews <ureq@hoffman-andrews.com> — https://github.com/algesten/ureq
-- `ureq-proto` 0.7.1 — MIT OR Apache-2.0 — Martin Algesten <martin@algesten.se> — https://github.com/algesten/ureq-proto
-- `url` 2.5.9 — MIT OR Apache-2.0 — The rust-url developers — https://github.com/servo/rust-url
-- `utf8-zero` 0.8.1 — MIT OR Apache-2.0 — Simon Sapin <simon.sapin@exyr.org>; Martin Algesten <martin@algesten.se> — https://github.com/algesten/utf8-zero
-- `utf8_iter` 1.1.0 — Apache-2.0 OR MIT — Henri Sivonen <hsivonen@hsivonen.fi> — https://github.com/hsivonen/utf8_iter
-- `utf8parse` 0.2.2 — Apache-2.0 OR MIT — Joe Wilm <joe@jwilm.com>; Christian Duerr <contact@christianduerr.com> — https://github.com/alacritty/vte
-- `utf_types` 1.0.0 — Apache-2.0 OR MIT — Henri Sivonen <hsivonen@hsivonen.fi> — https://github.com/hsivonen/utf_types
-- `utoipa` 6.0.0 — MIT OR Apache-2.0 — Juha Kukkonen <juha7kukkonen@gmail.com> — https://github.com/juhaku/utoipa
-- `utoipa-gen` 6.0.1 — MIT OR Apache-2.0 — Juha Kukkonen <juha7kukkonen@gmail.com> — https://github.com/juhaku/utoipa
+- `unicode-bidi` 0.3.18 — MIT OR Apache-2.0 — https://github.com/servo/unicode-bidi
+- `unicode-general-category` 1.1.0 — Apache-2.0 — https://github.com/yeslogic/unicode-general-category
+- `unicode-ident` 1.0.27 — (MIT OR Apache-2.0) AND Unicode-3.0 — https://github.com/dtolnay/unicode-ident
+- `unicode-normalization` 0.1.26 — (MIT OR Apache-2.0) AND Unicode-3.0 — https://github.com/unicode-rs/unicode-normalization
+- `unicode-normalization-alignments` 0.1.12 — MIT/Apache-2.0 — https://github.com/n1t0/unicode-normalization
+- `unicode-properties` 0.1.5 — (MIT OR Apache-2.0) AND Unicode-3.0 — https://github.com/unicode-rs/unicode-properties
+- `unicode-segmentation` 1.13.3 — MIT OR Apache-2.0 — https://github.com/unicode-rs/unicode-segmentation
+- `unicode-width` 0.1.14 — MIT OR Apache-2.0 — https://github.com/unicode-rs/unicode-width
+- `unicode-xid` 0.2.6 — MIT OR Apache-2.0 — https://github.com/unicode-rs/unicode-xid
+- `unicode_categories` 0.1.1 — MIT OR Apache-2.0 — https://github.com/swgillespie/unicode-categories
+- `untrusted` 0.9.0 — ISC — https://github.com/briansmith/untrusted
+- `ureq` 3.5.2 — MIT OR Apache-2.0 — https://github.com/algesten/ureq
+- `ureq-proto` 0.7.1 — MIT OR Apache-2.0 — https://github.com/algesten/ureq-proto
+- `url` 2.5.9 — MIT OR Apache-2.0 — https://github.com/servo/rust-url
+- `utf8-zero` 0.8.1 — MIT OR Apache-2.0 — https://github.com/algesten/utf8-zero
+- `utf8_iter` 1.1.0 — Apache-2.0 OR MIT — https://github.com/hsivonen/utf8_iter
+- `utf8parse` 0.2.2 — Apache-2.0 OR MIT — https://github.com/alacritty/vte
+- `utf_types` 1.0.0 — Apache-2.0 OR MIT — https://github.com/hsivonen/utf_types
+- `utoipa` 6.0.0 — MIT OR Apache-2.0 — https://github.com/juhaku/utoipa
+- `utoipa-gen` 6.0.1 — MIT OR Apache-2.0 — https://github.com/juhaku/utoipa
 - `uuid` 1.29.3 — Apache-2.0 OR MIT — https://github.com/uuid-rs/uuid
 - `valuable` 0.1.1 — MIT — https://github.com/tokio-rs/valuable
-- `vcpkg` 0.2.15 — MIT/Apache-2.0 — Jim McGrath <jimmc2@gmail.com> — https://github.com/mcgoo/vcpkg-rs
-- `version_check` 0.9.5 — MIT/Apache-2.0 — Sergio Benitez <sb@sergio.bz> — https://github.com/SergioBenitez/version_check
-- `walkdir` 2.5.0 — Unlicense/MIT — Andrew Gallant <jamslam@gmail.com> — https://github.com/BurntSushi/walkdir
-- `want` 0.3.2 — MIT — Sean McArthur <sean@seanmonstar.com> — https://github.com/seanmonstar/want
-- `wasi` 0.11.1+wasi-snapshot-preview1 — Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT — The Cranelift Project Developers — https://github.com/bytecodealliance/wasi
+- `vcpkg` 0.2.15 — MIT/Apache-2.0 — https://github.com/mcgoo/vcpkg-rs
+- `version_check` 0.9.5 — MIT/Apache-2.0 — https://github.com/SergioBenitez/version_check
+- `walkdir` 2.5.0 — Unlicense/MIT — https://github.com/BurntSushi/walkdir
+- `want` 0.3.2 — MIT — https://github.com/seanmonstar/want
+- `wasi` 0.11.1+wasi-snapshot-preview1 — Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT — https://github.com/bytecodealliance/wasi
 - `wasip2` 1.0.4+wasi-0.2.12 — Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT — https://github.com/bytecodealliance/wasi-rs
-- `wasm-bindgen` 0.2.130 — MIT OR Apache-2.0 — The wasm-bindgen Developers — https://github.com/wasm-bindgen/wasm-bindgen
-- `wasm-bindgen-futures` 0.4.80 — MIT OR Apache-2.0 — The wasm-bindgen Developers — https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/futures
-- `wasm-bindgen-macro` 0.2.130 — MIT OR Apache-2.0 — The wasm-bindgen Developers — https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/macro
-- `wasm-bindgen-macro-support` 0.2.130 — MIT OR Apache-2.0 — The wasm-bindgen Developers — https://github.com/wasm-bindgen/wasm-bindgen/tree/main/crates/macro-support
-- `wasm-bindgen-shared` 0.2.130 — MIT OR Apache-2.0 — The wasm-bindgen Developers — https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/shared
-- `wasm-streams` 0.5.0 — MIT OR Apache-2.0 — Mattias Buelens <mattias@buelens.com> — https://github.com/MattiasBuelens/wasm-streams/
-- `web-sys` 0.3.107 — MIT OR Apache-2.0 — The wasm-bindgen Developers — https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/web-sys
+- `wasm-bindgen` 0.2.130 — MIT OR Apache-2.0 — https://github.com/wasm-bindgen/wasm-bindgen
+- `wasm-bindgen-futures` 0.4.80 — MIT OR Apache-2.0 — https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/futures
+- `wasm-bindgen-macro` 0.2.130 — MIT OR Apache-2.0 — https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/macro
+- `wasm-bindgen-macro-support` 0.2.130 — MIT OR Apache-2.0 — https://github.com/wasm-bindgen/wasm-bindgen/tree/main/crates/macro-support
+- `wasm-bindgen-shared` 0.2.130 — MIT OR Apache-2.0 — https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/shared
+- `wasm-streams` 0.5.0 — MIT OR Apache-2.0 — https://github.com/MattiasBuelens/wasm-streams/
+- `web-sys` 0.3.107 — MIT OR Apache-2.0 — https://github.com/wasm-bindgen/wasm-bindgen/tree/master/crates/web-sys
 - `web-time` 1.1.0 — MIT OR Apache-2.0 — https://github.com/daxpedda/web-time
 - `webpki-root-certs` 1.0.12 — CDLA-Permissive-2.0 — https://github.com/rustls/webpki-roots
 - `webpki-roots` 0.26.11 — CDLA-Permissive-2.0 — https://github.com/rustls/webpki-roots
 - `webpki-roots` 1.0.12 — CDLA-Permissive-2.0 — https://github.com/rustls/webpki-roots
-- `weezl` 0.1.12 — MIT OR Apache-2.0 — The image-rs Developers — https://github.com/image-rs/weezl
-- `winapi-util` 0.1.11 — Unlicense OR MIT — Andrew Gallant <jamslam@gmail.com> — https://github.com/BurntSushi/winapi-util
+- `weezl` 0.1.12 — MIT OR Apache-2.0 — https://github.com/image-rs/weezl
+- `winapi-util` 0.1.11 — Unlicense OR MIT — https://github.com/BurntSushi/winapi-util
 - `windows-link` 0.2.1 — MIT OR Apache-2.0 — https://github.com/microsoft/windows-rs
-- `windows-sys` 0.52.0 — MIT OR Apache-2.0 — Microsoft — https://github.com/microsoft/windows-rs
+- `windows-sys` 0.52.0 — MIT OR Apache-2.0 — https://github.com/microsoft/windows-rs
 - `windows-sys` 0.61.2 — MIT OR Apache-2.0 — https://github.com/microsoft/windows-rs
-- `windows-targets` 0.52.6 — MIT OR Apache-2.0 — Microsoft — https://github.com/microsoft/windows-rs
-- `windows_aarch64_gnullvm` 0.52.6 — MIT OR Apache-2.0 — Microsoft — https://github.com/microsoft/windows-rs
-- `windows_aarch64_msvc` 0.52.6 — MIT OR Apache-2.0 — Microsoft — https://github.com/microsoft/windows-rs
-- `windows_i686_gnu` 0.52.6 — MIT OR Apache-2.0 — Microsoft — https://github.com/microsoft/windows-rs
-- `windows_i686_gnullvm` 0.52.6 — MIT OR Apache-2.0 — Microsoft — https://github.com/microsoft/windows-rs
-- `windows_i686_msvc` 0.52.6 — MIT OR Apache-2.0 — Microsoft — https://github.com/microsoft/windows-rs
-- `windows_x86_64_gnu` 0.52.6 — MIT OR Apache-2.0 — Microsoft — https://github.com/microsoft/windows-rs
-- `windows_x86_64_gnullvm` 0.52.6 — MIT OR Apache-2.0 — Microsoft — https://github.com/microsoft/windows-rs
-- `windows_x86_64_msvc` 0.52.6 — MIT OR Apache-2.0 — Microsoft — https://github.com/microsoft/windows-rs
+- `windows-targets` 0.52.6 — MIT OR Apache-2.0 — https://github.com/microsoft/windows-rs
+- `windows_aarch64_gnullvm` 0.52.6 — MIT OR Apache-2.0 — https://github.com/microsoft/windows-rs
+- `windows_aarch64_msvc` 0.52.6 — MIT OR Apache-2.0 — https://github.com/microsoft/windows-rs
+- `windows_i686_gnu` 0.52.6 — MIT OR Apache-2.0 — https://github.com/microsoft/windows-rs
+- `windows_i686_gnullvm` 0.52.6 — MIT OR Apache-2.0 — https://github.com/microsoft/windows-rs
+- `windows_i686_msvc` 0.52.6 — MIT OR Apache-2.0 — https://github.com/microsoft/windows-rs
+- `windows_x86_64_gnu` 0.52.6 — MIT OR Apache-2.0 — https://github.com/microsoft/windows-rs
+- `windows_x86_64_gnullvm` 0.52.6 — MIT OR Apache-2.0 — https://github.com/microsoft/windows-rs
+- `windows_x86_64_msvc` 0.52.6 — MIT OR Apache-2.0 — https://github.com/microsoft/windows-rs
 - `winnow` 1.0.5 — MIT — https://github.com/winnow-rs/winnow
-- `wit-bindgen` 0.57.1 — Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT — Alex Crichton <alex@alexcrichton.com> — https://github.com/bytecodealliance/wit-bindgen
-- `writeable` 0.6.4 — Unicode-3.0 — The ICU4X Project Developers — https://github.com/unicode-org/icu4x
-- `xmlparser` 0.13.6 — MIT/Apache-2.0 — Yevhenii Reizner <razrfalcon@gmail.com> — https://github.com/RazrFalcon/xmlparser
-- `yoke` 0.8.4 — Unicode-3.0 — Manish Goregaokar <manishsmail@gmail.com> — https://github.com/unicode-org/icu4x
-- `yoke-derive` 0.8.4 — Unicode-3.0 — Manish Goregaokar <manishsmail@gmail.com> — https://github.com/unicode-org/icu4x
+- `wit-bindgen` 0.57.1 — Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT — https://github.com/bytecodealliance/wit-bindgen
+- `writeable` 0.6.4 — Unicode-3.0 — https://github.com/unicode-org/icu4x
+- `xmlparser` 0.13.6 — MIT/Apache-2.0 — https://github.com/RazrFalcon/xmlparser
+- `yoke` 0.8.4 — Unicode-3.0 — https://github.com/unicode-org/icu4x
+- `yoke-derive` 0.8.4 — Unicode-3.0 — https://github.com/unicode-org/icu4x
 - `zerocopy` 0.8.63 — BSD-2-Clause OR Apache-2.0 OR MIT — https://github.com/google/zerocopy
 - `zerocopy-derive` 0.8.63 — BSD-2-Clause OR Apache-2.0 OR MIT — https://github.com/google/zerocopy
-- `zerofrom` 0.1.8 — Unicode-3.0 — The ICU4X Project Developers — https://github.com/unicode-org/icu4x
-- `zerofrom-derive` 0.1.8 — Unicode-3.0 — Manish Goregaokar <manishsmail@gmail.com> — https://github.com/unicode-org/icu4x
-- `zeroize` 1.9.2 — Apache-2.0 OR MIT — The RustCrypto Project Developers — https://github.com/RustCrypto/utils
-- `zeroize_derive` 1.5.0 — Apache-2.0 OR MIT — The RustCrypto Project Developers — https://github.com/RustCrypto/utils
-- `zerotrie` 0.2.5 — Unicode-3.0 — The ICU4X Project Developers — https://github.com/unicode-org/icu4x
-- `zerovec` 0.11.9 — Unicode-3.0 — The ICU4X Project Developers — https://github.com/unicode-org/icu4x
-- `zerovec-derive` 0.11.7 — Unicode-3.0 — Manish Goregaokar <manishsmail@gmail.com> — https://github.com/unicode-org/icu4x
-- `zip` 9.8.0 — MIT — Mathijs van de Nes <git@mathijs.vd-nes.nl>; Marli Frost <marli@frost.red>; Ryan Levick <ryan.levick@gmail.com>; Chris Hennick <hennickc@amazon.com> — https://github.com/zip-rs/zip2
+- `zerofrom` 0.1.8 — Unicode-3.0 — https://github.com/unicode-org/icu4x
+- `zerofrom-derive` 0.1.8 — Unicode-3.0 — https://github.com/unicode-org/icu4x
+- `zeroize` 1.9.2 — Apache-2.0 OR MIT — https://github.com/RustCrypto/utils
+- `zeroize_derive` 1.5.0 — Apache-2.0 OR MIT — https://github.com/RustCrypto/utils
+- `zerotrie` 0.2.5 — Unicode-3.0 — https://github.com/unicode-org/icu4x
+- `zerovec` 0.11.9 — Unicode-3.0 — https://github.com/unicode-org/icu4x
+- `zerovec-derive` 0.11.7 — Unicode-3.0 — https://github.com/unicode-org/icu4x
+- `zip` 9.8.0 — MIT — https://github.com/zip-rs/zip2
 - `zlib-rs` 0.6.8 — Zlib — https://github.com/trifectatechfoundation/zlib-rs
-- `zmij` 1.0.23 — MIT — David Tolnay <dtolnay@gmail.com> — https://github.com/dtolnay/zmij
+- `zmij` 1.0.23 — MIT — https://github.com/dtolnay/zmij
 - `zopfli` 0.8.4 — Apache-2.0 — https://github.com/zopfli-rs/zopfli
 - `zune-core` 0.5.6 — MIT OR Apache-2.0 OR Zlib — https://github.com/etemesi254/zune-image
-- `zune-jpeg` 0.5.19 — MIT OR Apache-2.0 OR Zlib — caleb <etemesicaleb@gmail.com> — https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg
+- `zune-jpeg` 0.5.19 — MIT OR Apache-2.0 OR Zlib — https://github.com/etemesi254/zune-image/tree/dev/crates/zune-jpeg
 
 Console npm packages (direct and transitive, from `console/pnpm-lock.yaml`): 303
 
