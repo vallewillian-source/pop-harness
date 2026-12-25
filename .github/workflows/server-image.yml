@@ -1,0 +1,261 @@
+name: Server image
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/server-image.yml
+      - .dockerignore
+      - deploy/**
+      - scripts/compose-smoke.sh
+      - scripts/image-check.sh
+      - scripts/image-upgrade-smoke.sh
+      - Cargo.toml
+      - Cargo.lock
+      - rust-toolchain.toml
+      - crates/**
+      - console/**
+      - docs/**
+      - LICENSE
+      - THIRD_PARTY_NOTICES.md
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish the tested image to the private GHCR package"
+        required: true
+        type: boolean
+        default: false
+
+concurrency:
+  group: server-image-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  IMAGE_REPOSITORY: ghcr.io/vallewillian-source/pop-harness
+  DOCKER_BUILDKIT: "1"
+
+jobs:
+  build:
+    name: Image (${{ matrix.arch }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            arch: amd64
+            fetch_depth: 0
+          - os: ubuntu-24.04-arm
+            arch: arm64
+            fetch_depth: 1
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: ${{ matrix.fetch_depth }}
+          persist-credentials: false
+      - name: Resolve version, revision and image tag
+        id: version
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          COMMIT_SHA: ${{ github.sha }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
+          test -n "$version"
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            revision="$PR_HEAD_SHA"
+          else
+            revision="$COMMIT_SHA"
+          fi
+          test -n "$revision"
+          image="poph-launch-image:ci-${revision:0:12}-${ARCH}"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "revision=${revision}" >> "$GITHUB_OUTPUT"
+          echo "image=${image}" >> "$GITHUB_OUTPUT"
+          echo "version=${version} revision=${revision} image=${image}"
+      - name: Build the image natively
+        shell: bash
+        env:
+          IMAGE: ${{ steps.version.outputs.image }}
+          VERSION: ${{ steps.version.outputs.version }}
+          REVISION: ${{ steps.version.outputs.revision }}
+          BUILD_LOG: ${{ runner.temp }}/docker-build-${{ matrix.arch }}.log
+        run: |
+          set -euo pipefail
+          docker build \
+            --file deploy/Dockerfile \
+            --build-arg "VERSION=${VERSION}" \
+            --build-arg "REVISION=${REVISION}" \
+            --tag "$IMAGE" \
+            . 2>&1 | tee "$BUILD_LOG"
+          echo "image=${IMAGE} build_log=${BUILD_LOG}"
+      - name: Check metadata, secrets and size
+        shell: bash
+        env:
+          IMAGE: ${{ steps.version.outputs.image }}
+          VERSION: ${{ steps.version.outputs.version }}
+          REVISION: ${{ steps.version.outputs.revision }}
+          BUILD_LOG: ${{ runner.temp }}/docker-build-${{ matrix.arch }}.log
+          META: ${{ runner.temp }}/image-meta-${{ matrix.arch }}.json
+        run: |
+          set -euo pipefail
+          bash scripts/image-check.sh \
+            --image "$IMAGE" \
+            --version "$VERSION" \
+            --revision "$REVISION" \
+            --build-log "$BUILD_LOG" \
+            --meta "$META"
+      - name: Record image digest, size and checksums
+        shell: bash
+        env:
+          IMAGE: ${{ steps.version.outputs.image }}
+          ARCH: ${{ matrix.arch }}
+          META: ${{ runner.temp }}/image-meta-${{ matrix.arch }}.json
+        run: |
+          set -euo pipefail
+          tar_sum="$(docker save "$IMAGE" | sha256sum | awk '{ print $1 }')"
+          python3 - "$META" "$tar_sum" "$ARCH" <<'PY'
+          import json, os, sys
+          meta_path, tar_sum, arch = sys.argv[1], sys.argv[2], sys.argv[3]
+          meta = json.load(open(meta_path, encoding="utf-8"))
+          meta["tar_sha256"] = tar_sum
+          with open(meta_path, "w", encoding="utf-8") as handle:
+              handle.write(json.dumps(meta, indent=2, sort_keys=True) + "\n")
+          lines = [
+              f"- Architecture: `{arch}`",
+              f"- Local image: `{meta['image']}`",
+              f"- Local image digest (config ID): `{meta['image_id']}`",
+              f"- Layer set sha256: `{meta['layers_sha256']}` ({meta['layer_count']} layers)",
+              f"- Saved tar sha256: `{tar_sum}`",
+              f"- Size: {meta['size_bytes']} bytes ({meta['size_mib']} MiB), ceiling {meta['max_size_mib']} MiB",
+              f"- Version and revision labels: `{meta['version']}` / `{meta['revision']}`",
+          ]
+          print("\n".join([f"### Image {arch}", ""] + lines))
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+              summary.write(f"### Image {arch}\n\n" + "\n".join(lines) + "\n\n")
+          PY
+      - name: Run the Compose smoke against the built image
+        shell: bash
+        env:
+          IMAGE: ${{ steps.version.outputs.image }}
+        run: |
+          set -euo pipefail
+          bash scripts/compose-smoke.sh --image "$IMAGE"
+      - name: Prove upgrade from the older schema database
+        if: matrix.arch == 'amd64'
+        shell: bash
+        env:
+          IMAGE: ${{ steps.version.outputs.image }}
+        run: |
+          set -euo pipefail
+          bash scripts/image-upgrade-smoke.sh --new-image "$IMAGE"
+      - name: Save the tested image for publishing
+        if: github.event_name == 'workflow_dispatch' && inputs.publish == true && github.repository == 'vallewillian-source/pop-harness' && github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          IMAGE: ${{ steps.version.outputs.image }}
+          ARCH: ${{ matrix.arch }}
+          META: ${{ runner.temp }}/image-meta-${{ matrix.arch }}.json
+        run: |
+          set -euo pipefail
+          out="${RUNNER_TEMP}/publish-${ARCH}"
+          mkdir -p "$out"
+          docker save "$IMAGE" | gzip -1 > "$out/image.tar.gz"
+          cp "$META" "$out/meta.json"
+          (cd "$out" && sha256sum image.tar.gz | LC_ALL=C sort -k 2 > SHA256SUMS)
+          cat "$out/SHA256SUMS"
+      - name: Upload the tested image for publishing
+        if: github.event_name == 'workflow_dispatch' && inputs.publish == true && github.repository == 'vallewillian-source/pop-harness' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08
+        with:
+          name: server-image-${{ matrix.arch }}
+          path: ${{ runner.temp }}/publish-${{ matrix.arch }}
+          retention-days: 3
+
+  publish:
+    name: Publish the private image
+    needs: build
+    if: github.event_name == 'workflow_dispatch' && inputs.publish == true && github.repository == 'vallewillian-source/pop-harness' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Download the amd64 image
+        uses: actions/download-artifact@b14cf4c92620c250e1c074ab0a5800e37df86765
+        with:
+          name: server-image-amd64
+          path: images/amd64
+      - name: Download the arm64 image
+        uses: actions/download-artifact@b14cf4c92620c250e1c074ab0a5800e37df86765
+        with:
+          name: server-image-arm64
+          path: images/arm64
+      - name: Log in to GHCR
+        uses: docker/login-action@9780b0c442fbb1117ed29e0efdff1e18412f7567
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@b5ca514318bd6ebac0fb2aedd5d36ec1b5c232a2
+      - name: Push architecture tags and the multi-architecture manifest
+        shell: bash
+        env:
+          IMAGE_REPOSITORY: ghcr.io/vallewillian-source/pop-harness
+        run: |
+          set -euo pipefail
+          (cd images/amd64 && sha256sum -c SHA256SUMS)
+          (cd images/arm64 && sha256sum -c SHA256SUMS)
+          version_amd64="$(python3 -c 'import json; print(json.load(open("images/amd64/meta.json"))["version"])')"
+          version_arm64="$(python3 -c 'import json; print(json.load(open("images/arm64/meta.json"))["version"])')"
+          test "$version_amd64" = "$version_arm64"
+          version="$version_amd64"
+          test -n "$version"
+          for arch in amd64 arm64; do
+            local_tag="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["image"])' "images/${arch}/meta.json")"
+            docker load -i "images/${arch}/image.tar.gz" >/dev/null
+            docker image inspect "$local_tag" >/dev/null 2>&1 || { echo "loaded image ${local_tag} not found" >&2; exit 1; }
+            docker tag "$local_tag" "${IMAGE_REPOSITORY}:${version}-${arch}"
+            docker push "${IMAGE_REPOSITORY}:${version}-${arch}"
+          done
+          docker buildx imagetools create \
+            --tag "${IMAGE_REPOSITORY}:${version}" \
+            --tag "${IMAGE_REPOSITORY}:latest" \
+            "${IMAGE_REPOSITORY}:${version}-amd64" \
+            "${IMAGE_REPOSITORY}:${version}-arm64"
+          raw="${RUNNER_TEMP}/manifest-${version}.json"
+          docker buildx imagetools inspect --raw "${IMAGE_REPOSITORY}:${version}" > "$raw"
+          python3 - "$raw" <<'PY'
+          import json, sys
+          data = json.load(open(sys.argv[1], encoding="utf-8"))
+          manifests = data.get("manifests", [])
+          platforms = {}
+          for item in manifests:
+              platform = item.get("platform", {})
+              key = f"{platform.get('os')}/{platform.get('architecture')}"
+              platforms[key] = item.get("digest")
+          assert set(platforms) == {"linux/amd64", "linux/arm64"}, platforms
+          for key in sorted(platforms):
+              print(f"PLATFORM {key} {platforms[key]}")
+          PY
+          digest="$(docker buildx imagetools inspect "${IMAGE_REPOSITORY}:${version}" --format '{{.Manifest.Digest}}')"
+          {
+            echo "### Published image"
+            echo ""
+            echo "- Manifest tag: \`${IMAGE_REPOSITORY}:${version}\`"
+            echo "- Rolling tag: \`${IMAGE_REPOSITORY}:latest\`"
+            echo "- Architecture tags: \`${IMAGE_REPOSITORY}:${version}-amd64\`, \`${IMAGE_REPOSITORY}:${version}-arm64\`"
+            echo "- Manifest digest: \`${digest}\`"
+            echo "- Package visibility: private by default for a personal GHCR package; this workflow never changes it (publication is gated by G3/LHN-28)."
+          } >> "$GITHUB_STEP_SUMMARY"
+          printf 'PUBLISHED %s:%s digest %s\n' "$IMAGE_REPOSITORY" "$version" "$digest"
