@@ -388,9 +388,6 @@ impl ExternalJwtVerifier {
         if let Some(key) = self.cached_key(kid) {
             return Ok(key);
         }
-        if self.refresh_throttled() {
-            return Err(ExternalAuthError::UnknownSigningKey);
-        }
         let _guard = self.refresh.lock().await;
         if let Some(key) = self.cached_key(kid) {
             return Ok(key);
@@ -473,6 +470,7 @@ mod tests {
     struct TestJwksProvider {
         keys: RwLock<PublicJwks>,
         calls: AtomicUsize,
+        yield_on_fetch: bool,
     }
 
     impl TestJwksProvider {
@@ -480,6 +478,14 @@ mod tests {
             Self {
                 keys: RwLock::new(keys),
                 calls: AtomicUsize::new(0),
+                yield_on_fetch: false,
+            }
+        }
+
+        fn yielding(keys: PublicJwks) -> Self {
+            Self {
+                yield_on_fetch: true,
+                ..Self::new(keys)
             }
         }
 
@@ -496,7 +502,13 @@ mod tests {
         fn fetch(&self) -> JwksFuture {
             self.calls.fetch_add(1, Ordering::SeqCst);
             let keys = self.keys.read().unwrap().clone();
-            Box::pin(async move { Ok(keys) })
+            let yielding = self.yield_on_fetch;
+            Box::pin(async move {
+                if yielding {
+                    tokio::task::yield_now().await;
+                }
+                Ok(keys)
+            })
         }
     }
 
@@ -715,6 +727,34 @@ mod tests {
                 .unwrap_err(),
             ExternalAuthError::NotYetValid
         );
+    }
+
+    #[tokio::test]
+    async fn concurrent_cold_cache_verifications_share_one_jwks_fetch() {
+        let (key, public) = signing_key();
+        let provider = Arc::new(TestJwksProvider::yielding(jwks(&[("key-1", &public)])));
+        let verifier = verifier(&provider);
+        let token = sign("key-1", &key, &claims());
+
+        let (first, second) = tokio::join!(verifier.verify(&token), verifier.verify(&token));
+
+        assert_eq!(first.unwrap().sub, "usr_0123456789abcdef");
+        assert_eq!(second.unwrap().sub, "usr_0123456789abcdef");
+        assert_eq!(provider.calls(), 1);
+    }
+
+    #[tokio::test]
+    async fn concurrent_cold_cache_unknown_key_still_fails_once() {
+        let (key, public) = signing_key();
+        let provider = Arc::new(TestJwksProvider::yielding(jwks(&[("key-1", &public)])));
+        let verifier = verifier(&provider);
+        let token = sign("key-9", &key, &claims());
+
+        let (first, second) = tokio::join!(verifier.verify(&token), verifier.verify(&token));
+
+        assert_eq!(first.unwrap_err(), ExternalAuthError::UnknownSigningKey);
+        assert_eq!(second.unwrap_err(), ExternalAuthError::UnknownSigningKey);
+        assert_eq!(provider.calls(), 1);
     }
 
     #[tokio::test]
