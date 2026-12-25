@@ -768,7 +768,7 @@ async fn attendant_reply_becomes_prefixed_send_and_transfers() {
     assert_eq!(body, json!({}));
 
     wait("the sending goes out through Evolution", || {
-        !scenario.whatsapp_sends().is_empty()
+        !scenario.whatsapp_sends().is_empty() && scenario.sent(scenario.org) == 1
     })
     .await;
     let sends = scenario.whatsapp_sends();
