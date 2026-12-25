@@ -166,21 +166,21 @@ pub struct SyncCompletion<'a> {
     pub error_code: Option<&'a str>,
 }
 
-struct Params {
-    values: Vec<SqlValue>,
+pub(crate) struct Params {
+    pub(crate) values: Vec<SqlValue>,
 }
 
 impl Params {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self { values: Vec::new() }
     }
 
-    fn add(&mut self, value: SqlValue) -> String {
+    pub(crate) fn add(&mut self, value: SqlValue) -> String {
         self.values.push(value);
         format!("?{}", self.values.len())
     }
 
-    fn text(&mut self, value: &str) -> String {
+    pub(crate) fn text(&mut self, value: &str) -> String {
         self.add(SqlValue::Text(value.to_owned()))
     }
 }
@@ -191,7 +191,7 @@ struct ChannelInfo {
     owner_actor_id: Option<String>,
 }
 
-fn derive_label(configuration: &Value, kind: &str) -> String {
+pub(crate) fn derive_label(configuration: &Value, kind: &str) -> String {
     for key in ["label", "name", "evolution_instance_name"] {
         if let Some(value) = configuration.get(key).and_then(Value::as_str)
             && let Some(clean) = clean_text(value, LIMIT_NAME)
@@ -207,7 +207,7 @@ fn derive_label(configuration: &Value, kind: &str) -> String {
     }
 }
 
-fn parse_configuration(raw: &str) -> Value {
+pub(crate) fn parse_configuration(raw: &str) -> Value {
     serde_json::from_str(raw).unwrap_or(Value::Null)
 }
 
@@ -282,7 +282,7 @@ fn company_visible_condition(
     }
 }
 
-fn channel_visible_condition(
+pub(crate) fn channel_visible_condition(
     integration_alias: &str,
     agent_alias: &str,
     access: &ContactAccess,
@@ -296,7 +296,7 @@ fn channel_visible_condition(
     )
 }
 
-fn org_visible_condition(
+pub(crate) fn org_visible_condition(
     contact_alias: &str,
     access: &ContactAccess,
     params: &mut Params,
@@ -328,7 +328,7 @@ fn org_visible_condition(
     }
 }
 
-fn origin_visible_condition(access: &ContactAccess, params: &mut Params) -> String {
+pub(crate) fn origin_visible_condition(access: &ContactAccess, params: &mut Params) -> String {
     match &access.departments {
         None => "(o.integration_id IS NULL OR i.owner_actor_id IS NULL)".to_owned(),
         Some(_) => {
@@ -404,7 +404,7 @@ fn fetch_total(conn: &Connection, sql: &str, params: &Params) -> TransitionOutco
     Ok(u64::try_from(total).unwrap_or(0))
 }
 
-fn fetch_avatar_version(
+pub(crate) fn fetch_avatar_version(
     conn: &Connection,
     org: &str,
     integration: &str,

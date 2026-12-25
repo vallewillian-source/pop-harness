@@ -966,6 +966,70 @@ export interface paths {
         patch: operations["categories_update"];
         trace?: never;
     };
+    "/admin/v1/orgs/{org_id}/contacts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["org_contacts_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/orgs/{org_id}/contacts/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["org_contact_sources"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/orgs/{org_id}/contacts/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["org_contact_sync_request"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/orgs/{org_id}/contacts/{contact_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["org_contact_detail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/orgs/{org_id}/conversations": {
         parameters: {
             query?: never;
@@ -2561,6 +2625,8 @@ export interface components {
         };
         /** @description Instance capabilities an org can rely on, without any secret or address of the instance. */
         CapabilitiesJson: {
+            /** @description State of the contacts feature of the instance. */
+            contacts: components["schemas"]["ContactsCapabilityJson"];
             /** @description State of the native handoff tool of the turn engine. */
             handoff: components["schemas"]["HandoffCapabilityJson"];
             /** @description State of the instance `[llm]` configuration. */
@@ -2598,6 +2664,106 @@ export interface components {
         };
         ChannelJson: {
             channel: string;
+            /** Format: int64 */
+            total: number;
+        };
+        ContactConversationJson: {
+            channel: string;
+            /** Format: int64 */
+            created_at: number;
+            id: string;
+            integration_id?: string | null;
+            /** Format: int64 */
+            last_message_at?: number | null;
+            status: string;
+        };
+        ContactDetailJson: {
+            avatar_version?: string | null;
+            conversations: components["schemas"]["ContactConversationJson"][];
+            details?: unknown;
+            /** Format: int64 */
+            details_at?: number | null;
+            /** Format: int64 */
+            first_contact_at: number;
+            id: string;
+            integration_id?: string | null;
+            /** Format: int64 */
+            last_contact_at: number;
+            letter: string;
+            name: string;
+            origins: components["schemas"]["ContactOriginDetailJson"][];
+            phone?: string | null;
+            /** Format: int64 */
+            updated_at: number;
+        };
+        ContactItemJson: {
+            avatar_version?: string | null;
+            id: string;
+            /** Format: int64 */
+            last_contact_at: number;
+            letter: string;
+            name: string;
+            origins: components["schemas"]["ContactOriginJson"][];
+            phone?: string | null;
+        };
+        ContactLetterJson: {
+            /** Format: int64 */
+            count: number;
+            letter: string;
+            /** Format: int64 */
+            offset: number;
+        };
+        ContactOriginDetailJson: {
+            /** Format: int64 */
+            first_contact_at: number;
+            integration_id?: string | null;
+            kind: string;
+            label: string;
+            /** Format: int64 */
+            last_contact_at: number;
+            name?: string | null;
+        };
+        ContactOriginJson: {
+            integration_id?: string | null;
+            kind: string;
+            label: string;
+        };
+        ContactSourceJson: {
+            connection_state: string;
+            integration_id: string;
+            kind: string;
+            label: string;
+            personal: boolean;
+            status: string;
+        };
+        ContactSourcesJson: {
+            items: components["schemas"]["ContactSourceJson"][];
+        };
+        ContactSyncAcceptedJson: {
+            requested: boolean;
+        };
+        ContactSyncJson: {
+            error_code?: string | null;
+            /** Format: int64 */
+            hidden: number;
+            /** Format: int64 */
+            last_completed_at?: number | null;
+            state: string;
+            /** Format: int64 */
+            total: number;
+        };
+        ContactSyncRequest: {
+            integration_id: string;
+        };
+        /** @description State of the contacts feature of the instance. */
+        ContactsCapabilityJson: {
+            /** @description True when the instance serves the contacts read and synchronization API. */
+            available: boolean;
+        };
+        ContactsListJson: {
+            items: components["schemas"]["ContactItemJson"][];
+            letters: components["schemas"]["ContactLetterJson"][];
+            sync?: components["schemas"]["ContactSyncJson"] | null;
             /** Format: int64 */
             total: number;
         };
@@ -7980,6 +8146,158 @@ export interface operations {
             };
             /** @description Faltou If-Match */
             428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    org_contacts_list: {
+        parameters: {
+            query?: {
+                integration_id?: string;
+                q?: string;
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Contacts of the organization or of one visible channel */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContactsListJson"];
+                };
+            };
+            /** @description Invalid query */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Channel not found or not visible */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    org_contact_sources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Visible channels that declare contacts support */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContactSourcesJson"];
+                };
+            };
+        };
+    };
+    org_contact_sync_request: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContactSyncRequest"];
+            };
+        };
+        responses: {
+            /** @description Synchronization requested */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContactSyncAcceptedJson"];
+                };
+            };
+            /** @description Invalid body */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Read level cannot request synchronization */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Channel not found or not visible */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    org_contact_detail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+                contact_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Contact detail with visible origins and up to five recent conversations */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContactDetailJson"];
+                };
+            };
+            /** @description Contact not found or not visible */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

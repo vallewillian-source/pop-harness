@@ -17,6 +17,8 @@ pub struct CapabilitiesJson {
     pub search: SearchCapabilityJson,
     #[doc = " State of the native handoff tool of the turn engine."]
     pub handoff: HandoffCapabilityJson,
+    #[doc = " State of the contacts feature of the instance."]
+    pub contacts: ContactsCapabilityJson,
 }
 
 #[doc = " State of the instance `[llm]` configuration."]
@@ -42,6 +44,13 @@ pub struct HandoffCapabilityJson {
     pub native_tool: bool,
 }
 
+#[doc = " State of the contacts feature of the instance."]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct ContactsCapabilityJson {
+    #[doc = " True when the instance serves the contacts read and synchronization API."]
+    pub available: bool,
+}
+
 impl CapabilitiesJson {
     fn from_state(state: &ServerState) -> Self {
         let engine = state.engine.as_ref();
@@ -61,6 +70,7 @@ impl CapabilitiesJson {
             handoff: HandoffCapabilityJson {
                 native_tool: engine.is_some(),
             },
+            contacts: ContactsCapabilityJson { available: true },
         }
     }
 }
@@ -83,7 +93,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn body_publishes_exactly_the_four_fields() {
+    fn body_publishes_exactly_the_five_fields() {
         let body = CapabilitiesJson {
             llm: super::LlmCapabilityJson {
                 configured: true,
@@ -91,6 +101,7 @@ mod tests {
             },
             search: super::SearchCapabilityJson { ready: true },
             handoff: super::HandoffCapabilityJson { native_tool: true },
+            contacts: super::ContactsCapabilityJson { available: true },
         };
         let value = serde_json::to_value(&body).expect("json");
         assert_eq!(
@@ -98,7 +109,8 @@ mod tests {
             json!({
                 "llm": { "configured": true, "default_model": "deepseek/deepseek-v4.1-flash" },
                 "search": { "ready": true },
-                "handoff": { "native_tool": true }
+                "handoff": { "native_tool": true },
+                "contacts": { "available": true }
             })
         );
     }

@@ -16,6 +16,7 @@ mod capabilities;
 mod cases;
 mod categories;
 mod cluster;
+mod contacts;
 mod content;
 mod conversation_analytics;
 mod conversations;
@@ -490,6 +491,7 @@ pub(crate) fn rest_router(state: ServerState) -> Router {
         .merge(actor_offboarding::routes())
         .merge(attachments::routes())
         .merge(avatars::routes())
+        .merge(contacts::routes())
         .merge(files::routes(state.media_limit()))
         .merge(internal_chat::routes())
         .merge(members::routes())
@@ -751,6 +753,10 @@ pub fn document() -> utoipa::openapi::OpenApi {
         health::metrics,
         ui_config::show,
         capabilities::show,
+        contacts::list,
+        contacts::sources,
+        contacts::detail,
+        contacts::request_sync,
     ),
     components(schemas(
         integrations::IntegrationData,
@@ -872,6 +878,18 @@ pub fn document() -> utoipa::openapi::OpenApi {
         pagination::ListJson<flow_runs::RunEventJson>,
         pagination::ListJson<flow_runs::RunEffectJson>,
         usage::TokenUsageJson, usage::AgentUsageJson, usage::DayUsageJson,
+        contacts::ContactsListJson,
+        contacts::ContactItemJson,
+        contacts::ContactOriginJson,
+        contacts::ContactLetterJson,
+        contacts::ContactSyncJson,
+        contacts::ContactSourcesJson,
+        contacts::ContactSourceJson,
+        contacts::ContactDetailJson,
+        contacts::ContactOriginDetailJson,
+        contacts::ContactConversationJson,
+        contacts::ContactSyncRequest,
+        contacts::ContactSyncAcceptedJson,
     )),
     tags(
         (name = "orgs", description = "Orgs (tenants)"),
@@ -885,6 +903,7 @@ pub fn document() -> utoipa::openapi::OpenApi {
         (name = "assistant", description = "Private console assistant threads, message stream and cancellation"),
         (name = "operation", description = "Health, metrics and contract"),
         (name = "backup", description = "Export and import the organization in a single file"),
+        (name = "contacts", description = "Contacts of the organization and of each channel"),
         (name = "cluster", description = "Static routing between instances (cluster.toml)"),
         (name = "matrix", description = "Matrix module: state per org and spaces per department"),
         (name = "flows", description = "Flows: script, validation, publishing, revisions, diff and preview"),

@@ -553,6 +553,10 @@ Columns:
 | Manifests | GET | `/admin/v1/orgs/{org_id}/manifests` | exception: the CLI has no manifest command | n/a | n/a | yes |
 | Manifests | GET | `/admin/v1/orgs/{org_id}/manifests/{kind}` | exception: the CLI has no manifest command | n/a | n/a | yes |
 | Capabilities | GET | `/admin/v1/orgs/{org_id}/capabilities` | exception: the CLI has no capabilities command | n/a | n/a | yes |
+| Contacts | GET | `/admin/v1/orgs/{org_id}/contacts` | exception: the CLI has no contacts read command | n/a | n/a | yes |
+| Contacts | GET | `/admin/v1/orgs/{org_id}/contacts/sources` | exception: the CLI has no contacts read command | n/a | n/a | yes |
+| Contacts | GET | `/admin/v1/orgs/{org_id}/contacts/{contact_id}` | exception: the CLI has no contacts read command | n/a | n/a | yes |
+| Contacts | POST | `/admin/v1/orgs/{org_id}/contacts/sync` | exception: the CLI has no contacts sync command | n/a | n/a | yes |
 | Cluster | POST | `/admin/v1/cluster/reload` | exception: the CLI reads and validates the map (`poph cluster show/check`), but the reload of the live process is HTTP only | n/a | n/a | n/a |
 | Integrations | GET | `/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations` | exception: the CLI has no integration command | n/a | n/a | yes |
 | Integrations | POST | `/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations` | exception: the CLI has no integration command | n/a | yes | yes |
