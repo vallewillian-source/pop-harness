@@ -369,7 +369,10 @@ fn is_platform_route(method: &str, path: &str) -> bool {
     if method == "POST" && path == "/admin/v1/cluster/reload" {
         return true;
     }
-    false
+    matches!(
+        (method, path),
+        ("GET" | "PUT", "/admin/v1/instance/model") | ("POST", "/admin/v1/instance/model/test")
+    )
 }
 
 fn is_admin_route(method: &str, path: &str) -> bool {
@@ -543,6 +546,18 @@ mod tests {
         );
         assert_eq!(
             required_level("POST", "/admin/v1/cluster/reload"),
+            AuthLevel::Platform
+        );
+        assert_eq!(
+            required_level("GET", "/admin/v1/instance/model"),
+            AuthLevel::Platform
+        );
+        assert_eq!(
+            required_level("PUT", "/admin/v1/instance/model"),
+            AuthLevel::Platform
+        );
+        assert_eq!(
+            required_level("POST", "/admin/v1/instance/model/test"),
             AuthLevel::Platform
         );
         assert_eq!(

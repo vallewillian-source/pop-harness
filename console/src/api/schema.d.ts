@@ -20,6 +20,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/instance/model": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** `GET /admin/v1/instance/model` — effective model settings of the instance, origin and read-only flags per field, whether a key exists (never its value) and the reload state. Requires a platform identity and managed mode. */
+        get: operations["instance_model_show"];
+        /** `PUT /admin/v1/instance/model` — saves the model settings through the managed settings layer (encrypted key in `managed.json`) and requests the in-process reload. Read-only fields cannot be changed; the key is never returned, logged or audited. */
+        put: operations["instance_model_update"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/instance/model/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** `POST /admin/v1/instance/model/test` — sends one short OpenAI-compatible request with a tool definition to the candidate settings (or the effective settings when the body is empty) and returns a stable state. Internal addresses are allowed; redirects are never followed; the request has a 10 s timeout; the provider error body is never returned. */
+        post: operations["instance_model_test"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/orgs": {
         parameters: {
             query?: never;
@@ -2977,6 +3012,27 @@ export interface components {
              */
             rooms_forgotten: number;
         };
+        /** @description Effective model settings of the instance, with the origin and read-only flag of each field. */
+        EffectiveModelJson: {
+            /** @description True when an environment key or a saved key exists; never the value, a prefix or a mask. */
+            has_key: boolean;
+            /** @description True when the key comes from the environment variable named by `llm.key_env`. */
+            key_read_only: boolean;
+            /** @description Origin of the key: default, saved, file or environment. */
+            key_source: components["schemas"]["ModelSourceJson"];
+            /** @description Model name in effect. */
+            model: string;
+            /** @description True when `model` comes from poph.toml or an environment variable. */
+            model_read_only: boolean;
+            /** @description Origin of `model`: default, saved, file or environment. */
+            model_source: components["schemas"]["ModelSourceJson"];
+            /** @description Provider base address in effect. */
+            url_base: string;
+            /** @description True when `url_base` comes from poph.toml or an environment variable. */
+            url_base_read_only: boolean;
+            /** @description Origin of `url_base`: default, saved, file or environment. */
+            url_base_source: components["schemas"]["ModelSourceJson"];
+        };
         /** @description `PUT …/matrix` body. */
         EnableDisable: {
             /** @description `true` enables the module in the org (writes the backfill cutoff); `false` disables it. */
@@ -3570,6 +3626,27 @@ export interface components {
             author_name?: string | null;
             client_message_id: string;
             text: string;
+        };
+        /** @description Effective instance model settings and reload state. The key value is never part of this response. */
+        InstanceModelJson: {
+            /** @description Effective values, origins and read-only flags. */
+            effective: components["schemas"]["EffectiveModelJson"];
+            /** @description State of the in-process reload. */
+            reload: components["schemas"]["InstanceReloadJson"];
+            /** @description Saved settings (or the pending candidate while applying). */
+            saved: components["schemas"]["SavedModelJson"];
+        };
+        /** @description State of the in-process reload of the managed settings. */
+        InstanceReloadJson: {
+            /**
+             * Format: int64
+             * @description Generation of the last save, pending reload or finished reload; `0` when idle.
+             */
+            generation: number;
+            /** @description Sanitized reason when the reload was reverted; never a key or provider body. */
+            reason?: string | null;
+            /** @description `idle`, `applying`, `applied` or `reverted`. */
+            state: string;
         };
         /** @description State of an instance in the listing with `?cluster=true`. */
         InstanceStatusJson: {
@@ -4207,6 +4284,45 @@ export interface components {
              */
             uptime_seconds: number;
         };
+        /** @description Body of `PUT /admin/v1/instance/model`. */
+        ModelSettingsBody: {
+            /** @description Provider API key. Omitted or `null` keeps the saved key; an empty or blank string clears the saved key; any other value replaces it. Never returned, logged or audited. */
+            api_key?: string | null;
+            /** @description Model name. Required; when read-only it must equal the effective value. */
+            model: string;
+            /** @description Provider base address (`http://` or `https://`). Required; when read-only it must equal the effective value. */
+            url_base: string;
+        };
+        /**
+         * @description Where a field of the effective instance model settings comes from.
+         * @enum {string}
+         */
+        ModelSourceJson: "default" | "saved" | "file" | "environment";
+        /** @description Body of `POST /admin/v1/instance/model/test`. Every field is optional; an absent field uses the effective setting. */
+        ModelTestBody: {
+            /** @description Candidate API key: absent uses the effective key, an empty or blank string sends no key, any other value is sent as the candidate key. Never returned or logged. */
+            api_key?: string | null;
+            /** @description Candidate model name; absent uses the effective value. */
+            model?: string | null;
+            /** @description Candidate provider base address; absent uses the effective value. */
+            url_base?: string | null;
+        };
+        /** @description Result of the provider test, with a stable state code and safe detail; the provider body is never returned. */
+        ModelTestJson: {
+            /** @description Safe detail about the outcome; never the provider body, the URL or the key. */
+            detail?: string | null;
+            /**
+             * Format: int32
+             * @description HTTP status answered by the provider when one was received; never the provider body.
+             */
+            http_status?: number | null;
+            /** @description Message in English for the state. */
+            message: string;
+            /** @description Stable state code: `ok_with_tool`, `ok_without_tool`, `no_connection`, `key_refused`, `model_not_found`, `invalid_configuration`, `provider_error` or `invalid_response`. */
+            state: string;
+            /** @description True when the model answered with a tool call. */
+            tool_called: boolean;
+        };
         NodeCountJson: {
             /** Format: int64 */
             count: number;
@@ -4413,6 +4529,15 @@ export interface components {
         };
         ReactionsBatchJson: {
             items: components["schemas"]["MessageReactionsJson"][];
+        };
+        /** @description Saved model settings of `managed.json`, including the pending candidate while a reload is applying. */
+        SavedModelJson: {
+            /** @description True when a saved key exists; never the value. */
+            has_key: boolean;
+            /** @description Saved model name; empty when nothing is saved. */
+            model: string;
+            /** @description Saved provider base address; empty when nothing is saved. */
+            url_base: string;
         };
         /** @description Body with a script: `validate` and `format`. */
         ScriptData: {
@@ -4732,6 +4857,191 @@ export interface operations {
             };
             /** @description org token (the reload requires a global token) */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    instance_model_show: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Effective instance model settings, sources, read-only flags and reload state */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstanceModelJson"];
+                };
+            };
+            /** @description No token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Org token or insufficient level (requires a platform identity) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server not running in managed mode (`managed_mode_required`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    instance_model_update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModelSettingsBody"];
+            };
+        };
+        responses: {
+            /** @description Settings accepted; the response carries the effective view and the reload state (applying until the server finishes reloading) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstanceModelJson"];
+                };
+            };
+            /** @description Invalid value (validation_error: URL, model, key header) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Org token or insufficient level (requires a platform identity) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Read-only field (`read_only_field`), reload in progress (`reload_in_progress`) or server not in managed mode (`managed_mode_required`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Body above 16 KiB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    instance_model_test: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ModelTestBody"];
+            };
+        };
+        responses: {
+            /** @description Provider test state and safe detail (`ok_with_tool`, `ok_without_tool`, `no_connection`, `key_refused`, `model_not_found`, `invalid_configuration`, `provider_error`, `invalid_response`) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelTestJson"];
+                };
+            };
+            /** @description Invalid JSON body (`invalid_request`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description No token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Org token or insufficient level (requires a platform identity) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Server not running in managed mode (`managed_mode_required`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Body above 16 KiB */
+            413: {
                 headers: {
                     [name: string]: unknown;
                 };

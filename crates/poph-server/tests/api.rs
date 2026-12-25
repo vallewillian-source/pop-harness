@@ -1255,6 +1255,9 @@ async fn openapi_is_valid_and_covers_every_route() {
         ("/healthz", "get"),
         ("/metrics", "get"),
         ("/admin/v1/ui-config", "get"),
+        ("/admin/v1/instance/model", "get"),
+        ("/admin/v1/instance/model", "put"),
+        ("/admin/v1/instance/model/test", "post"),
     ];
     for (path, method) in expected {
         let operation = &document["paths"][path][method];
@@ -2030,6 +2033,11 @@ async fn all_openapi_writes_require_audit_coverage() {
         (
             "post".to_owned(),
             "/admin/v1/orgs/{org_id}/contacts/sync".to_owned(),
+        ),
+        ("put".to_owned(), "/admin/v1/instance/model".to_owned()),
+        (
+            "post".to_owned(),
+            "/admin/v1/instance/model/test".to_owned(),
         ),
     ]);
     let mut published = BTreeSet::new();
@@ -5541,6 +5549,13 @@ async fn api_docs_cover_all_published_routes() {
     const INSTANCE_GLOBALS: &[(&str, &str)] = &[
         ("post", "/admin/v1/cluster/reload"),
         ("get", "/admin/v1/ui-config"),
+        ("get", "/admin/v1/instance/model"),
+        ("put", "/admin/v1/instance/model"),
+        ("post", "/admin/v1/instance/model/test"),
+    ];
+    const AUDITED_INSTANCE_GLOBALS: &[(&str, &str)] = &[
+        ("put", "/admin/v1/instance/model"),
+        ("post", "/admin/v1/instance/model/test"),
     ];
     let methods = ["get", "post", "put", "patch", "delete"];
     let mut lines: Vec<Row> = Vec::new();
@@ -5635,9 +5650,12 @@ async fn api_docs_cover_all_published_routes() {
         let write = matches!(line.method.as_str(), "post" | "put" | "patch" | "delete")
             && !so_calcula
             && !audit_exempt;
+        let audited_instance_global = AUDITED_INSTANCE_GLOBALS
+            .iter()
+            .any(|(method, route)| *method == line.method && *route == line.route);
         assert_eq!(
             line.audit,
-            if write && !instance_global {
+            if write && (!instance_global || audited_instance_global) {
                 "yes"
             } else {
                 "n/a"

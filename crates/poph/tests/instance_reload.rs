@@ -1781,3 +1781,82 @@ async fn malformed_provider_settings_roll_back_and_previous_model_answers() {
     assert!(!stopped.contains("newline-key-sentinel"));
     let _ = fs::remove_dir_all(&root);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn model_api_put_reloads_managed_server_in_process() {
+    let root = temp_root("model-api");
+    let port = free_port();
+    let seeded = seed_database(&root, "model-api");
+    write_config(&root, port, &seeded, None);
+    let (llm_url, llm) = FakeLlm::start("ok reply", None).await;
+    let mut server = TestServer::spawn(&root, port, &[]);
+    server.wait_healthy().await;
+    let token = fs::read_to_string(root.join("data/first-admin-token"))
+        .expect("reads the token")
+        .trim()
+        .to_owned();
+    let key = "api-model-key-sentinel-31aa";
+    let base = format!("http://127.0.0.1:{port}");
+
+    let put = server
+        .client
+        .put(format!("{base}/admin/v1/instance/model"))
+        .bearer_auth(&token)
+        .json(&json!({
+            "url_base": llm_url,
+            "model": "api-model",
+            "api_key": key
+        }))
+        .send()
+        .await
+        .expect("PUT instance model");
+    assert_eq!(put.status(), StatusCode::OK);
+    let put_text = put.text().await.expect("PUT body");
+    assert!(!put_text.contains(key), "PUT response leaked the key");
+    let put_body: Value = serde_json::from_str(&put_text).expect("PUT JSON");
+    assert_eq!(put_body["reload"]["state"], "applying");
+    assert_eq!(put_body["reload"]["generation"], 1);
+    assert_eq!(put_body["saved"]["has_key"], true);
+
+    server.wait_applied(1).await;
+    server.wait_healthy().await;
+
+    let get = server
+        .client
+        .get(format!("{base}/admin/v1/instance/model"))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .expect("GET instance model");
+    assert_eq!(get.status(), StatusCode::OK);
+    let get_text = get.text().await.expect("GET body");
+    assert!(!get_text.contains(key), "GET response leaked the key");
+    let get_body: Value = serde_json::from_str(&get_text).expect("GET JSON");
+    assert_eq!(get_body["reload"]["state"], "applied");
+    assert_eq!(get_body["reload"]["generation"], 1);
+    assert_eq!(get_body["effective"]["url_base"], llm_url);
+    assert_eq!(get_body["effective"]["model"], "api-model");
+    assert_eq!(get_body["effective"]["has_key"], true);
+    assert_eq!(get_body["effective"]["url_base_source"], "saved");
+    assert_eq!(get_body["effective"]["key_source"], "saved");
+    assert_eq!(get_body["saved"]["url_base"], llm_url);
+    assert_eq!(get_body["saved"]["model"], "api-model");
+    assert_eq!(get_body["saved"]["has_key"], true);
+    let managed = server.managed_raw();
+    assert!(!managed.contains(key), "managed.json leaked the key");
+    assert!(managed.contains("api-model"));
+    assert!(managed.contains(&llm_url));
+    assert_eq!(llm.calls(), 0);
+
+    let logs = server.stop();
+    assert!(!logs.contains(key), "logs leaked the key: {logs}");
+    assert!(
+        logs.contains("instance model settings saved; reload requested"),
+        "the API save was not logged: {logs}"
+    );
+    assert!(
+        logs.contains("instance settings applied; server restarted"),
+        "the in-process reload was not logged: {logs}"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
