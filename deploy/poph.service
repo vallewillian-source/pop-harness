@@ -1,0 +1,26 @@
+[Unit]
+Description=POP Harness server
+After=network.target
+Wants=network.target
+
+[Service]
+Type=simple
+User=poph
+Group=poph
+WorkingDirectory=/var/lib/poph
+StateDirectory=poph
+EnvironmentFile=-/etc/poph/poph.env
+ExecStart=/opt/poph/bin/poph serve --managed
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/poph
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+
+[Install]
+WantedBy=multi-user.target

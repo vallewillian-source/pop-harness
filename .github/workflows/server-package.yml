@@ -1,0 +1,261 @@
+name: Server package
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/server-package.yml
+      - scripts/build-dist.sh
+      - scripts/server-smoke.mjs
+      - deploy/poph.service
+      - LICENSE
+      - THIRD_PARTY_NOTICES.md
+      - Cargo.toml
+      - Cargo.lock
+      - crates/**
+      - console/**
+
+concurrency:
+  group: server-package-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_PROFILE_TEST_DEBUG: "0"
+  CARGO_PROFILE_RELEASE_DEBUG: "0"
+
+jobs:
+  package:
+    name: Server package (${{ matrix.arch }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            arch: x64
+          - os: ubuntu-24.04-arm
+            arch: arm64
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: server-package-${{ matrix.arch }}
+          cache-on-failure: true
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.18
+          cache: pnpm
+          cache-dependency-path: console/pnpm-lock.yaml
+      - name: Console dependencies
+        run: pnpm --dir console install --frozen-lockfile
+      - name: Console bundle
+        run: pnpm --dir console build
+      - name: Build the server package
+        shell: bash
+        run: |
+          rm -rf target/dist
+          bash scripts/build-dist.sh --server
+      - name: Resolve the package folder
+        id: pkg
+        shell: bash
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -- target/dist/pop-harness-server-*-linux-"${ARCH}"
+          test -d "$1" || { echo "package folder not found: $1"; exit 1; }
+          test -f "${1}.tar.gz" || { echo "tarball not found: ${1}.tar.gz"; exit 1; }
+          echo "folder=$1" >> "$GITHUB_OUTPUT"
+          tar -tzf "${1}.tar.gz"
+      - name: Verify checksums and version
+        shell: bash
+        env:
+          FOLDER: ${{ steps.pkg.outputs.folder }}
+        run: |
+          ls -l "$FOLDER"
+          (cd "$FOLDER" && sha256sum -c SHA256SUMS)
+          "$FOLDER/poph" --version
+      - name: Server smoke on the packaged binary
+        shell: bash
+        env:
+          FOLDER: ${{ steps.pkg.outputs.folder }}
+        run: |
+          node scripts/server-smoke.mjs --poph "$FOLDER/poph" --extractor-check --skip-model --out server-smoke-results
+          cat server-smoke-results/results.json
+      - name: Upload the server package
+        uses: actions/upload-artifact@v4
+        with:
+          name: pop-harness-server-${{ matrix.arch }}
+          path: ${{ steps.pkg.outputs.folder }}.tar.gz
+          retention-days: 14
+  install-check:
+    name: Install check (${{ matrix.label }})
+    needs: package
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            arch: x64
+            platform: linux/amd64
+            image: ubuntu:22.04
+            label: ubuntu-22.04-x64
+          - os: ubuntu-22.04
+            arch: x64
+            platform: linux/amd64
+            image: debian:12
+            label: debian-12-x64
+          - os: ubuntu-24.04-arm
+            arch: arm64
+            platform: linux/arm64
+            image: ubuntu:24.04
+            label: ubuntu-24.04-arm64
+    steps:
+      - name: Download the server package
+        uses: actions/download-artifact@v4
+        with:
+          pattern: pop-harness-server-${{ matrix.arch }}
+          path: downloaded
+          merge-multiple: true
+      - name: Install in a clean container
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          IMAGE: ${{ matrix.image }}
+        run: |
+          cat > install-check.sh <<'EOS'
+          set -euo pipefail
+          tarball="$(ls /work/downloaded/*.tar.gz | head -n 1)"
+          mkdir -p /tmp/pkg
+          tar -xzf "$tarball" -C /tmp/pkg --strip-components=1
+          cd /tmp/pkg
+          sha256sum -c SHA256SUMS
+          id poph >/dev/null 2>&1 || useradd --system --home-dir /var/lib/poph --shell /usr/sbin/nologin poph
+          install -d -m 0755 /opt/poph/bin /etc/poph /etc/systemd/system
+          install -m 0755 poph poph-extractor /opt/poph/bin/
+          install -m 0644 poph.service /etc/systemd/system/poph.service
+          install -d -o poph -g poph -m 0755 /var/lib/poph
+          /opt/poph/bin/poph --version
+          if ! command -v systemd-analyze >/dev/null 2>&1; then
+            apt-get update
+            apt-get install -y systemd
+          fi
+          systemd-analyze verify /etc/systemd/system/poph.service
+          reply="$(/opt/poph/bin/poph-extractor 2>/dev/null || true)"
+          case "$reply" in
+            *'"ok":false'*) ;;
+            *) echo "poph-extractor did not answer as expected: $reply" >&2; exit 1 ;;
+          esac
+          echo "install check ok"
+          EOS
+          docker run --rm --platform "$PLATFORM" -v "$PWD:/work" "$IMAGE" bash /work/install-check.sh
+  sign:
+    name: Server package signatures
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    needs: package
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Import the release signing key
+        id: key
+        shell: bash
+        env:
+          GPG_SIGNING_PRIVATE_KEY: ${{ secrets.GPG_SIGNING_PRIVATE_KEY }}
+        run: |
+          test -n "$GPG_SIGNING_PRIVATE_KEY" || { echo "GPG_SIGNING_PRIVATE_KEY secret is empty"; exit 1; }
+          gnupghome="$(mktemp -d)"
+          chmod 700 "$gnupghome"
+          echo "GNUPGHOME=$gnupghome" >> "$GITHUB_ENV"
+          printf '%s' "$GPG_SIGNING_PRIVATE_KEY" | GNUPGHOME="$gnupghome" gpg --batch --import
+          fingerprint="$(GNUPGHOME="$gnupghome" gpg --batch --with-colons --list-secret-keys | awk -F: '$1 == "fpr" { print $10; exit }')"
+          test -n "$fingerprint" || { echo "no secret key imported"; exit 1; }
+          test "$fingerprint" = "3D7AFBF698C4756187B1607B18EC990C79A08AFB" || { echo "unexpected signing fingerprint"; exit 1; }
+          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+          echo "signing fingerprint $fingerprint"
+      - name: Download the server packages
+        uses: actions/download-artifact@v4
+        with:
+          pattern: pop-harness-server-*
+          path: downloaded
+          merge-multiple: false
+      - name: Collect the tarballs and write SHA256SUMS
+        shell: bash
+        run: |
+          mkdir -p signing
+          for arch in x64 arm64; do
+            found="$(find downloaded -type f -name "pop-harness-server-*-linux-${arch}.tar.gz" -print -quit)"
+            test -n "$found" || { echo "missing tarball for ${arch}"; exit 1; }
+            cp "$found" "signing/"
+          done
+          ls -l signing
+          (cd signing && sha256sum pop-harness-server-*-linux-x64.tar.gz pop-harness-server-*-linux-arm64.tar.gz | LC_ALL=C sort -k 2 > SHA256SUMS)
+          cat signing/SHA256SUMS
+      - name: Sign SHA256SUMS and the tarballs
+        shell: bash
+        env:
+          GPG_SIGNING_PASSPHRASE: ${{ secrets.GPG_SIGNING_PASSPHRASE }}
+          SIGNING_FINGERPRINT: ${{ steps.key.outputs.fingerprint }}
+        run: |
+          test -n "$GPG_SIGNING_PASSPHRASE" || { echo "GPG_SIGNING_PASSPHRASE secret is empty"; exit 1; }
+          test -n "$SIGNING_FINGERPRINT" || { echo "signing fingerprint is empty"; exit 1; }
+          for file in signing/SHA256SUMS signing/*.tar.gz; do
+            gpg --batch --yes --pinentry-mode loopback --passphrase "$GPG_SIGNING_PASSPHRASE" --local-user "$SIGNING_FINGERPRINT" --armor --detach-sign --output "${file}.asc" "$file"
+          done
+          ls -l signing
+      - name: Verify the signatures with the public key
+        shell: bash
+        run: |
+          verifyhome="$(mktemp -d)"
+          chmod 700 "$verifyhome"
+          GNUPGHOME="$verifyhome" gpg --batch --import keys/pop-harness-release-signing.asc
+          for asc in signing/*.asc; do
+            file="${asc%.asc}"
+            if ! output="$(GNUPGHOME="$verifyhome" gpg --batch --verify "$asc" "$file" 2>&1)"; then
+              printf '%s\n' "$output"
+              echo "verification failed for $file"
+              exit 1
+            fi
+            printf '%s\n' "$output"
+            printf '%s\n' "$output" | grep -q "Good signature" || { echo "no good signature for $file"; exit 1; }
+          done
+          (cd signing && sha256sum -c SHA256SUMS)
+      - name: Upload the signatures
+        uses: actions/upload-artifact@v4
+        with:
+          name: pop-harness-server-signatures
+          path: |
+            signing/SHA256SUMS
+            signing/SHA256SUMS.asc
+            signing/pop-harness-server-*.tar.gz.asc
+          retention-days: 14
+      - name: Signing summary
+        shell: bash
+        env:
+          SIGNING_FINGERPRINT: ${{ steps.key.outputs.fingerprint }}
+        run: |
+          {
+            echo "### Server package signatures"
+            echo ""
+            echo "- Signing fingerprint: \`${SIGNING_FINGERPRINT}\`"
+            echo "- Signatures artifact: \`pop-harness-server-signatures\`"
+            echo ""
+            echo '```'
+            ls -1 signing
+            cat signing/SHA256SUMS
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
