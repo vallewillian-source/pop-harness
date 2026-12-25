@@ -8,6 +8,7 @@ const BODY = {
     llm: { configured: true, default_model: "gemini-3.8-flash-tiered" },
     search: { ready: false },
     handoff: { native_tool: true },
+    contacts: { available: true },
 };
 
 describe("capabilities", () => {

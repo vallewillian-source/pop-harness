@@ -79,6 +79,7 @@ describe("AgentAdvancedTab instance default", () => {
                     llm: { configured: true, default_model: "gemini-instance-default" },
                     search: { ready: true },
                     handoff: { native_tool: true },
+                    contacts: { available: true },
                 },
             })
             .install();
@@ -101,6 +102,7 @@ describe("AgentAdvancedTab instance default", () => {
                     llm: { configured: true, default_model: "gemini-instance-default" },
                     search: { ready: true },
                     handoff: { native_tool: true },
+                    contacts: { available: true },
                 },
             })
             .install();

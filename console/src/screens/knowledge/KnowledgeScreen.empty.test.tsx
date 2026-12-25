@@ -148,6 +148,7 @@ describe("knowledge empty state", () => {
                     llm: { configured: true, default_model: "model-a" },
                     search: { ready: false },
                     handoff: { native_tool: true },
+                    contacts: { available: true },
                 },
             })
             .install();

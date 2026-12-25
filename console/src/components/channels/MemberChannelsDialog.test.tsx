@@ -135,6 +135,7 @@ function serve(world: World, hooks: ServerHooks = {}): FakeServer {
                     llm: { configured: false, default_model: "" },
                     search: { ready: false },
                     handoff: { native_tool: false },
+                    contacts: { available: true },
                 },
             };
         }

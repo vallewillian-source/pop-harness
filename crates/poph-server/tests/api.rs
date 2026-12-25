@@ -1680,6 +1680,7 @@ const ROUTES_WITHOUT_ORG_AUDIT: &[(&str, &str)] = &[
         "delete",
         "/admin/v1/orgs/{org_id}/push/subscriptions/{subscription_id}",
     ),
+    ("post", "/admin/v1/orgs/{org_id}/contacts/sync"),
 ];
 
 #[tokio::test]
@@ -2025,6 +2026,10 @@ async fn all_openapi_writes_require_audit_coverage() {
         (
             "delete".to_owned(),
             "/admin/v1/orgs/{org_id}/push/subscriptions/{subscription_id}".to_owned(),
+        ),
+        (
+            "post".to_owned(),
+            "/admin/v1/orgs/{org_id}/contacts/sync".to_owned(),
         ),
     ]);
     let mut published = BTreeSet::new();
@@ -4387,6 +4392,10 @@ async fn org_isolation_covers_all_published_operations() {
         ("get", "/admin/v1/orgs/{org_id}/manifests"),
         ("get", "/admin/v1/orgs/{org_id}/manifests/{kind}"),
         ("get", "/admin/v1/orgs/{org_id}/capabilities"),
+        ("get", "/admin/v1/orgs/{org_id}/contacts"),
+        ("get", "/admin/v1/orgs/{org_id}/contacts/sources"),
+        ("get", "/admin/v1/orgs/{org_id}/contacts/{contact_id}"),
+        ("post", "/admin/v1/orgs/{org_id}/contacts/sync"),
         ("get", "/admin/v1/orgs/{org_id}/tokens"),
         ("post", "/admin/v1/orgs/{org_id}/tokens"),
         ("get", "/admin/v1/orgs/{org_id}/tokens/{token_id}"),

@@ -14,6 +14,7 @@ function capabilities(searchReady: boolean) {
         llm: { configured: true, default_model: "model-a" },
         search: { ready: searchReady },
         handoff: { native_tool: true },
+        contacts: { available: true },
     };
 }
 

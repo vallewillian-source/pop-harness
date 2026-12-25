@@ -253,7 +253,8 @@ async fn capabilities_without_engine_report_not_configured_and_require_a_token()
         json!({
             "llm": { "configured": false, "default_model": "deepseek/deepseek-v4.1-flash" },
             "search": { "ready": false },
-            "handoff": { "native_tool": false }
+            "handoff": { "native_tool": false },
+            "contacts": { "available": true }
         })
     );
 }
@@ -276,7 +277,8 @@ async fn capabilities_of_unconfigured_instance_report_false_and_empty_default_mo
         json!({
             "llm": { "configured": false, "default_model": "" },
             "search": { "ready": false },
-            "handoff": { "native_tool": false }
+            "handoff": { "native_tool": false },
+            "contacts": { "available": true }
         })
     );
 }
@@ -302,7 +304,8 @@ async fn capabilities_with_engine_without_search_report_configured_and_not_ready
         json!({
             "llm": { "configured": true, "default_model": "deepseek/deepseek-v4.1-flash" },
             "search": { "ready": false },
-            "handoff": { "native_tool": true }
+            "handoff": { "native_tool": true },
+            "contacts": { "available": true }
         })
     );
 

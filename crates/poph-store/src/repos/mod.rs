@@ -17,6 +17,7 @@ mod boxes;
 mod cart;
 mod cases;
 mod categories;
+mod contact_read;
 mod contacts;
 mod conversations;
 mod department_invites;
@@ -78,6 +79,9 @@ pub use boxes::{
 pub use cart::{CartItem, CartSummary, Carts, LIMIT_QUANTITY};
 pub use cases::{Cases, REASON_ABANDONMENT_SERVICE};
 pub use categories::Categories;
+pub use contact_read::{
+    ContactConversationAccess, ContactConversationItem, ContactDetail, ContactOriginDetail,
+};
 pub use contacts::{
     AddressBookName, ContactAccess, ContactBatchReport, ContactLetter, ContactList,
     ContactListFilter, ContactListItem, ContactObservation, ContactOrigin, ContactSyncState,

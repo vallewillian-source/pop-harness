@@ -45,6 +45,7 @@ describe("CompanyAiTab instance default", () => {
                     llm: { configured: true, default_model: "gemini-instance-default" },
                     search: { ready: true },
                     handoff: { native_tool: true },
+                    contacts: { available: true },
                 },
             })
             .respond("GET", `/admin/v1/orgs/${ORG}/agents`, {

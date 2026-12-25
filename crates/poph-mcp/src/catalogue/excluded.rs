@@ -1,6 +1,6 @@
 pub type Exclusion = (&'static str, &'static str, &'static str);
 
-pub const EXCLUSIONS: [Exclusion; 49] = [
+pub const EXCLUSIONS: [Exclusion; 53] = [
     (
         "GET",
         "/admin/v1/orgs/{org_id}/mcp",
@@ -245,6 +245,22 @@ pub const EXCLUSIONS: [Exclusion; 49] = [
         "POST",
         "/admin/v1/orgs/{org_id}/tokens",
         "A token secret must never pass through a model; MCP keys are created in the Console or CLI",
+    ),
+    ("GET", "/admin/v1/orgs/{org_id}/contacts", "personal data"),
+    (
+        "GET",
+        "/admin/v1/orgs/{org_id}/contacts/sources",
+        "personal data",
+    ),
+    (
+        "GET",
+        "/admin/v1/orgs/{org_id}/contacts/{contact_id}",
+        "personal data",
+    ),
+    (
+        "POST",
+        "/admin/v1/orgs/{org_id}/contacts/sync",
+        "personal data",
     ),
 ];
 
