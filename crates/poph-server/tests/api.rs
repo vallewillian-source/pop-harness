@@ -1696,6 +1696,7 @@ async fn all_openapi_writes_require_audit_coverage() {
     assert_eq!(status, StatusCode::OK);
     let expected: BTreeSet<_> = [
         ("post", "/admin/v1/orgs"),
+        ("post", "/admin/v1/orgs/example"),
         ("patch", "/admin/v1/orgs/{org_id}"),
         ("delete", "/admin/v1/orgs/{org_id}"),
         ("post", "/admin/v1/orgs/{org_id}/agents"),
@@ -4045,6 +4046,7 @@ async fn org_isolation_covers_all_published_operations() {
         .request(Method::GET, "/openapi.json", "", None, None)
         .await;
     let expected: &[(&str, &str)] = &[
+        ("post", "/admin/v1/orgs/example"),
         ("get", "/admin/v1/orgs/{org_id}"),
         ("delete", "/admin/v1/orgs/{org_id}"),
         ("patch", "/admin/v1/orgs/{org_id}"),

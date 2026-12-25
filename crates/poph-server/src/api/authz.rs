@@ -363,7 +363,7 @@ fn is_personal_read_route(method: &str, path: &str) -> bool {
 }
 
 fn is_platform_route(method: &str, path: &str) -> bool {
-    if method == "POST" && path == "/admin/v1/orgs" {
+    if method == "POST" && matches!(path, "/admin/v1/orgs" | "/admin/v1/orgs/example") {
         return true;
     }
     if method == "POST" && path == "/admin/v1/cluster/reload" {
@@ -542,6 +542,10 @@ mod tests {
         );
         assert_eq!(
             required_level("POST", "/admin/v1/orgs"),
+            AuthLevel::Platform
+        );
+        assert_eq!(
+            required_level("POST", "/admin/v1/orgs/example"),
             AuthLevel::Platform
         );
         assert_eq!(

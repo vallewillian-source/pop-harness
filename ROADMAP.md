@@ -18,7 +18,7 @@ the binary yet; the landed ones stay listed with `[x]` until this section is pru
       `first-admin-token` (mode 0600), the Console accepts it, the model is configured through `.env` or
       `poph.toml`, and the assistant answers in its Test tab. See
       [`docs/getting-started/server.md`](docs/getting-started/server.md#first-answer-in-the-console). The
-      browser-based model setup and the example company are still open (below).
+      browser-based model setup and the Console screens for the example company are still open (below).
 - [x] **WhatsApp with a real number.** Proven in production through the standard stack since 2026-12-21. The
       guide covers the package and coexistence with n8n: [`docs/getting-started/whatsapp.md`](docs/getting-started/whatsapp.md);
       the client contract and the optional `websocket` inbound mode are in
@@ -44,9 +44,9 @@ the binary yet; the landed ones stay listed with `[x]` until this section is pru
 - [ ] **Console:** Flows and Cases screens (`poph flow` and `poph case` cover Flows and Cases from the
       terminal).
 - [ ] **Browser first-run setup:** configure the model from the Console (address, model and key with a test
-      call), reload the server without a terminal restart, and create the example company with suggested
-      questions. Today the model is configured through environment variables or `poph.toml`; the example
-      company is not in the release yet.
+      call), reload the server without a terminal restart, and the Console screens for the example company
+      with suggested questions. The example company API already exists (`POST /admin/v1/orgs/example`); today
+      the model is configured through environment variables or `poph.toml`.
 - [x] **Console outside the monorepo:** the design-system package installs from the public npm registry.
 
 ## Before `1.0`

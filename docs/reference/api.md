@@ -274,6 +274,7 @@ The Console and the scripts match by `code`, never by `message`.
 | Method | Route | Token | Observation |
 | --- | --- | --- | --- |
 | GET/POST | `/admin/v1/orgs` | global creates; org lists only its own | |
+| POST | `/admin/v1/orgs/example` | **global** | Creates the example company (fictional store with one assistant, articles, products and three suggested questions) through the backup import; repeated calls return it without duplicating |
 | GET/PATCH/DELETE | `/admin/v1/orgs/{org_id}` | global; org on its own | `DELETE` with agents asks for `force` |
 | GET/POST | `/admin/v1/orgs/{org_id}/tokens` | Admin route: org Admin on its own org; global on any org | `POST` returns the value **once**; body accepts optional `access_level` and `audience`; an org Admin creates `mcp` keys only, `api` keys remain global-only; `GET` lists (filters with `audience=api` or `audience=mcp`) |
 | GET/DELETE | `/admin/v1/orgs/{org_id}/tokens/{token_id}` | Admin route: org Admin on its own org; global on any org | `GET` returns `access_level` and `audience`; `DELETE` revokes (org Admin revokes own-org `mcp` keys only, `api` keys remain global-only) |
@@ -497,6 +498,7 @@ Columns:
 | --- | --- | --- | --- | --- | --- | --- |
 | Organisations | GET | `/admin/v1/orgs` | yes | n/a | n/a | yes |
 | Organisations | POST | `/admin/v1/orgs` | yes | n/a | yes | yes |
+| Example org | POST | `/admin/v1/orgs/example` | exception: the CLI has no example org command | n/a | yes | yes |
 | Organisations | GET | `/admin/v1/orgs/{org_id}` | yes | n/a | n/a | yes |
 | Organisations | PATCH | `/admin/v1/orgs/{org_id}` | yes | yes | yes | yes |
 | Organisations | DELETE | `/admin/v1/orgs/{org_id}` | yes | n/a | yes | yes |
@@ -1592,6 +1594,77 @@ Two routes for the Console to close the operation part. The **file format is the
 ```
 
 - The import is audited (`backup_import`); the export is a read and generates no record.
+
+## Example company — `POST /admin/v1/orgs/example`
+
+Creates a fictional English bicycle store (`Aurora Bikes Store`, slug `aurora-bikes`) with one department
+(`Human Support`), one active assistant (`Ava`, human handoff enabled to that department), two product
+categories, six products with their own dollar price text (for example `US$ 89.00` for the `Trail Helmet`),
+one knowledge group and six articles. The store comes from the embedded backup asset
+`crates/poph-server/assets/example-org.json` (`poph-backup-org` format, version 2) and is written by the same
+import mechanism as `POST …/backup/import` (the store import of the snapshot into a new org), without any
+side route into the tables.
+
+- **Access:** global token only. Without a token `401 unauthorized`; an organization token receives
+  `403 forbidden` (the same rule as `POST /admin/v1/orgs`).
+- **What the call does:** imports the asset into a new organization. The organization row gets a fresh
+  UUID v7 id, current creation and update timestamps and `external_tenant_id = "pop-harness-example-store"`;
+  the assistant, articles, products, department and categories keep the fixed ids of the asset. Conflicts
+  with an org that already uses the slug, an id or a natural key answer `409 conflict` before writing
+  anything (`details.conflicts` carries up to five items).
+- **Idempotent:** the example organization is recognized by
+  `external_tenant_id = "pop-harness-example-store"`. A repeated call finds it and answers `200` with
+  `created: false` and the same org id; it creates no second org, assistant, article or product and keeps
+  whatever the organization changed since creation (name, for example). The creation answers `201` with
+  `created: true`.
+- **Index ready on return:** before answering, the org's knowledge base and product catalog are synchronized
+  through the same reindex as the backup import (the call waits for it). With the embedding model installed,
+  the answer carries the passage counts. Without the embedding model the organization is still created and
+  `notice` says the index stayed pending (run `poph kb reindex` and `poph product reindex` after installing
+  the model, or repeat the call); `index` comes out with zero passages.
+- **Suggested questions:** the response carries `suggested_questions`, three strings in order: one answered
+  by an article (`How long is the frame warranty on a bicycle from Aurora Bikes Store?`), one by a product
+  (`How much does the Trail Helmet cost?`) and one that asks for a human handoff
+  (`I want to speak to a human agent right now. Please transfer me.`).
+- **Deletion and creation again:** the normal organization deletion applies (`DELETE
+  /admin/v1/orgs/{org_id}`; with the assistant present it requires `?force=true`, otherwise `409`). After the
+  deletion, calling this route again creates a new organization with a new id and the complete example
+  content; nothing from the previous organization remains.
+- **Audit:** the creation registers `create_example` on entity `org` with the org id, by the administrative
+  actor; the repeated call writes no audit record. No token or secret enters the response or the audit.
+- **Response (`201` created, `200` already existed):**
+
+```json
+{
+  "org": {
+    "id": "019b…",
+    "name": "Aurora Bikes Store",
+    "slug": "aurora-bikes",
+    "status": "active",
+    "config": {},
+    "external_tenant_id": "pop-harness-example-store",
+    "version": 1,
+    "created_at": 1798200000000,
+    "updated_at": 1798200000000,
+    "agents_active_count": 1
+  },
+  "created": true,
+  "suggested_questions": [
+    "How long is the frame warranty on a bicycle from Aurora Bikes Store?",
+    "How much does the Trail Helmet cost?",
+    "I want to speak to a human agent right now. Please transfer me."
+  ],
+  "index": {
+    "knowledge_base": { "agents": 1, "passages": 6 },
+    "products": { "passages": 6 }
+  },
+  "notice": null
+}
+```
+
+- **Why panel:** the reason of an answer (retrieved passages, tool calls, timings) is read from the agent's
+  Test chat turn (`GET …/agents/{agent_id}/test-chat/{conversation_id}`) and appears in **Why →** there; the
+  Console inbox conversations do not show that panel.
 
 ## Org-level integrations and channels without an assistant
 

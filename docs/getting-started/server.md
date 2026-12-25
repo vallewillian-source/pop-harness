@@ -395,8 +395,10 @@ Use a common provider for a reliable launch; full tables and context-length meas
 With the example setup, adding a snippet such as *Shipping policy — Orders ship within 2 business days.* and asking
 *When do orders ship?* produces the model's answer and **Consulted 1 snippet**. Without a model the turn ends with
 **The assistant could not answer**; a wrong key or unreachable endpoint fails with the provider error in **Why →**.
-The example company and the browser-based first-run flow are planned for a later release; the path above is what
-this release offers.
+The browser-based first-run flow and the Console screens for the example company are planned for a later release;
+the example company can already be created with `POST /admin/v1/orgs/example` (a fictional store with an
+assistant, articles, products and three suggested questions), and the path above is what this release offers in
+the Console.
 
 ## Update and back up
 
@@ -440,4 +442,4 @@ Allow inbound 80/tcp and 443/tcp (and SSH 22/tcp) in the firewall; keep 7480 clo
 - **Not executed here:** a real `systemctl enable --now` installation (the unit was checked with `systemd-analyze verify` inside a root filesystem with the binaries installed), the ARM64 package and a public ACME certificate for a real DNS name. The Caddyfile example was validated with `caddy validate`; the proxy was exercised with an internal certificate.
 - **PostgreSQL restore** was verified into a fresh database from the dump; do not load it into a database that already has tables.
 - **Local models:** only `qwen3.5:2b` and `qwen3.5:0.8b` were measured; neither was reliable on all six questions, and `qwen3.5:4b`, `qwen3.5:9b` and CPU-only inference were not measured.
-- **Model configuration:** this release reads the model from `.env`/environment and `poph.toml`; browser editing and the example company are not part of it. No real QR pairing was repeated for this page; see [WhatsApp and n8n](whatsapp.md).
+- **Model configuration:** this release reads the model from `.env`/environment and `poph.toml`; browser editing and the Console screens for the example company are not part of it (the example company API route `POST /admin/v1/orgs/example` exists). No real QR pairing was repeated for this page; see [WhatsApp and n8n](whatsapp.md).

@@ -772,6 +772,7 @@ fn cases() -> Vec<IsolationCase> {
     vec![
         isolation_case("get", "/admin/v1/orgs", Empty),
         isolation_case("post", "/admin/v1/orgs", Json(r#"{"name":"Invadido"}"#)),
+        isolation_case("post", "/admin/v1/orgs/example", Empty),
         isolation_case("get", ORG, Empty),
         isolation_case("patch", ORG, Json(r#"{"name":"Invadido"}"#)),
         isolation_case("delete", ORG, Empty),
