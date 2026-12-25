@@ -3,10 +3,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::Json;
-use axum::body::Bytes;
-use axum::extract::rejection::BytesRejection;
+use axum::body::{Body, Bytes};
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
+use futures::StreamExt;
 use poph_evolution::webhook::{
     Decision, Policy, ReactionEvent, ReceivedEntry, SECRET_HEADER, check_secret, interpret_media,
 };
@@ -508,7 +508,12 @@ pub async fn register_webhook(
     client
         .set_webhook(
             &url,
-            &["MESSAGES_UPSERT", "CONNECTION_UPDATE", "QRCODE_UPDATED"],
+            &[
+                "MESSAGES_UPSERT",
+                "CONNECTION_UPDATE",
+                "QRCODE_UPDATED",
+                "CONTACTS_UPSERT",
+            ],
             &[(SECRET_HEADER.to_owned(), secret.expose().clone())],
         )
         .await?;
@@ -751,7 +756,7 @@ pub async fn receive(
     State(state): State<ServerState>,
     Path((org_id, instance)): Path<(String, String)>,
     headers: HeaderMap,
-    body: Result<Bytes, BytesRejection>,
+    body: Body,
 ) -> Result<Json<Value>, ApiError> {
     let mut channel = state
         .whatsapp_resolver()
@@ -780,8 +785,7 @@ pub async fn receive(
         ));
     }
 
-    let body =
-        body.map_err(|_| ApiError::invalid("invalid webhook body or larger than the 1 MB limit"))?;
+    let body = read_webhook_body(body, crate::contact_sync::CONTACT_EVENT_BODY_CAP).await?;
     let value: Value =
         serde_json::from_slice(&body).map_err(|_| ApiError::invalid("webhook body is not JSON"))?;
     if !value.is_object() {
@@ -793,12 +797,32 @@ pub async fn receive(
     ))
 }
 
+async fn read_webhook_body(body: Body, cap: usize) -> Result<Bytes, ApiError> {
+    let mut stream = body.into_data_stream();
+    let mut data = Vec::new();
+    while let Some(part) = stream.next().await {
+        let part = part.map_err(|_| ApiError::invalid("invalid webhook body"))?;
+        if data.len().saturating_add(part.len()) > cap {
+            return Err(ApiError::new(
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "payload_too_large",
+                "webhook body is larger than the 8 MiB limit",
+            ));
+        }
+        data.extend_from_slice(&part);
+    }
+    Ok(Bytes::from(data))
+}
+
 pub(crate) async fn process_event(
     state: &ServerState,
     channel: EvolutionChannel,
     value: &Value,
     source: EventSource,
 ) -> Result<Value, ApiError> {
+    if crate::contact_sync::is_contacts_upsert(value) {
+        return Ok(receive_contacts(state, &channel, value, source).await?.0);
+    }
     let policy = Policy {
         accept_from_me: true,
     };
@@ -813,9 +837,18 @@ pub(crate) async fn process_event(
         Decision::State(event) => {
             let (response, accepted) =
                 receive_state(state, &channel, &event, event_instance.as_deref())?;
-            if accepted && state_label(&event) == Some("connected") {
-                sync_owner_phone(&state.whatsapp_resolver(), &channel).await;
-                crate::reaction_sync::on_connected(state);
+            if accepted {
+                if state_label(&event) == Some("connected") {
+                    sync_owner_phone(&state.whatsapp_resolver(), &channel).await;
+                    crate::reaction_sync::on_connected(state);
+                    state
+                        .contact_sync()
+                        .on_connected(channel.org, channel.integration);
+                } else {
+                    state
+                        .contact_sync()
+                        .on_disconnected(channel.org, channel.integration);
+                }
             }
             Ok(response.0)
         }
@@ -824,6 +857,53 @@ pub(crate) async fn process_event(
         }
         Decision::Reaction(reaction) => Ok(receive_reaction(state, &channel, reaction)?.0),
     }
+}
+
+async fn receive_contacts(
+    state: &ServerState,
+    channel: &EvolutionChannel,
+    value: &Value,
+    source: EventSource,
+) -> Result<Json<Value>, ApiError> {
+    webhook_integration(state, channel)?;
+    let now = state.store.now();
+    let phone = crate::contact_sync::channel_phone(state, channel.org, channel.integration);
+    let observations = poph_evolution::parse_contacts_event(value, phone.as_deref(), now);
+    if observations.is_empty() {
+        return Ok(Json(json!({"received": true, "effect": "none"})));
+    }
+    if source == EventSource::Webhook {
+        if let Err(error) = state
+            .contact_sync()
+            .submit_webhook(channel.org, channel.integration, observations)
+            .await
+        {
+            tracing::warn!(
+                target: "poph_server::contact_sync",
+                org = %channel.org,
+                integration = %channel.integration,
+                code = error.code(),
+                "contact event not stored"
+            );
+            return Err(unavailable());
+        }
+    } else if let Err(error) =
+        state
+            .contact_sync()
+            .submit_events(channel.org, channel.integration, observations)
+    {
+        tracing::warn!(
+            target: "poph_server::contact_sync",
+            org = %channel.org,
+            integration = %channel.integration,
+            code = error.code(),
+            "contact event not accepted"
+        );
+        if source == EventSource::Catchup {
+            return Err(unavailable());
+        }
+    }
+    Ok(Json(json!({"received": true, "effect": "contacts"})))
 }
 
 fn receive_reaction(

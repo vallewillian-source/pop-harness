@@ -566,6 +566,21 @@ async fn dispatch_event(
                     }
                 }
             };
+            let payload = normalized_payload(&payload, &name);
+            if crate::contact_sync::is_contacts_upsert(&payload) {
+                if let Err(error) =
+                    process_event(state, channel, &payload, EventSource::Websocket).await
+                {
+                    tracing::warn!(
+                        target: "poph_server::evolution",
+                        instance = %drop_label(&instance),
+                        code = error.code(),
+                        outcome = "contact_event_refused",
+                        "websocket contact event refused"
+                    );
+                }
+                return;
+            }
             let job = Job {
                 org: channel.org,
                 integration: channel.integration,

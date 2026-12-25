@@ -8,6 +8,7 @@ pub mod case_service;
 pub mod cipher;
 pub mod cluster;
 pub mod console;
+pub mod contact_sync;
 pub mod error;
 pub mod evolution;
 pub mod evolution_catchup;
@@ -83,6 +84,7 @@ where
     let output = whatsapp_output::start(&state);
     let effects = flow_effects::start(&state);
     let evolution_socket = evolution_socket::start(&state);
+    let contact_sync = contact_sync::start(&state);
     let inbound_mode = state.evolution_inbound();
     let reconcile_state = state.clone();
     let reconcile = tokio::spawn(async move {
@@ -125,6 +127,7 @@ where
     if let Some(evolution_socket) = evolution_socket {
         evolution_socket.stop().await;
     }
+    contact_sync.stop().await;
     if let Some(matrix) = matrix {
         matrix.stop().await;
     }

@@ -772,17 +772,23 @@ fn load_matching_channels(
     integration: &str,
     keys: &BTreeSet<String>,
 ) -> TransitionOutcome<Vec<ChannelState>> {
+    if keys.is_empty() {
+        return Ok(Vec::new());
+    }
     let mut params = Params::new();
-    let org_mark = params.text(org);
-    let integration_mark = params.text(integration);
-    let marks: Vec<String> = keys.iter().map(|key| params.text(key)).collect();
-    let list = marks.join(", ");
-    let sql = format!(
-        "SELECT {CHANNEL_COLUMNS} FROM channel_contacts
-          WHERE org_id = {org_mark} AND integration_id = {integration_mark}
-            AND (external_key IN ({list}) OR phone IN ({list}) OR alias IN ({list}))
-          ORDER BY created_at, id"
-    );
+    let mut selects = Vec::with_capacity(3);
+    for column in ["external_key", "phone", "alias"] {
+        let org_mark = params.text(org);
+        let integration_mark = params.text(integration);
+        let marks: Vec<String> = keys.iter().map(|key| params.text(key)).collect();
+        let list = marks.join(", ");
+        selects.push(format!(
+            "SELECT {CHANNEL_COLUMNS} FROM channel_contacts
+              WHERE org_id = {org_mark} AND integration_id = {integration_mark}
+                AND {column} IN ({list})"
+        ));
+    }
+    let sql = format!("{} ORDER BY created_at, id", selects.join(" UNION "));
     let mut statement = conn.prepare(&sql)?;
     let rows = statement.query_map(params_from_iter(params.values.iter()), ChannelState::row)?;
     let mut states = Vec::new();

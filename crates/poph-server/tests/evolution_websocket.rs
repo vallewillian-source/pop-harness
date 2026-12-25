@@ -1904,7 +1904,7 @@ async fn startup_registers_webhook_and_never_opens_websocket_in_webhook_mode() {
                 "byEvents": false,
                 "base64": false,
                 "headers": {SECRET_HEADER: member.secret},
-                "events": ["MESSAGES_UPSERT", "CONNECTION_UPDATE", "QRCODE_UPDATED"]
+                "events": ["MESSAGES_UPSERT", "CONNECTION_UPDATE", "QRCODE_UPDATED", "CONTACTS_UPSERT"]
             }
         })
     );

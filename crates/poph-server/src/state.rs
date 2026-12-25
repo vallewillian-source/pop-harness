@@ -23,6 +23,7 @@ use tokio::sync::Semaphore;
 use crate::auth_external::{ExternalAuthConfig as ExternalVerifierConfig, ExternalJwtVerifier};
 use crate::cipher::CipherKey;
 use crate::cluster::LiveCluster;
+use crate::contact_sync::ContactSync;
 use crate::evolution::{EvolutionChannel, EvolutionRuntime, WhatsAppResolver};
 use crate::flow_metrics::FlowMetrics;
 use crate::http_effects::HttpEffectRegistry;
@@ -102,6 +103,7 @@ pub struct ServerState {
     seen_nonces: Arc<Mutex<HashMap<String, Instant>>>,
     reaction_locks: Arc<ReactionLocks>,
     pub avatar_sync: Arc<crate::avatar_sync::AvatarSync>,
+    pub contact_sync: ContactSync,
     avatar_cdn_base: Option<Arc<str>>,
     pub(crate) instance_name_lock: Arc<tokio::sync::Mutex<()>>,
     pub(crate) whatsapp_mutation_lock: Arc<tokio::sync::Mutex<()>>,
@@ -318,6 +320,7 @@ impl ServerState {
                 );
             });
         }
+        let contact_sync = ContactSync::new();
         let state = Self {
             store,
             config: Arc::new(config),
@@ -360,6 +363,7 @@ impl ServerState {
             simulation_admission: Arc::new(Semaphore::new(SIMULATION_CONCURRENCY)),
             reaction_locks: Arc::new(Mutex::new(HashMap::new())),
             avatar_sync,
+            contact_sync,
             avatar_cdn_base: None,
             mcp_cache: Arc::new(crate::mcp::settings::SettingsCache::new()),
             evolution_socket: Arc::default(),
@@ -446,6 +450,14 @@ impl ServerState {
 
     pub fn avatar_sync(&self) -> &Arc<crate::avatar_sync::AvatarSync> {
         &self.avatar_sync
+    }
+
+    pub fn contact_sync(&self) -> &ContactSync {
+        &self.contact_sync
+    }
+
+    pub fn wake_contact_sync(&self) {
+        self.contact_sync.wake();
     }
 
     #[doc(hidden)]

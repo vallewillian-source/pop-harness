@@ -1129,7 +1129,12 @@ async fn unnamed_integration_returns_qr_and_registers_webhook() {
         .collect();
     assert_eq!(
         events,
-        vec!["MESSAGES_UPSERT", "CONNECTION_UPDATE", "QRCODE_UPDATED"]
+        vec![
+            "MESSAGES_UPSERT",
+            "CONNECTION_UPDATE",
+            "QRCODE_UPDATED",
+            "CONTACTS_UPSERT"
+        ]
     );
     assert_eq!(c.audit_count("whatsapp_qrcode"), 1);
 }

@@ -2798,7 +2798,12 @@ async fn register_webhook_posts_callback_with_derived_secret_to_fake_evolution()
         .collect();
     assert_eq!(
         events,
-        vec!["MESSAGES_UPSERT", "CONNECTION_UPDATE", "QRCODE_UPDATED"]
+        vec![
+            "MESSAGES_UPSERT",
+            "CONNECTION_UPDATE",
+            "QRCODE_UPDATED",
+            "CONTACTS_UPSERT"
+        ]
     );
 }
 
@@ -4004,5 +4009,93 @@ async fn v2_p5_closed_before_p_reopens_on_phone_message() {
             target.id
         )),
         1
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn contacts_upsert_records_saved_name_and_ignores_updates() {
+    let c = Scenario::new("contacts-upsert").await;
+    let payload = json!({
+        "event": "contacts.upsert",
+        "instance": "loja",
+        "data": [
+            {
+                "id": "5511990000551@s.whatsapp.net",
+                "lid": "100000000000551@lid",
+                "name": "Fictional Saved Name",
+                "notify": "Fictional Saved Profile"
+            },
+            {
+                "id": "5511990000552@s.whatsapp.net",
+                "name": "5511990000552"
+            },
+            {
+                "id": "120363000000000001@g.us",
+                "name": "Fictional Group"
+            }
+        ]
+    });
+    let response = c.deliver(payload.clone()).await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    assert_eq!(response.body["effect"], json!("contacts"));
+    assert_eq!(c.count("SELECT COUNT(*) FROM channel_contacts"), 2);
+    let name = c.one_row(
+        "SELECT display_name FROM channel_contacts WHERE external_key = ?1",
+        "5511990000551",
+    );
+    assert_eq!(name[0].as_deref(), Some("Fictional Saved Name"));
+    let cleared = c.one_row(
+        "SELECT address_book_name FROM channel_contacts WHERE external_key = ?1",
+        "5511990000552",
+    );
+    assert!(cleared[0].is_none());
+    let repeat = c.deliver(payload).await;
+    assert_eq!(repeat.status, StatusCode::OK, "{}", repeat.raw);
+    assert_eq!(c.count("SELECT COUNT(*) FROM channel_contacts"), 2);
+    let update = c
+        .deliver(json!({
+            "event": "contacts.update",
+            "instance": "loja",
+            "data": [{"id": "5511990000551@s.whatsapp.net", "name": "Other Name"}]
+        }))
+        .await;
+    assert_eq!(update.status, StatusCode::OK, "{}", update.raw);
+    assert_eq!(update.body["effect"], json!("none"));
+    assert_eq!(c.count("SELECT COUNT(*) FROM channel_contacts"), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn contacts_upsert_for_missing_integration_gives_404() {
+    let c = DbScenario::new("contacts-missing", Some("http://harness.test")).await;
+    let archived: IntegrationId = c
+        .store
+        .create_integration(c.org, c.agent, "whatsapp".to_owned(), "archived".to_owned())
+        .expect("creates the archived integration")
+        .id
+        .parse()
+        .expect("archived integration id");
+    let archived_instance = format!("poph-{}", archived.to_string().replace('-', ""));
+    let archived_secret = c.cipher.webhook_secret(c.org, archived).expose().clone();
+    let contacts = json!({
+        "event": "contacts.upsert",
+        "instance": archived_instance,
+        "data": [{"id": "5511990000553@s.whatsapp.net", "name": "Fictional Archived Contact"}]
+    });
+    let response = c
+        .webhook(
+            &archived_instance,
+            &c.org.to_string(),
+            Some(&archived_secret),
+            contacts,
+        )
+        .await;
+    assert_eq!(response.status, StatusCode::NOT_FOUND, "{}", response.raw);
+    assert_eq!(
+        c.store
+            .contacts()
+            .sync_state(c.org, archived)
+            .expect("sync state")
+            .state,
+        "never"
     );
 }
