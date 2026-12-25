@@ -20,7 +20,7 @@ function sampleReport(stage, origin, overrides = {}) {
         stage,
         origin,
         href: `${origin}/`,
-        userAgent: "Mozilla/5.0 PopHarnessDesktop/0.4.0 (pop-harness)",
+        userAgent: "Mozilla/5.0 PopHarnessDesktop/0.5.0 (pop-harness)",
         consoleHostType: stage === "server-a" ? "object" : "undefined",
         consoleHostKeys: stage === "server-a" ? ["isSupported", "localSession", "notify", "onActivate", "version"] : [],
         consoleHostVersion: stage === "server-a" ? 2 : null,

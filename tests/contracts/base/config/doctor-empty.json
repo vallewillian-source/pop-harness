@@ -3,14 +3,14 @@
   "status": "error",
   "binary": {
     "name": "poph",
-    "version": "0.1.0",
+    "version": "0.5.0",
     "rustc": "rustc <version>"
   },
   "checks": [
     {
       "name": "binary and toolchain",
       "level": "ok",
-      "detail": "poph 0.1.0, compiled with rustc <version>"
+      "detail": "poph 0.5.0, compiled with rustc <version>"
     },
     {
       "name": "configuration file",

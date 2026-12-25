@@ -8,6 +8,8 @@ change; it is always marked **Breaking** in the notes.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-25
+
 ### Breaking
 
 - **The repository is English only.** Every published name changed to its English form — tables, columns,
@@ -64,6 +66,30 @@ change; it is always marked **Breaking** in the notes.
 
 ### Added
 
+- **Managed server mode and first run in the browser.** `poph serve --managed` (the startup path of the
+  container image and the systemd unit) keeps the encryption key in `secrets/cipher.key`, writes the first
+  admin token once to `first-admin-token`, refuses to create a new key over an existing database, takes an
+  exclusive lock on the data folder, and copies each database coherently before migrating (see Upgrading).
+  Existing `poph.toml` and environment configuration keeps working and takes priority; managed mode only
+  fills in what is missing.
+- **Connect a model in the Console.** The model instance API plus a **Connect a model** flow in Console
+  setup: pick or create an instance, test the connection (including a tool call), see the states, reload,
+  and the provider key is never sent back to the browser.
+- **Try the example company.** First-run setup offers a fictitious example company in English (one
+  assistant, six knowledge articles, six products priced in dollars) with three suggested questions that
+  open the test tab, so the harness can be tried without any real data.
+- **Server installation paths and operator guides.** The Linux server ships as a multi-architecture
+  container image and as signed tarball packages (`pop-harness-server-<version>-linux-x64.tar.gz` and
+  `pop-harness-server-<version>-linux-arm64.tar.gz`, each with `SHA256SUMS` and a GPG signature).
+  [`docs/getting-started/server.md`](docs/getting-started/server.md) covers installation by image/Compose
+  and by package/systemd; the operations guides cover
+  [backup and restore](docs/guides/operations/server-backup.md),
+  [upgrading](docs/guides/operations/upgrade.md), [WhatsApp and n8n](docs/getting-started/whatsapp.md) and
+  the technical [WhatsApp/Evolution reference](docs/guides/whatsapp-evolution.md), and
+  [what leaves the server](docs/concepts/data-egress.md) lists every external destination by configuration.
+- **One version number.** The workspace crate version, `poph --version`, the desktop app, the image labels
+  and the packages are all `0.5.0`; `scripts/check-version.sh` (run by `scripts/ci-fast.sh`) fails when any
+  of them drifts from the workspace `Cargo.toml`.
 - **Desktop release artifacts are GPG-signed.** The `desktop-release` workflow gains a `sign` job
   (`ubuntu-22.04`, after the three platform builds) that signs a combined `SHA256SUMS` covering the
   four release files plus a detached `.asc` per asset, and uploads
@@ -211,6 +237,48 @@ change; it is always marked **Breaking** in the notes.
 ### Documentation
 
 - `docs/` reorganized into sections with a cover page (`docs/README.md`).
+
+### Known limitations
+
+- **Model reliability needs an OpenAI-compatible provider.** In the recorded measurements the common
+  OpenRouter provider (`deepseek/deepseek-v4.1-flash-1214`) answered 18/18 questions with 18/18 tool
+  calls; no tested local model was reliable (`qwen3.5:2b` 13/18, `qwen3.5:0.8b` 10/18; `qwen3.5:4b` and
+  `9b` were not measured). The bundled `local-model` Compose profile is experimental; set
+  `OLLAMA_CONTEXT_LENGTH=32768` (the example already does) and expect to validate answers before relying
+  on a local model. See [`docs/guides/model-providers.md`](docs/guides/model-providers.md).
+- **Scale was not measured at the stated targets.** The load target of 10,000 agents with 500 active
+  conversations has not been run; published numbers are partial measurements (idle memory, storage
+  microbenchmarks), each with its command in the repository.
+- **WhatsApp is an unofficial connection.** Pairing uses a QR code through the Evolution API, which can
+  lead to restrictions on the number. The bundled Evolution is pinned to 2.3.8; 2.4.0 (which requires a
+  licence) was not tested.
+- **The `Why →` explanation of a turn is available in the test tab only**, not in the inbox conversation.
+- **Product prices are shown in Brazilian real (R$)** regardless of the country or language configured.
+- **There is no hosted demo.** Installation is local: image/Compose or the Linux package.
+- **Delivery is at least once.** A message can be delivered more than once (for example when the process
+  stops between recording the send and confirming it); consumers must tolerate duplicates.
+- The software is distributed under the AGPL-3.0-or-later licence with **no legal advice** about its
+  obligations; confirm them with a lawyer before offering the harness as a network service.
+
+### Upgrading
+
+- **Database schema version is 45** (`harness.db`; `rag.db` stays at version 0). Since 0.4.0 (schema 42)
+  the new migrations are `0043_media_processing`, `0044_attachment_declared_size` and `0045_contacts`;
+  this release adds no further migration. `GET /healthz` reports it as `databases.harness`.
+- **Docker Compose:** take a full backup (see the
+  [server backup guide](docs/guides/operations/server-backup.md)), pin the new image tag in `deploy/.env`
+  (`POPH_IMAGE=ghcr.io/vallewillian-source/pop-harness:0.5.0`) and recreate the harness service.
+- **Linux package (systemd):** stop the service, take a full backup, install the new package and start
+  the service again. When upgrading outside managed mode, run `poph migrate` with the service stopped.
+- **Managed mode protects the upgrade:** `poph serve --managed` copies each existing database coherently
+  (`VACUUM INTO`) into `<data>/backups/<schema-version>-<UTC-timestamp>/` before migrating, aborts
+  startup without migrating if the copy fails, and keeps the three newest backup folders. A database
+  newer than the binary makes startup fail before anything changes; migrations only move forward, so
+  the way back is restoring the copy. Current `poph.toml`/environment configuration keeps working and
+  has priority over managed defaults. Full steps:
+  [`docs/guides/operations/upgrade.md`](docs/guides/operations/upgrade.md). Databases created before the
+  English rename are still not migrated, except for the in-place column rename in `0026_english_columns`
+  (see Breaking).
 
 ## [0.4.0] - 2026-12-22
 

@@ -7,7 +7,7 @@ services:
       context: ..
       dockerfile: deploy/Dockerfile
       args:
-        VERSION: ${POPH_VERSION:-0.1.0}
+        VERSION: ${POPH_VERSION:-0.5.0}
         REVISION: ${POPH_REVISION:-unknown}
     restart: unless-stopped
     stop_grace_period: 30s
