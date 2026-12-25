@@ -1,65 +1,144 @@
-# Runbook 2 — Upgrade the version
+# Upgrade the version
 
-**When to use:** replacing the binary with a new version of the code.
+**When to use:** moving an installed server (Docker Compose or the Linux systemd package) to a newer release.
 
-**Prerequisites:** access to the data folder and to the current binary; the server must be stopped.
+**Before you start:** read the release notes and take a full backup with
+[Back up and restore the whole server](server-backup.md). The managed mode also makes its own database backup
+before migrating, but the full backup is what lets you return to the previous version safely.
 
-## Safe order
+## How managed mode protects the upgrade
 
-1. **Stop the server** (see [Runbook 1](start-and-stop.md)).
-2. **Keep the current binary and a copy of the data folder**, with the server stopped:
+`poph serve --managed` is the startup path used by the container image and the systemd unit. When it opens a
+database whose schema is older than the binary supports, it:
 
-   ```bash
-   cd pop-harness
-   cp target/debug/poph /tmp/poph-version-anterior
-   cp -a /tmp/hr58b-run/a/data /tmp/hr58b-run/a/data.before-da-atualizacao
-   ```
+1. copies each existing database coherently with SQLite `VACUUM INTO` into
+   `<data>/backups/<schema-version>-<UTC-timestamp>/` (`harness.db`, and `rag.db` when present; folder `0700`,
+   files `0600`);
+2. verifies the copy against the source schema version and aborts startup without migrating if the copy fails;
+3. runs the migrations and logs `database backup created before migration` and `databases migrated`;
+4. keeps the three newest backup folders and prunes older ones only after a successful migration.
 
-   Replace `/tmp/hr58b-run/a/data` with the real data folder of the installation.
+If the database is newer than the binary, startup fails and explains it before changing anything. Migrations
+only move forward and a published migration is never edited; there is no command to undo a migration, so the
+way back from a migrated database is restoring the copy.
 
-3. **Bring in the new version of the code** through the team's git workflow.
-4. **Compile:**
+## Upgrade a Docker installation
 
-   ```bash
-   cd pop-harness
-   cargo build -p poph
-   ```
+1. **Back up** the installation as described in
+   [Back up and restore a Docker installation](server-backup.md#back-up-a-docker-installation).
 
-   In the verification, with the cache already in place, it took about 10 s and rebuilt `poph-server` and `poph`.
-   From scratch it takes longer.
-
-5. **Migrate the databases** (server stopped):
-
-   ```bash
-   ./target/debug/poph --config /tmp/hr58b-run/a/poph.toml migrate
-   ```
-
-   Running it again does nothing. In the verification, the harness database went from version 0 to 2 the first
-   time, and the second run answered `was already at version 2`. Exit code `0` = databases up to date.
-
-6. **Check:** `./target/debug/poph --config /tmp/hr58b-run/a/poph.toml doctor` with no errors.
-7. **Start** again ([Runbook 1](start-and-stop.md)) and check `/healthz`.
-
-## If the start fails
-
-1. Stop the new version (Ctrl-C or SIGINT).
-2. Put the binary back: `cp /tmp/poph-version-previous target/debug/poph`.
-3. If the migration already ran, restore the data folder. With the server stopped, move the current one aside and
-   restore the copy (do not delete anything):
+2. **Pin the new image and recreate the Harness.** Edit `deploy/.env` and set the new tag, for example
+   `POPH_IMAGE=ghcr.io/vallewillian-source/pop-harness:0.5.0` (the default `:latest` also moves, but a pinned
+   tag makes a rollback exact). From the repository folder:
 
    ```bash
-   mv /tmp/hr58b-run/a/data /tmp/hr58b-run/a/data.after-da-failure
-   mv /tmp/hr58b-run/a/data.before-da-atualizacao /tmp/hr58b-run/a/data
+   docker compose -f deploy/compose.yaml pull harness
+   docker compose -f deploy/compose.yaml up -d
+   docker compose -f deploy/compose.yaml ps
+   curl -fsS http://127.0.0.1:7480/healthz
    ```
 
-4. Start the previous version and check `/healthz`.
+   You should see the new image pulled, `harness` recreated (`Recreate` / `Recreated`), the same named volumes
+   kept, `ps` showing `Up ... (healthy)` and the health response with `"status":"ok"` and the new version. Only
+   the Harness is recreated; Evolution and PostgreSQL keep running.
 
-**Not verified:** whether the old binary opens a database that the new version has already migrated. I did not test
-it. That is why the safe way back is the copy from step 2. Migrations only move forward (`docs/reference/data.md`: a published
-migration is not edited), and there is no command to undo a migration.
+3. **Check the migration and logs.** If the schema changed, `docker compose -f deploy/compose.yaml logs harness`
+   shows `database backup created before migration path=/var/lib/poph/backups/<old-schema>-<timestamp>` and
+   `databases migrated`. Confirm the backup and the new schema:
 
-## What not to do
+   ```bash
+   docker compose -f deploy/compose.yaml run --rm --no-deps --user 0:0 --entrypoint sh harness \
+     -c 'ls -l /var/lib/poph/backups; ls -l /var/lib/poph/backups/*'
+   ```
 
-- Do not migrate with the server running.
-- Do not trust a copy of the data folder made while the server was running: it may be half-written.
-- Do not skip the copy: the way back depends on it, and writes made after the copy are lost when you go back.
+   You should see up to three folders named with the previous schema version and a UTC timestamp, each with
+   `harness.db` (mode `0600`). The health response shows `databases.harness` equal to the new schema (45 in this
+   release). Verify that you can sign in to the Console with your stored token and that organizations,
+   assistants, knowledge and test-chat history are there. With the `whatsapp` profile, check the instance and
+   pairing state in **WhatsApp and channels**.
+
+4. **Roll back.** If the schema did not change, set the previous `POPH_IMAGE` tag in `deploy/.env` and run
+   `docker compose -f deploy/compose.yaml up -d`; the data stays. If the migration ran, the old binary may not
+   open the newer schema, so restore the full backup from [Back up and restore the whole server](server-backup.md)
+   with the previous image tag (or restore the database copies under `/var/lib/poph/backups/` and the previous
+   image; keep the current files until the old version answers `/healthz`). Do not delete the backup until you
+   have confirmed the new version.
+
+## Upgrade a Linux package installation
+
+Run the commands below in the same shell session, or replace `${OLD_VERSION}` in step 4 with the previous
+version number.
+
+1. **Back up and keep the previous binaries.** Take the backup from
+   [Back up and restore a Linux package installation](server-backup.md#back-up-a-linux-package-installation),
+   and keep a copy of the current executables so a rollback does not need the old package:
+
+   ```bash
+   OLD_VERSION=$(/opt/poph/bin/poph --version | awk '{print $2}')
+   sudo install -m 0755 /opt/poph/bin/poph "/opt/poph/bin/poph.${OLD_VERSION}"
+   sudo install -m 0755 /opt/poph/bin/poph-extractor "/opt/poph/bin/poph-extractor.${OLD_VERSION}"
+   ```
+
+2. **Download and verify the new package** from the Releases page, following
+   [Download and verify the release files](../../getting-started/server.md#1-download-and-verify-the-release-files).
+   The package names are `pop-harness-server-<version>-linux-x64.tar.gz` and `...-linux-arm64.tar.gz`.
+
+3. **Stop the service, replace the binaries and the unit, and start it:**
+
+   ```bash
+   sudo systemctl stop poph
+   sudo systemctl status poph --no-pager
+   tar -xzf pop-harness-server-0.5.0-linux-x64.tar.gz
+   cd pop-harness-server-0.5.0-linux-x64
+   sha256sum -c SHA256SUMS
+   sudo install -m 0755 poph poph-extractor /opt/poph/bin/
+   sudo install -m 0644 poph.service /etc/systemd/system/poph.service
+   sudo systemctl daemon-reload
+   sudo systemctl start poph
+   sudo systemctl status poph --no-pager
+   curl -fsS http://127.0.0.1:7480/healthz
+   ```
+
+   `status` should show `active (running)` and the health response `"status":"ok"` with the new version. If the
+   schema changed, `journalctl -u poph -n 50 --no-pager` shows `database backup created before migration
+   path=data/backups/<old-schema>-<timestamp>` and `databases migrated`. The backups are in
+   `/var/lib/poph/data/backups/`, each with `harness.db` and `rag.db` mode `0600`. Sign in with the stored token
+   and verify the organizations, assistants and test-chat history.
+
+4. **Roll back.** Stop the service, put the previous binaries back and restore the pre-upgrade data folder:
+
+   ```bash
+   sudo systemctl stop poph
+   sudo install -m 0755 "/opt/poph/bin/poph.${OLD_VERSION}" /opt/poph/bin/poph
+   sudo install -m 0755 "/opt/poph/bin/poph-extractor.${OLD_VERSION}" /opt/poph/bin/poph-extractor
+   sudo mv /var/lib/poph/data "/var/lib/poph/data.after-upgrade-$(date +%Y%m%d-%H%M%S)"
+   sudo tar -xzpf "$BACKUP/poph-data.tar.gz" -C /var/lib/poph
+   sudo chown -R poph:poph /var/lib/poph/data
+   sudo systemctl start poph
+   sudo systemctl status poph --no-pager
+   ```
+
+   If the schema did not change, restoring the data folder is optional; with a migrated database it is the safe
+   way back, because the previous binary cannot open a newer schema. The commands are the same as
+   [Restore a Linux package installation](server-backup.md#restore-a-linux-package-installation). Keep the
+   moved folder until the old version answers `/healthz`, then delete it.
+
+## If the upgrade does not start
+
+- Check the log first (`docker compose -f deploy/compose.yaml logs harness` or `journalctl -u poph`). A failure
+  before migration (backup copy failed, missing cipher key, database newer than the binary) changes no
+  database; fix the cause and start again.
+- A failure after migration: stop the new version and use the rollback above with the previous binary and the
+  backup. Migrations only move forward.
+- Do not run `poph migrate` while the server is running, do not delete the data folder to "reset" an
+  installation, and do not skip the backup. The server also migrates when it opens the database; the managed
+  path takes the coherent backup first.
+
+## Source checkout (development)
+
+For a local checkout built with Cargo, the same safe order applies: stop the server, keep the current binary
+and a copy of the data folder with the server stopped, update the code, build with `cargo build -p poph`, run
+`poph --config <file> migrate` with the server stopped, check `poph --config <file> doctor`, then start again
+and check `/healthz`. To go back, stop the new version, put the previous binary back and restore the data folder
+copy; a database already migrated by the new version may not open with the old binary, so the copy is the safe
+way back.

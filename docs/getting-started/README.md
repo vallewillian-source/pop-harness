@@ -1,8 +1,14 @@
 # Getting started
 
-The evaluator path through POP Harness, in a few steps: install the desktop app or run it from the terminal,
-look around the Console, work one small flow end to end, and then read deeper. It assumes no prior knowledge
-of the project.
+The evaluator path through POP Harness, in a few steps: install the server on a Linux machine, install the
+desktop app or run it from the terminal, look around the Console, work one small flow end to end, and then read
+deeper. It assumes no prior knowledge of the project.
+
+## 0. Install the server on a Linux machine
+
+To run POP Harness on its own server, follow [Install and run the server](server.md): measured requirements,
+the Docker Compose path and the Linux systemd package, first access, model configuration, the first answer in
+the Console, updates, full-server backup and restore, an SSH tunnel and HTTPS with Caddy.
 
 ## 1. Install the desktop app
 
@@ -55,13 +61,17 @@ agent, and triggers it from the test chat.
 
 ## 5. Where next
 
+- To install and run the server on Linux with Docker Compose or the systemd package, start at
+  [Install and run the server](server.md).
 - To install or run the desktop app, start at [the desktop install guide](desktop.md) and the
   [desktop app guide](../guides/desktop-app.md).
 - To connect WhatsApp, run beside an existing Evolution API and n8n, or check telemetry and the Evolution
   version, read [WhatsApp and n8n](whatsapp.md).
 - To understand how a message becomes a reply, read the [overview](../concepts/overview.md) and then the
   [turn](../concepts/turn.md).
-- To operate an installed app, start at the [operational runbooks](../guides/operations/README.md).
+- To operate an installed app, start at the [operational runbooks](../guides/operations/README.md), including
+  [upgrading the version](../guides/operations/upgrade.md) and
+  [backing up and restoring the whole server](../guides/operations/server-backup.md).
 - To integrate with the Harness, use the [API](../reference/api.md) and the
   [channel contract](../reference/channel-contract.md); the full map of every page is the
   [documentation cover](../README.md).
