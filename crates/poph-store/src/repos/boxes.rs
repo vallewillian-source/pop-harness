@@ -1198,7 +1198,6 @@ impl Inbox<'_> {
                             line_phone: line_phone.as_deref(),
                             observed_at: fields.observed_at,
                         },
-                        now,
                     )?;
                 }
             }
@@ -3020,7 +3019,6 @@ fn contact_event_fields(event_json: &str, fallback_now: i64) -> ContactEventFiel
 fn record_inbound_without_dropping(
     conn: &rusqlite::Connection,
     inbound: InboundContact<'_>,
-    now: i64,
 ) -> TransitionOutcome<()> {
     let org = inbound.org_id.to_string();
     let integration = inbound.integration_id.to_string();
@@ -3029,7 +3027,7 @@ fn record_inbound_without_dropping(
         tracing::warn!(target: "poph_store", %org, %integration, code, "could not open the inbound contact savepoint; the message continues");
         return Ok(());
     }
-    match record_inbound(conn, inbound, now) {
+    match record_inbound(conn, inbound) {
         Ok(_) => {
             if let Err(error) = conn.execute_batch("RELEASE inbound_contact") {
                 let code = error_code_name(&StoreError::Sqlite(error));

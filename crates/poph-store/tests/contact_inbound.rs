@@ -2,6 +2,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier};
+use std::time::Duration;
 
 use poph_store::{
     ContactAccess, ContactListFilter, Direction, EVENT_WINDOW_MS, IntegrationOwner, NewAgent,
@@ -1623,54 +1624,14 @@ fn broadcast_and_newsletter_do_not_create_contacts_but_keep_messages() {
 }
 
 #[test]
-fn contacts_changed_uses_the_publication_clock_not_occurred_at() {
-    let scenario = Scenario::new("publication-window");
-    let org = scenario.org("publication-window");
+fn contacts_changed_uses_the_database_clock_at_write_time() {
+    let scenario = Scenario::new("database-clock-window");
+    let org = scenario.org("database-clock-window");
     let agent = scenario.agent(org, "fictitious-agent");
     let integration = scenario.company_channel(org, agent, "fictitious-line", None);
     let peer = "5511000000121";
     let remote_jid = format!("{peer}@s.whatsapp.net");
-    scenario.advance(T0);
-    for index in 0..3 {
-        let occurred_at = T0 + i64::from(index) * 60_000;
-        scenario
-            .store()
-            .inbox()
-            .receive_from_channel(
-                org,
-                inbound(
-                    integration,
-                    &format!("MSG-RATE-{index}"),
-                    peer,
-                    occurred_at,
-                    &remote_jid,
-                    Some("Fictitious Rate"),
-                ),
-            )
-            .expect("receives the message");
-    }
-    let events = contact_events(&scenario, org);
-    assert_eq!(events.len(), 1);
-    assert_eq!(events[0].created_at, T0);
-    assert_eq!(
-        number(
-            &scenario,
-            "SELECT first_contact_at FROM channel_contacts",
-            &[]
-        ),
-        Some(T0)
-    );
-    assert_eq!(
-        number(
-            &scenario,
-            "SELECT last_contact_at FROM channel_contacts",
-            &[]
-        ),
-        Some(T0 + 120_000)
-    );
-
-    let next_publication = T0 + EVENT_WINDOW_MS;
-    scenario.advance(next_publication);
+    let occurred_at = 1_000_000;
     scenario
         .store()
         .inbox()
@@ -1678,24 +1639,126 @@ fn contacts_changed_uses_the_publication_clock_not_occurred_at() {
             org,
             inbound(
                 integration,
-                "MSG-RATE-3",
+                "MSG-RATE-0",
                 peer,
-                T0 + 180_000,
+                occurred_at,
                 &remote_jid,
                 Some("Fictitious Rate"),
             ),
         )
-        .expect("receives the message after the window");
+        .expect("receives the first message");
     let events = contact_events(&scenario, org);
-    assert_eq!(events.len(), 2);
-    assert_eq!(events[1].created_at, next_publication);
+    assert_eq!(events.len(), 1);
+    let first_event_at = events[0].created_at;
+    assert!(
+        first_event_at > 1_500_000_000_000,
+        "the event timestamp comes from the database clock"
+    );
+    assert_eq!(
+        number(
+            &scenario,
+            "SELECT first_contact_at FROM channel_contacts",
+            &[]
+        ),
+        Some(occurred_at)
+    );
     assert_eq!(
         number(
             &scenario,
             "SELECT last_contact_at FROM channel_contacts",
             &[]
         ),
-        Some(T0 + 180_000)
+        Some(occurred_at)
+    );
+
+    let blocker = scenario.db();
+    blocker
+        .execute_batch("BEGIN IMMEDIATE")
+        .expect("holds the writer");
+    let store = Arc::clone(scenario.store_arc());
+    let queued_jid = remote_jid.clone();
+    let queued = std::thread::spawn(move || {
+        store.inbox().receive_from_channel(
+            org,
+            inbound(
+                integration,
+                "MSG-RATE-1",
+                peer,
+                occurred_at + 60_000,
+                &queued_jid,
+                Some("Fictitious Rate"),
+            ),
+        )
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    blocker
+        .execute_batch("ROLLBACK")
+        .expect("releases the writer");
+    let queued = queued
+        .join()
+        .expect("joins the receive thread")
+        .expect("receives after the writer wait");
+    assert_eq!(queued.situation, Received::New);
+    assert_eq!(contact_events(&scenario, org).len(), 1);
+    assert_eq!(
+        number(
+            &scenario,
+            "SELECT first_contact_at FROM channel_contacts",
+            &[]
+        ),
+        Some(occurred_at)
+    );
+    assert_eq!(
+        number(
+            &scenario,
+            "SELECT last_contact_at FROM channel_contacts",
+            &[]
+        ),
+        Some(occurred_at + 60_000)
+    );
+
+    let elapsed = poph_store::system_now() - first_event_at;
+    let required = EVENT_WINDOW_MS + 200;
+    if elapsed < required {
+        std::thread::sleep(Duration::from_millis((required - elapsed) as u64));
+    }
+    scenario
+        .store()
+        .inbox()
+        .receive_from_channel(
+            org,
+            inbound(
+                integration,
+                "MSG-RATE-2",
+                peer,
+                occurred_at + 120_000,
+                &remote_jid,
+                Some("Fictitious Rate"),
+            ),
+        )
+        .expect("receives the message after the database window");
+    let events = contact_events(&scenario, org);
+    assert_eq!(events.len(), 2);
+    assert!(events[1].created_at - first_event_at >= EVENT_WINDOW_MS);
+    assert_eq!(
+        number(
+            &scenario,
+            "SELECT first_contact_at FROM channel_contacts",
+            &[]
+        ),
+        Some(occurred_at)
+    );
+    assert_eq!(
+        number(
+            &scenario,
+            "SELECT last_contact_at FROM channel_contacts",
+            &[]
+        ),
+        Some(occurred_at + 120_000)
+    );
+    assert_eq!(
+        number(&scenario, "SELECT last_contact_at FROM org_contacts", &[]),
+        Some(occurred_at + 120_000)
     );
 }
 

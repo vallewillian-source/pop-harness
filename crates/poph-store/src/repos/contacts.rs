@@ -2097,14 +2097,23 @@ fn ensure_sync_row(
     Ok(())
 }
 
+fn database_now_ms(conn: &Connection) -> TransitionOutcome<i64> {
+    conn.query_row(
+        "SELECT CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)",
+        [],
+        |row| row.get(0),
+    )
+    .map_err(StoreError::from)
+}
+
 fn publish_contacts_changed(
     conn: &Connection,
     org: &str,
     integration: &str,
     org_scope: bool,
-    now: i64,
 ) -> TransitionOutcome<bool> {
-    ensure_sync_row(conn, org, integration, now)?;
+    let published_at = database_now_ms(conn)?;
+    ensure_sync_row(conn, org, integration, published_at)?;
     let last: Option<i64> = conn
         .query_row(
             "SELECT last_event_at FROM channel_contact_sync
@@ -2116,7 +2125,7 @@ fn publish_contacts_changed(
         .map_err(StoreError::from)?
         .flatten();
     if let Some(last) = last
-        && (now - last).abs() < EVENT_WINDOW_MS
+        && (published_at - last).abs() < EVENT_WINDOW_MS
     {
         return Ok(false);
     }
@@ -2124,7 +2133,7 @@ fn publish_contacts_changed(
         "UPDATE channel_contact_sync
             SET last_event_at = ?3, updated_at = MAX(updated_at, ?3)
           WHERE org_id = ?1 AND integration_id = ?2",
-        rusqlite::params![org, integration, now],
+        rusqlite::params![org, integration, published_at],
     )?;
     let payload = if org_scope {
         json!({ "scope": "org", "integration_id": Value::Null })
@@ -2137,7 +2146,7 @@ fn publish_contacts_changed(
         None,
         EVENT_CONTACTS_CHANGED,
         &payload.to_string(),
-        now,
+        published_at,
     )?;
     Ok(true)
 }
@@ -2176,7 +2185,7 @@ fn apply_batch(
     }
     report.org_changed = org_changed;
     if channel_changed || org_changed {
-        publish_contacts_changed(conn, org, integration, org_changed, now)?;
+        publish_contacts_changed(conn, org, integration, org_changed)?;
     }
     Ok(report)
 }
@@ -2184,7 +2193,6 @@ fn apply_batch(
 pub fn record_inbound(
     conn: &Connection,
     inbound: InboundContact<'_>,
-    now: i64,
 ) -> TransitionOutcome<ContactBatchReport> {
     let text_org = inbound.org_id.to_string();
     let text_integration = inbound.integration_id.to_string();
@@ -2200,7 +2208,13 @@ pub fn record_inbound(
         line_phone: inbound.line_phone.map(str::to_owned),
         observed_at: inbound.observed_at,
     };
-    apply_batch(conn, &text_org, &text_integration, &[observation], now)
+    apply_batch(
+        conn,
+        &text_org,
+        &text_integration,
+        &[observation],
+        inbound.observed_at,
+    )
 }
 
 pub(crate) fn clear_contact_list_for_owner_change(

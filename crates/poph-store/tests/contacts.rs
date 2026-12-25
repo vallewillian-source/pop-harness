@@ -427,7 +427,6 @@ fn lid_that_gains_phone_merges_channel_and_org_in_any_order() {
         record_inbound(
             &conn,
             inbound(org, integration, lid, None, Some("Lid Name"), T0),
-            T0,
         )
         .expect("records inbound");
     }
@@ -544,13 +543,11 @@ fn same_person_in_two_channels_is_one_org_contact_with_two_origins() {
         record_inbound(
             &conn,
             inbound(org, first, phone, Some(phone), Some("Ana"), T0),
-            T0,
         )
         .expect("records first");
         record_inbound(
             &conn,
             inbound(org, second, phone, Some(phone), Some("Ana"), T0 + HOUR),
-            T0 + HOUR,
         )
         .expect("records second");
     }
@@ -714,13 +711,11 @@ fn two_orgs_with_the_same_phone_do_not_mix() {
         record_inbound(
             &conn,
             inbound(org_a, integration_a, phone, Some(phone), Some("A"), T0),
-            T0,
         )
         .expect("records a");
         record_inbound(
             &conn,
             inbound(org_b, integration_b, phone, Some(phone), Some("B"), T0),
-            T0,
         )
         .expect("records b");
     }
@@ -767,7 +762,6 @@ fn personal_line_is_invisible_to_manager_operator_and_reader_in_lists_and_events
         record_inbound(
             &conn,
             inbound(org, integration, phone, Some(phone), Some("Personal"), T0),
-            T0,
         )
         .expect("records");
     }
@@ -839,7 +833,6 @@ fn owner_change_clears_the_channel_list_and_pauses_the_channel() {
         record_inbound(
             &conn,
             inbound(org, integration, phone, Some(phone), Some("Lid"), T0),
-            T0,
         )
         .expect("records");
     }
@@ -906,7 +899,6 @@ fn channel_with_department_is_hidden_from_operator_outside_it() {
         record_inbound(
             &conn,
             inbound(org, integration, phone, Some(phone), Some("Dept"), T0),
-            T0,
         )
         .expect("records");
     }
@@ -952,7 +944,6 @@ fn channel_with_department_is_hidden_from_operator_outside_it() {
                 Some("Dept"),
                 T0 + HOUR,
             ),
-            T0 + HOUR,
         )
         .expect("records in open channel");
     }
@@ -1130,7 +1121,6 @@ fn personal_shared_origin_does_not_leak_into_org_reads_backup_or_events() {
             record_inbound(
                 &conn,
                 inbound(org, integration, "10001", Some("10001"), None, T0 - HOUR),
-                T0 - HOUR,
             )
             .expect("records inbound");
         }
@@ -1145,6 +1135,7 @@ fn personal_shared_origin_does_not_leak_into_org_reads_backup_or_events() {
         .reserve_sync(org, first, T0 + 2, 60_000)
         .expect("reserves")
         .expect("reservation");
+    let before_private = store.org_events().head(org).expect("head");
     store
         .contacts()
         .apply_observations(
@@ -1179,12 +1170,10 @@ fn personal_shared_origin_does_not_leak_into_org_reads_backup_or_events() {
     );
     let events = store
         .org_events()
-        .list_visible_since(org, None, None, 100)
+        .list_since(org, Some(before_private), 100)
         .expect("events");
     assert!(events.iter().all(|event| {
-        !(event.kind == "contacts.changed"
-            && event.created_at == T0
-            && event.payload.contains("\"scope\":\"org\""))
+        !(event.kind == "contacts.changed" && event.payload.contains("\"scope\":\"org\""))
     }));
 }
 
@@ -1208,7 +1197,6 @@ fn reverse_owner_import_with_personal_contacts_is_refused_atomically() {
                 Some("PrivateMarker"),
                 T0,
             ),
-            T0,
         )
         .expect("records public contact on personal line");
     }
@@ -1378,7 +1366,6 @@ fn stale_batch_after_owner_change_does_not_repopulate_and_messages_stay_separate
                 Some("Inbound"),
                 T0 + 1,
             ),
-            T0 + 1,
         )
         .expect("message path still writes");
     }
