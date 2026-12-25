@@ -32,6 +32,10 @@ export const orgs = {
     tableInbox: "Fila de entrada",
     tableCarts: "Orçamentos",
     tableCartItems: "Itens de orçamento",
+    tableOrgContacts: "Contatos da organização",
+    tableOrgContactOrigins: "Origens dos contatos da organização",
+    tableChannelContacts: "Contatos do canal",
+    tableChannelContactSync: "Sincronização de contatos do canal",
     backupExportFailed: "Não consegui exportar",
     backupImportFailed: "Não consegui importar",
     backupGeneric: "Algo deu errado. Tente de novo.",
@@ -159,7 +163,7 @@ export const orgs = {
     backupExportHeading: "Exportar",
     backupIncludeConversations: "Incluir conversas",
     backupIncludeConversationsDescription:
-        "Leva mensagens, turnos, anexos e as filas de entrada e saída. Sem isso, o arquivo traz só a configuração, o catálogo, a base e a biblioteca.",
+        "Leva também os contatos. Contatos de linhas pessoais não entram neste arquivo.",
     backupDownload: "Baixar arquivo da organização",
     backupGenerating:
         "Gerando o arquivo da organização… isso pode demorar em organizações com biblioteca grande.",

@@ -49,6 +49,7 @@ import { agentTestTab as ptBRAgentTestTab } from "./pt-BR/agentTestTab";
 import { agentAdvancedTab as ptBRAgentAdvancedTab } from "./pt-BR/agentAdvancedTab";
 import { assistant as ptBRAssistant } from "./pt-BR/assistant";
 import { documentTitle as ptBRDocumentTitle } from "./pt-BR/documentTitle";
+import { contacts as ptBRContacts } from "./pt-BR/contacts";
 import { agents as enUSAgents } from "./en-US/agents";
 import { inbox as enUSInbox } from "./en-US/inbox";
 import { conversation as enUSConversation } from "./en-US/conversation";
@@ -100,6 +101,7 @@ import { agentTestTab as enUSAgentTestTab } from "./en-US/agentTestTab";
 import { agentAdvancedTab as enUSAgentAdvancedTab } from "./en-US/agentAdvancedTab";
 import { assistant as enUSAssistant } from "./en-US/assistant";
 import { documentTitle as enUSDocumentTitle } from "./en-US/documentTitle";
+import { contacts as enUSContacts } from "./en-US/contacts";
 import type { Locale } from "./types";
 
 export const ptBR = {
@@ -153,6 +155,7 @@ export const ptBR = {
     pwa: ptBRPwa,
     notifications: ptBRNotifications,
     documentTitle: ptBRDocumentTitle,
+    contacts: ptBRContacts,
 };
 
 export const enUS = {
@@ -206,6 +209,7 @@ export const enUS = {
     pwa: enUSPwa,
     notifications: enUSNotifications,
     documentTitle: enUSDocumentTitle,
+    contacts: enUSContacts,
 };
 
 export type Catalog = {

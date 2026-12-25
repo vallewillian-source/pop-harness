@@ -1,0 +1,293 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+    contactsChangedMatches,
+    listContacts,
+    parseContactsChanged,
+    type ContactItem,
+    type ContactLetter,
+    type ContactSyncState,
+    type ContactsList,
+} from "../api/contacts";
+import { pagesForItemRange } from "./contactIndex";
+
+export const CONTACT_LIST_PAGE_SIZE = 100;
+export const CONTACT_SEARCH_DEBOUNCE_MS = 250;
+
+export type ContactListFetchParams = {
+    orgId: string;
+    integrationId: string | null;
+    q: string;
+    offset: number;
+    limit: number;
+    signal: AbortSignal;
+};
+
+export type ContactListFetcher = (params: ContactListFetchParams) => Promise<ContactsList>;
+
+const defaultFetcher: ContactListFetcher = (params) =>
+    listContacts(params.orgId, {
+        integrationId: params.integrationId,
+        q: params.q,
+        offset: params.offset,
+        limit: params.limit,
+        signal: params.signal,
+    });
+
+export type ContactChangeEventLike = {
+    id: number;
+    kind: string;
+    data: Record<string, unknown>;
+};
+
+export type UseContactListOptions = {
+    integrationId?: string | null;
+    query?: string;
+    pageSize?: number;
+    debounceMs?: number;
+    enabled?: boolean;
+    events?: readonly ContactChangeEventLike[];
+    fetcher?: ContactListFetcher;
+};
+
+export type ContactListStatus = "idle" | "loading" | "ready" | "error";
+
+export type ContactList = {
+    items: (ContactItem | null)[];
+    total: number;
+    letters: ContactLetter[];
+    sync: ContactSyncState | null;
+    status: ContactListStatus;
+    error: unknown;
+    query: string;
+    loadedOffsets: number[];
+    ensureRange: (startItem: number, endItemExclusive: number) => void;
+    reload: () => void;
+};
+
+type PageState = {
+    pages: Map<number, ContactItem[]>;
+    letters: ContactLetter[];
+    sync: ContactSyncState | null;
+    total: number;
+    status: ContactListStatus;
+    error: unknown;
+    effectiveQuery: string;
+};
+
+function emptyState(effectiveQuery: string, status: ContactListStatus): PageState {
+    return {
+        pages: new Map(),
+        letters: [],
+        sync: null,
+        total: 0,
+        status,
+        error: null,
+        effectiveQuery,
+    };
+}
+
+function applyPage(state: PageState, offset: number, page: ContactsList): PageState {
+    const total = Math.max(0, page.total);
+    const pages = new Map<number, ContactItem[]>();
+    for (const [key, rows] of state.pages) {
+        if (key >= total && total >= 0 && state.total > 0) continue;
+        if (key < total) pages.set(key, rows.filter((_, position) => key + position < total));
+    }
+    const rows = (page.items ?? []).filter((_, position) => offset + position < total);
+    if (offset < total || total === 0) pages.set(offset, rows);
+    return {
+        ...state,
+        pages,
+        letters: page.letters ?? [],
+        sync: page.sync ?? null,
+        total,
+        status: "ready",
+        error: null,
+    };
+}
+
+export function useContactList(orgId: string, options: UseContactListOptions = {}): ContactList {
+    const pageSize = Math.max(1, Math.floor(options.pageSize ?? CONTACT_LIST_PAGE_SIZE));
+    const debounceMs = Math.max(0, options.debounceMs ?? CONTACT_SEARCH_DEBOUNCE_MS);
+    const integrationId = options.integrationId ?? null;
+    const enabled = (options.enabled ?? true) && orgId.trim() !== "";
+    const rawQuery = (options.query ?? "").trim();
+
+    const fetcherRef = useRef<ContactListFetcher>(options.fetcher ?? defaultFetcher);
+    fetcherRef.current = options.fetcher ?? defaultFetcher;
+
+    const [state, setState] = useState<PageState>(() => emptyState(rawQuery, enabled ? "loading" : "idle"));
+    const generationRef = useRef(0);
+    const inFlightRef = useRef<Map<string, AbortController>>(new Map());
+    const loadedOffsetsRef = useRef<number[]>([]);
+    const contextRef = useRef({ orgId, integrationId, effectiveQuery: rawQuery, pageSize, enabled });
+    contextRef.current = { orgId, integrationId, effectiveQuery: state.effectiveQuery, pageSize, enabled };
+    const seenEventIdRef = useRef<number | null>(null);
+    const eventBaselineSetRef = useRef(false);
+
+    const fetchPage = useCallback((offset: number, generation: number) => {
+        const context = contextRef.current;
+        if (!context.enabled) return;
+        const key = `${generation}:${offset}`;
+        if (inFlightRef.current.has(key)) return;
+        const controller = new AbortController();
+        inFlightRef.current.set(key, controller);
+        fetcherRef
+            .current({
+                orgId: context.orgId,
+                integrationId: context.integrationId,
+                q: context.effectiveQuery,
+                offset,
+                limit: context.pageSize,
+                signal: controller.signal,
+            })
+            .then((page) => {
+                if (generation !== generationRef.current) return;
+                setState((previous) =>
+                    previous.effectiveQuery === context.effectiveQuery ? applyPage(previous, offset, page) : previous,
+                );
+            })
+            .catch((failure: unknown) => {
+                if (generation !== generationRef.current) return;
+                if (controller.signal.aborted) return;
+                setState((previous) => ({
+                    ...previous,
+                    status: previous.pages.size === 0 ? "error" : previous.status,
+                    error: failure,
+                }));
+            })
+            .finally(() => {
+                inFlightRef.current.delete(key);
+            });
+    }, []);
+
+    useEffect(() => {
+        if (rawQuery === state.effectiveQuery) return;
+        if (debounceMs === 0) {
+            setState((previous) =>
+                previous.effectiveQuery === rawQuery
+                    ? previous
+                    : emptyState(rawQuery, contextRef.current.enabled ? "loading" : "idle"),
+            );
+            return;
+        }
+        const timer = setTimeout(() => {
+            setState((previous) =>
+                previous.effectiveQuery === rawQuery
+                    ? previous
+                    : emptyState(rawQuery, contextRef.current.enabled ? "loading" : "idle"),
+            );
+        }, debounceMs);
+        return () => clearTimeout(timer);
+    }, [rawQuery, debounceMs, state.effectiveQuery]);
+
+    const resetKey = `${orgId}\u0000${integrationId ?? ""}\u0000${state.effectiveQuery}\u0000${enabled}`;
+    const resetKeyRef = useRef(resetKey);
+    useEffect(() => {
+        if (resetKeyRef.current === resetKey) return;
+        resetKeyRef.current = resetKey;
+        generationRef.current += 1;
+        for (const controller of inFlightRef.current.values()) controller.abort();
+        inFlightRef.current.clear();
+        loadedOffsetsRef.current = [];
+        seenEventIdRef.current = null;
+        eventBaselineSetRef.current = false;
+        setState(emptyState(state.effectiveQuery, enabled ? "loading" : "idle"));
+    }, [resetKey, enabled, state.effectiveQuery]);
+
+    useEffect(() => {
+        if (!enabled) return;
+        if (state.pages.size === 0 && state.status === "loading") {
+            fetchPage(0, generationRef.current);
+        }
+    }, [resetKey, enabled, state.pages.size, state.status, fetchPage]);
+
+    const reload = useCallback(() => {
+        const offsets = new Set(loadedOffsetsRef.current);
+        for (const key of inFlightRef.current.keys()) {
+            const offset = Number(key.slice(key.indexOf(":") + 1));
+            if (Number.isFinite(offset)) offsets.add(offset);
+        }
+        generationRef.current += 1;
+        for (const controller of inFlightRef.current.values()) controller.abort();
+        inFlightRef.current.clear();
+        const generation = generationRef.current;
+        const ordered = offsets.size > 0 ? [...offsets].sort((left, right) => left - right) : [0];
+        for (const offset of ordered) fetchPage(offset, generation);
+    }, [fetchPage]);
+
+    const reloadRef = useRef(reload);
+    reloadRef.current = reload;
+
+    useEffect(
+        () => () => {
+            generationRef.current += 1;
+            for (const controller of inFlightRef.current.values()) controller.abort();
+            inFlightRef.current.clear();
+        },
+        [],
+    );
+
+    const events = options.events;
+    useEffect(() => {
+        if (events === undefined) return;
+        if (!eventBaselineSetRef.current) {
+            eventBaselineSetRef.current = true;
+            seenEventIdRef.current = events.reduce((max, event) => Math.max(max, event.id), 0);
+            return;
+        }
+        let shouldReload = false;
+        for (const event of events) {
+            if (seenEventIdRef.current !== null && event.id <= seenEventIdRef.current) continue;
+            seenEventIdRef.current = event.id;
+            const changed = parseContactsChanged(event);
+            if (changed !== null && contactsChangedMatches(changed, contextRef.current.integrationId)) {
+                shouldReload = true;
+            }
+        }
+        if (shouldReload) reloadRef.current();
+    }, [events]);
+
+    const ensureRange = useCallback(
+        (startItem: number, endItemExclusive: number) => {
+            const generation = generationRef.current;
+            for (const offset of pagesForItemRange(startItem, endItemExclusive, pageSize)) {
+                if (!loadedOffsetsRef.current.includes(offset)) fetchPage(offset, generation);
+            }
+        },
+        [fetchPage, pageSize],
+    );
+
+    const loadedOffsets = useMemo(
+        () => [...state.pages.keys()].sort((left, right) => left - right),
+        [state.pages],
+    );
+    loadedOffsetsRef.current = loadedOffsets;
+
+    const items = useMemo(() => {
+        let length = state.total;
+        for (const [offset, rows] of state.pages) {
+            length = Math.max(length, offset + rows.length);
+        }
+        const result: (ContactItem | null)[] = Array.from({ length }, () => null);
+        for (const [offset, rows] of state.pages) {
+            rows.forEach((row, position) => {
+                result[offset + position] = row;
+            });
+        }
+        return result;
+    }, [state.pages, state.total]);
+
+    return {
+        items,
+        total: state.total,
+        letters: state.letters,
+        sync: state.sync,
+        status: state.status,
+        error: state.error,
+        query: state.effectiveQuery,
+        loadedOffsets,
+        ensureRange,
+        reload,
+    };
+}

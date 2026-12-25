@@ -348,7 +348,7 @@ describe("catalog parity", () => {
     it("covers every catalog domain", async () => {
         const { ptBR } = await import("./catalog");
 
-        expect(Object.keys(ptBR)).toHaveLength(50);
+        expect(Object.keys(ptBR)).toHaveLength(51);
     });
 
     it("mirrors every domain without orphan or empty keys", async () => {
