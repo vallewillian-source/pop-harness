@@ -160,6 +160,39 @@ export async function startLlmStub(): Promise<LlmStub> {
             const requestModel =
                 typeof body.model === "string" && body.model !== "" ? body.model : null;
             records.push({ model: requestModel, messages, tools });
+            const pingProbe =
+                body.stream === false &&
+                tools.some((tool) => {
+                    const fn = asRecord(tool.function);
+                    return (typeof fn?.name === "string" ? fn.name : "") === "ping";
+                });
+            if (pingProbe) {
+                sendJson(response, 200, {
+                    id: `chatcmpl-probe-${records.length}`,
+                    object: "chat.completion",
+                    created: CREATED,
+                    model: requestModel ?? model,
+                    choices: [
+                        {
+                            index: 0,
+                            message: {
+                                role: "assistant",
+                                content: null,
+                                tool_calls: [
+                                    {
+                                        id: "call_ping",
+                                        type: "function",
+                                        function: { name: "ping", arguments: '{"text":"ok"}' },
+                                    },
+                                ],
+                            },
+                            finish_reason: "tool_calls",
+                        },
+                    ],
+                    usage: { prompt_tokens: 20, completion_tokens: 8, total_tokens: 28 },
+                });
+                return;
+            }
             const decision = decide({ messages, tools });
             if (decision.kind === "fail") {
                 sendJson(response, decision.status, { error: { message: decision.message } });

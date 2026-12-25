@@ -71,7 +71,7 @@ afterEach(() => {
 });
 
 describe("Companies first-run setup", () => {
-    it("shows Connect a model on an empty server and returns to the current empty state after apply", async () => {
+    it("shows Connect a model on an empty server, then the choices, and Start from scratch opens the current form", async () => {
         const user = userEvent.setup();
         prepareSession("global");
         let applied = false;
@@ -97,12 +97,14 @@ describe("Companies first-run setup", () => {
         await user.type(document.getElementById("poph-setup-key")!, "sk-secret");
         await user.click(screen.getByRole("button", { name: "Save" }));
 
-        expect(await screen.findByText("No companies yet")).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "Create first company" })).toBeInTheDocument();
-        expect(screen.queryByRole("heading", { name: "Connect a model" })).toBeNull();
+        expect(
+            await screen.findByRole("heading", { name: "How do you want to start?" }),
+        ).toBeInTheDocument();
+        await user.click(screen.getByRole("button", { name: "Start from scratch" }));
+        expect(await screen.findByRole("dialog", { name: "New company" })).toBeInTheDocument();
     });
 
-    it("keeps the current empty state when the model is already configured", async () => {
+    it("shows the two choices directly when the model is already configured", async () => {
         prepareSession("global");
         new FakeServer()
             .respond("GET", "/admin/v1/orgs", { status: 200, body: { items: [], next_cursor: null } })
@@ -110,9 +112,11 @@ describe("Companies first-run setup", () => {
             .install();
         build();
 
-        expect(await screen.findByText("No companies yet")).toBeInTheDocument();
-        expect(screen.getByRole("button", { name: "Create first company" })).toBeInTheDocument();
+        expect(
+            await screen.findByRole("heading", { name: "How do you want to start?" }),
+        ).toBeInTheDocument();
         expect(screen.queryByRole("heading", { name: "Connect a model" })).toBeNull();
+        expect(screen.getByRole("button", { name: "Try the example company" })).toBeInTheDocument();
     });
 
     it("an org-scope identity never calls the instance model and keeps the current empty state", async () => {
@@ -126,6 +130,7 @@ describe("Companies first-run setup", () => {
         expect(server.callsFor("GET", "/instance/model")).toHaveLength(0);
         expect(server.callsFor("PUT", "/instance/model")).toHaveLength(0);
         expect(screen.queryByRole("heading", { name: "Connect a model" })).toBeNull();
+        expect(screen.queryByRole("heading", { name: "How do you want to start?" })).toBeNull();
     });
 
     it("falls back to the current empty state in managed_mode_required", async () => {

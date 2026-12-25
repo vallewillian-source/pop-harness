@@ -24,6 +24,7 @@ export interface PophTomlOptions {
     pluginProgram: string | null;
     popAuth?: boolean;
     transcriptionUrl?: string | null;
+    withoutModel?: boolean;
     transcriptionKeyEnv?: string;
     transcriptionModel?: string;
 }
@@ -110,10 +111,14 @@ export function buildPophToml(options: PophTomlOptions): string {
     lines.push("");
     lines.push("[llm]");
     lines.push('provider = "openai_compativel"');
-    lines.push(`url_base = ${tomlString(llmUrlBase)}`);
+    if (options.withoutModel !== true) {
+        lines.push(`url_base = ${tomlString(llmUrlBase)}`);
+    }
     lines.push(`key_env = ${tomlString(options.llmKeyEnv)}`);
     lines.push("model_turn_refusal = false");
-    lines.push(`model = ${tomlString(options.llmModel)}`);
+    if (options.withoutModel !== true) {
+        lines.push(`model = ${tomlString(options.llmModel)}`);
+    }
     lines.push("timeout_seconds = 30");
     lines.push("retries = 0");
     lines.push("simultaneous = 4");

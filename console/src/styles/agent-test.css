@@ -248,9 +248,21 @@
 .poph-tst__choose {
     display: flex;
     flex: 1 1 auto;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
+    gap: 16px;
     padding: 32px;
+}
+
+.poph-tst__choose .poph-setup-suggested {
+    width: 100%;
+    max-width: 560px;
+}
+
+.poph-tst__suggested {
+    flex: none;
+    padding: 12px 20px 0;
 }
 
 .poph-tst__transferred,

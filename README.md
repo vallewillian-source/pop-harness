@@ -72,12 +72,13 @@ In practice you get:
 > **Status as of 2026-12-25.** Working in the code: multi-org, agents, knowledge base, WhatsApp, audio
 > transcription when configured, files, the Jev, the Console inbox, optional Matrix/Element, Flows and Cases
 > from the CLI and API, installation without compiling through the container image and the Linux packages,
-> first access and first answer in the Console, and the example company through `POST /admin/v1/orgs/example`
-> (a fictional store with one assistant, articles, products and three suggested questions). **Still in
-> development:** the Console screens for Flows and Cases, and the browser-based first-run setup (configuring the
-> model from the Console and the Console screens for the example company; this release configures the model
-> through environment variables or `poph.toml`). Status per item is in [ROADMAP.md](ROADMAP.md). Where this page
-> disagrees with the binary, trust the binary and `ROADMAP.md`.
+> first access and first answer in the Console, browser first-run setup in managed mode (**Connect a model**
+> with a tool-calling test, in-process reload, and **Try the example company** / **Start from scratch**), and
+> the example company through `POST /admin/v1/orgs/example` (a fictional store with one assistant, articles,
+> products and three suggested questions). **Still in development:** the Console screens for Flows and Cases.
+> The model also continues to be configured through environment variables or `poph.toml`, which take priority
+> and stay read-only in the Console. Status per item is in [ROADMAP.md](ROADMAP.md). Where this page disagrees
+> with the binary, trust the binary and `ROADMAP.md`.
 
 ## Who it is for
 
@@ -125,7 +126,7 @@ nothing else is exposed on the host.
 git clone --depth 1 --branch v0.5.0 https://github.com/vallewillian-source/pop-harness.git
 cd pop-harness
 bash deploy/init-env.sh                  # creates deploy/.env with mode 0600
-# edit deploy/.env: set POPH_LLM_URL_BASE, POPH_LLM_MODEL and LLM_API_KEY
+# optional fallback: set POPH_LLM_URL_BASE, POPH_LLM_MODEL and LLM_API_KEY in deploy/.env
 docker compose -f deploy/compose.yaml up -d
 curl -fsS http://127.0.0.1:7480/healthz
 ```
@@ -135,10 +136,12 @@ Then follow:
 1. [First access](docs/getting-started/server.md#first-access): read the first administrator token with
    `docker compose -f deploy/compose.yaml exec harness cat /var/lib/poph/first-admin-token`, store it, remove
    the file and sign in at `http://127.0.0.1:7480`.
-2. [Configure the model](docs/getting-started/server.md#configure-the-model): the recommended path is a common
-   OpenAI-compatible provider (OpenRouter; see [`docs/guides/model-providers.md`](docs/guides/model-providers.md)).
-3. [First answer in the Console](docs/getting-started/server.md#first-answer-in-the-console): create the
-   organization and assistant, add knowledge and open the assistant's **Test** tab.
+2. [Configure the model](docs/getting-started/server.md#configure-the-model): in the Console, use **Connect a
+   model** (address, model, key and **Test**) with a common OpenAI-compatible provider such as OpenRouter (see
+   [`docs/guides/model-providers.md`](docs/guides/model-providers.md)); `deploy/.env` remains a fallback.
+3. [First answer in the Console](docs/getting-started/server.md#first-answer-in-the-console): choose **Try the
+   example company** and send one of its three suggested questions in the agent's **Test** tab, or choose
+   **Start from scratch** to create your own organization, assistant and knowledge.
 
 For a remote server, reach the Console through an
 [SSH tunnel or HTTPS with Caddy](docs/getting-started/server.md#remote-access-ssh-tunnel-and-https); never
@@ -661,8 +664,9 @@ poph --config poph.toml migrate         # creates harness.db and rag.db; safe to
 ```
 
 At this point `poph doctor` reports no errors: the `llm` line is a warning that the model endpoint is not
-configured, and it becomes `ok` once the endpoint and key are configured in
-[Connect a model](#3-connect-a-model). The database lines are warnings until `poph migrate` creates the files.
+configured, and it becomes `ok` once the endpoint and key are configured as in
+[Connect a model](#3-connect-a-model) (or saved from the Console on a managed server). The database lines are
+warnings until `poph migrate` creates the files.
 
 Create the global admin token:
 
@@ -690,7 +694,9 @@ It answers `{"status":"ok",...}`. Open `http://127.0.0.1:7480/` and sign in with
 
 ### 3. Connect a model
 
-Add the `[llm]` block to `poph.toml`:
+On a managed server (`poph serve --managed`, the image and the Linux package) the Console **Connect a model**
+card saves the model with a test; the plain `poph serve` of this quick start is not managed, so add the `[llm]`
+block to `poph.toml`:
 
 ```toml
 [llm]

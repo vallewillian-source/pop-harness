@@ -63,4 +63,21 @@ export const setup: Record<keyof typeof setupPt, string> = {
         "The provider answered with an unexpected status. Check the provider and try again.",
     testInvalidResponse: "The provider answered with something this test could not read.",
     testUnknown: "The test did not return a known result. Try again.",
+    firstRunTitle: "How do you want to start?",
+    exampleTitle: "Try the example company",
+    exampleBody:
+        "A fictional store with an assistant, articles and products. You can delete it at any time.",
+    exampleAction: "Try the example company",
+    exampleCreating: "Creating the example company…",
+    exampleErrorTitle: "Could not create the example company",
+    exampleErrorBody: "Nothing was changed. Try again.",
+    exampleNoAssistant: "The example company was created without an assistant.",
+    scratchTitle: "Start from scratch",
+    scratchBody: "Create your own company and assistant.",
+    scratchAction: "Start from scratch",
+    suggestedTitle: "Suggested questions",
+    suggestedDescription: "Choose one to send as a customer.",
+    indexPendingTitle: "Search index pending",
+    indexPendingBody:
+        "The example was imported, but the search index is not ready. Run `poph kb reindex` and `poph product reindex` when the embedding model is available.",
 };

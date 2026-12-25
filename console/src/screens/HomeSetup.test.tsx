@@ -166,7 +166,7 @@ afterEach(() => {
 });
 
 describe("Home first-run setup", () => {
-    it("shows Connect a model to a global identity and leaves the card after apply", async () => {
+    it("shows Connect a model to a global identity, then the two choices after apply and keeps Start from scratch working", async () => {
         const user = userEvent.setup();
         prepareSession();
         let configured = false;
@@ -183,16 +183,49 @@ describe("Home first-run setup", () => {
         renderHome();
 
         expect(await screen.findByRole("heading", { name: "Connect a model" })).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Try the example company" })).toBeNull();
         await fillModel(user);
         configured = true;
         await user.click(screen.getByRole("button", { name: "Save" }));
 
-        expect(await screen.findByText("Let's get your support live")).toBeInTheDocument();
+        expect(
+            await screen.findByRole("heading", { name: "How do you want to start?" }),
+        ).toBeInTheDocument();
         expect(screen.queryByRole("heading", { name: "Connect a model" })).toBeNull();
         expect(reloadSpy.reload).toHaveBeenCalled();
+        expect(screen.getByRole("button", { name: "Try the example company" })).toBeInTheDocument();
+
+        await user.click(screen.getByRole("button", { name: "Start from scratch" }));
+        expect(await screen.findByText("New assistant wizard")).toBeInTheDocument();
     });
 
-    it("does not show the setup when the model is configured", async () => {
+    it("shows the choices when the model is already configured and the org has no assistant", async () => {
+        const user = userEvent.setup();
+        prepareSession();
+        new FakeServer()
+            .respond("GET", "/admin/v1/instance/model", { status: 200, body: modelJson(true) })
+            .respond("POST", "/admin/v1/orgs/example", {
+                status: 201,
+                body: {
+                    org: { id: "org_example", name: "Aurora Bikes Store", slug: "aurora-bikes" },
+                    created: true,
+                    suggested_questions: ["Q1", "Q2", "Q3"],
+                    index: {},
+                    notice: null,
+                },
+            })
+            .respond("GET", "/admin/v1/orgs/org_example/agents", {
+                status: 200,
+                body: { items: [{ id: "ag_ava", name: "Ava", status: "active" }], next_cursor: null },
+            })
+            .install();
+        renderHome();
+
+        await user.click(await screen.findByRole("button", { name: "Try the example company" }));
+        expect(await screen.findByText("Test chat destination")).toBeInTheDocument();
+    });
+
+    it("does not show the choices when the org already has an assistant", async () => {
         prepareSession();
         store.data = homeData(true);
         new FakeServer()
@@ -202,6 +235,7 @@ describe("Home first-run setup", () => {
 
         expect(await screen.findByRole("heading", { name: "Bia" })).toBeInTheDocument();
         expect(screen.queryByRole("heading", { name: "Connect a model" })).toBeNull();
+        expect(screen.queryByRole("heading", { name: "How do you want to start?" })).toBeNull();
     });
 
     it("an organization-scope identity never calls the instance model and sees no setup", async () => {
@@ -213,6 +247,7 @@ describe("Home first-run setup", () => {
         expect(await screen.findByText("Let's get your support live")).toBeInTheDocument();
         expect(server.calls).toHaveLength(0);
         expect(screen.queryByRole("heading", { name: "Connect a model" })).toBeNull();
+        expect(screen.queryByRole("heading", { name: "How do you want to start?" })).toBeNull();
     });
 
     it("falls back to the current Home when the instance model answers 403", async () => {

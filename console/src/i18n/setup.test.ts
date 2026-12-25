@@ -23,7 +23,7 @@ describe("first-run copy", () => {
         );
     });
 
-    it("carries the PRD connection, test and applying texts", () => {
+    it("carries the PRD connection, test, applying and example texts", () => {
         setLocale("en-US");
         expect(translate("setup.connectTitle")).toBe("Connect a model");
         expect(translate("setup.connectSubtitle")).toBe(
@@ -39,6 +39,11 @@ describe("first-run copy", () => {
         expect(translate("setup.applying")).toBe(
             "Applying the change. The server restarts in a few seconds.",
         );
+        expect(translate("setup.exampleAction")).toBe("Try the example company");
+        expect(translate("setup.exampleBody")).toBe(
+            "A fictional store with an assistant, articles and products. You can delete it at any time.",
+        );
+        expect(translate("setup.scratchAction")).toBe("Start from scratch");
         setLocale("pt-BR");
         expect(translate("setup.connectTitle")).toBe(ptBR.setup.connectTitle);
         expect(translate("setup.applying")).toBe(ptBR.setup.applying);

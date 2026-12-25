@@ -15,10 +15,9 @@ the binary yet; the landed ones stay listed with `[x]` until this section is pru
       The workflows are `.github/workflows/server-image.yml` and `.github/workflows/server-package.yml`;
       publication happens with the release.
 - [x] **First access and first answer in the Console.** Managed startup writes the first administrator token to
-      `first-admin-token` (mode 0600), the Console accepts it, the model is configured through `.env` or
-      `poph.toml`, and the assistant answers in its Test tab. See
-      [`docs/getting-started/server.md`](docs/getting-started/server.md#first-answer-in-the-console). The
-      browser-based model setup and the Console screens for the example company are still open (below).
+      `first-admin-token` (mode 0600), the Console accepts it, **Connect a model** configures the model in the
+      browser with a test and in-process reload, and the assistant answers in its Test tab; `.env`/`poph.toml`
+      remains a fallback. See [`docs/getting-started/server.md`](docs/getting-started/server.md#first-answer-in-the-console).
 - [x] **WhatsApp with a real number.** Proven in production through the standard stack since 2026-12-21. The
       guide covers the package and coexistence with n8n: [`docs/getting-started/whatsapp.md`](docs/getting-started/whatsapp.md);
       the client contract and the optional `websocket` inbound mode are in
@@ -43,10 +42,12 @@ the binary yet; the landed ones stay listed with `[x]` until this section is pru
 - [x] **Matrix, phase 3:** several instances on the same Synapse.
 - [ ] **Console:** Flows and Cases screens (`poph flow` and `poph case` cover Flows and Cases from the
       terminal).
-- [ ] **Browser first-run setup:** configure the model from the Console (address, model and key with a test
-      call), reload the server without a terminal restart, and the Console screens for the example company
-      with suggested questions. The example company API already exists (`POST /admin/v1/orgs/example`); today
-      the model is configured through environment variables or `poph.toml`.
+- [x] **Browser first-run setup:** **Connect a model** in the Console (address, model and key with a
+      tool-calling test) saves in managed mode and reloads the server without a terminal restart, with
+      read-only fields from `poph.toml`/environment and explicit applying/reverted/unreachable states; on a new
+      server, **Try the example company** opens the agent's Test tab with three suggested questions and
+      **Start from scratch** keeps the current flow. See
+      [`docs/getting-started/server.md`](docs/getting-started/server.md#configure-the-model).
 - [x] **Console outside the monorepo:** the design-system package installs from the public npm registry.
 
 ## Before `1.0`

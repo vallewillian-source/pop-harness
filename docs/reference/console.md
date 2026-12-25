@@ -170,20 +170,26 @@ once at startup before rendering.
 
 ## First-run setup (browser)
 
-The Console configures the language model of a managed instance from the browser.
+The Console guides a first installation to a working answer from the browser. It is a layer over the current
+screens: the existing hero, steps, cards and activity stay underneath the Home page.
 
 - **Who sees it.** Only a session whose scope is **global** (`pophg_…` token, or an external identity the
- scope rule above treats as global) calls `GET /admin/v1/instance/model`. An org-scope session — for example
- a `poph_…` token or a person with only company access — never calls that route and sees no **Connect a
- model** card. If the server refuses a call anyway with `403`, the setup is hidden and the screen continues.
+ scope rule above treats as global) calls `GET /admin/v1/instance/model` and `POST /admin/v1/orgs/example`.
+ An org-scope session — for example a `poph_…` token or a person with only company access — never calls
+ those routes and sees neither **Connect a model** nor the first-run choices. If the server refuses a
+ call anyway with `403`, the flow is hidden and the screen continues.
 - **When it appears.** A model counts as configured when the effective `url_base` and `model` are non-empty and
  `has_key` is true. `403`, `409 managed_mode_required` (server not started with `poph serve --managed`) and a
- network failure on `GET /admin/v1/instance/model` hide the setup silently and leave the current screens
+ network failure on `GET /admin/v1/instance/model` hide the flow silently and leave the current screens
  working; in that situation the model continues to be configured through the environment or `poph.toml`.
-- **Where it appears.** On an empty server (`/orgs`), a global-scope session with no company sees **Set up
- your server** with **Connect a model** while the model is not configured. On Home (`/orgs/:id`) the same
- card appears at the top while the model is not configured; the existing hero, steps, cards and activity
- stay underneath. After the model is saved, the current flow continues (create the company and assistant).
+- **Landing on an empty server (`/orgs`).** A global-scope session with no organization sees **Set up your
+ server**: **Connect a model** while the model is not configured, then **How do you want to start?** with
+ **Try the example company** and **Start from scratch**. **Start from scratch** opens the current **New
+ company** form (the same screen and fields as before). On Home (`/orgs/:id`) the **Connect a model**
+ card appears at the top while the model is not configured; once configured, the two choices appear only
+ when the organization has no assistant yet. **Start from scratch** there opens the current assistant wizard
+ (or the Agents list for a read-only session). With an existing assistant, Home keeps its normal hero,
+ steps, cards and activity.
 - **Connect a model.** The form has the provider address (`url_base`), the model (`model`) and the API key
  (`api_key`, optional, password field). The key is never prefilled: a saved key becomes a placeholder and an
  empty field keeps it (the value is omitted from the request); a typed value replaces it. A field whose
@@ -200,6 +206,14 @@ The Console configures the language model of a managed instance from the browser
  `validation_error` puts the message on the field, `reload_in_progress` asks to wait, and
  `managed_mode_required`, `403` and network failures become a banner. Every result uses `role="status"` or
  `role="alert"` through `SofaBanner`, and field errors are linked with `aria-describedby`.
+- **Try the example company.** It calls `POST /admin/v1/orgs/example` (a `201` creates the company; a `200`
+ with `created: false` returns the existing one without duplicating anything), reads the agent with
+ `GET /admin/v1/orgs/{id}/agents`, stores the returned `suggested_questions` and opens the agent's **Test**
+ tab directly (`/orgs/{id}/agents/{agent}/test-chat`). Errors keep the screen and let the operator try again.
+ When `index.notice` is present, the test tab shows the pending-index warning and the reindex commands.
+ The test tab lists the three suggested questions in the API order above the composer (and in the empty
+ state); clicking or pressing Enter/Space sends the question, creating a test conversation when none is
+ open. The reason panel (**Why →**) continues to exist only in this test tab, never in Inbox conversations.
 - **States without `--managed`.** Outside managed mode the three instance-model routes answer
  `409 managed_mode_required`; the Console hides the setup as described and the model is configured through
  `.env`/environment or `poph.toml`.
@@ -771,6 +785,10 @@ cannot read that configuration.
 - **List and new conversation.** List on the left, most recent first, with a short id, situation (Active or
  Transferred), date and message count. "New conversation" creates a conversation with memory reset
  and opens at once. "Load more conversations" appears when there is a next page.
+- **Suggested questions.** When the agent's Test tab is opened from **Try the example company**, the three
+ `suggested_questions` returned by the API appear in order (the list lives in the tab's `sessionStorage`
+ and in the navigation state). Choosing one sends it as a customer message, opening a test conversation
+ when there is none.
 - **History.** Customer balloons (on the right) and agent balloons (on the left), with the attachments of each message
  (name, size and whether there is extracted text).
 - **Sending.** Text, files or both. Enter sends; Shift+Enter breaks the line. Accepted attachments: image (JPG, PNG,
@@ -1895,14 +1913,17 @@ Known limits of the Console today, consolidated from the screens above.
  write that tries to synchronise returns `index_warning` and `reindex` answers `503 embedding_unavailable`. The screen
  explains, but search and reindexing do not work until the model is installed.
 
-
+- **First-run reindex is a hint:** when `POST /admin/v1/orgs/example` returns `index.notice` (the embedding model is
+ unavailable), the test tab shows the warning and the commands (`poph kb reindex` and `poph product reindex`);
+ there is no reindex button yet.
 
 - **First-run needs managed mode:** the browser model setup calls `/admin/v1/instance/model`, which answers
  `409 managed_mode_required` without `poph serve --managed`; the Console then hides the setup and the model is
  configured through the environment or `poph.toml`.
 
+- **Suggested questions last for the tab session:** they come from the example creation response; reloading the
+ same tab keeps them in `sessionStorage`, and a new tab or clearing the storage shows the test chat without them.
 
-
-- **First-run and external identities:** the Console decides global scope by the session rule above; a
+- **First-run choices and external identities:** the Console decides global scope by the session rule above; a
  platform external token that sees a single organization is treated as org scope and does not receive the model
  setup screen even though the server would authorize the route.

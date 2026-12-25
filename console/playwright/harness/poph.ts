@@ -41,6 +41,7 @@ export interface HarnessOptions {
     popAuth?: boolean;
     env?: Record<string, string>;
     transcriptionUrl?: string | null;
+    firstRun?: boolean;
 }
 
 export interface Harness {
@@ -152,7 +153,7 @@ function applyExtraEnv(target: Record<string, string>, extra: Record<string, str
     }
 }
 
-function childEnvironment(llmKeyEnv: string): Record<string, string> {
+function childEnvironment(llmKeyEnv: string, withLlmKey = true): Record<string, string> {
     const env: Record<string, string> = {};
     for (const name of ["PATH", "HOME", "TMPDIR", "LANG", "LC_ALL", "USER", "LOGNAME"]) {
         const value = inheritedValue(name);
@@ -167,7 +168,9 @@ function childEnvironment(llmKeyEnv: string): Record<string, string> {
     env.POPH_VAPID_PRIVATE_KEY = vapid.privateKey;
     env.POPH_VAPID_PUBLIC_KEY = vapid.publicKey;
     env.POPH_VAPID_SUBJECT = vapid.subject;
-    env[llmKeyEnv] = disposableSecret();
+    if (withLlmKey) {
+        env[llmKeyEnv] = disposableSecret();
+    }
     env[TRANSCRIPTION_KEY_ENV] = disposableSecret();
     return env;
 }
@@ -327,8 +330,9 @@ export async function startHarness(options: HarnessOptions): Promise<Harness> {
     }
     const pluginProgram = resolvePluginProgram(binary, options.plugins);
     const keyEnv = llmKeyEnvName();
+    const firstRun = options.firstRun === true;
     const tmpRoot = assertTmpdirAllowed();
-    const env = childEnvironment(keyEnv);
+    const env = childEnvironment(keyEnv, !firstRun);
     applyExtraEnv(env, options.env);
     if (inheritedValue("POPH_E2E_AUTO_CLOSE") === "1") {
         for (const [name, value] of Object.entries(AUTO_CLOSE_ENV)) {
@@ -423,6 +427,7 @@ export async function startHarness(options: HarnessOptions): Promise<Harness> {
             pluginProgram,
             popAuth: options.popAuth === true,
             transcriptionUrl: options.transcriptionUrl ?? null,
+            withoutModel: firstRun,
         });
         writeFileSync(configPath, toml, { mode: 0o600 });
     }
@@ -527,12 +532,18 @@ export async function startHarness(options: HarnessOptions): Promise<Harness> {
             const spawnFailure: { error: Error | null } = { error: null };
             const logFd = openSync(logFile, "a");
             try {
-                child = spawn(binary, ["--config", configPath, "serve"], {
-                    env,
-                    cwd: instanceRoot,
-                    detached: true,
-                    stdio: ["ignore", logFd, logFd],
-                });
+                child = spawn(
+                    binary,
+                    firstRun
+                        ? ["--config", configPath, "serve", "--managed"]
+                        : ["--config", configPath, "serve"],
+                    {
+                        env,
+                        cwd: instanceRoot,
+                        detached: true,
+                        stdio: ["ignore", logFd, logFd],
+                    },
+                );
             } finally {
                 closeSync(logFd);
             }
