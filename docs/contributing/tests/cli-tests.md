@@ -10,7 +10,7 @@ Nothing was added to or removed from the tests themselves.
 
 Helpers: `poph` runs the binary with a clean environment, an isolated current directory and the given variables; `full_environment` is the complete and correct environment, with the data directory inside the test directory.
 
-- `version_and_help_keep_working`: `--version` prints `poph 0.1.0`; `--help` lists `doctor`.
+- `version_and_help_keep_working`: `--version` prints `poph 0.5.0`; `--help` lists `doctor`.
 - `missing_command_shows_help_and_exits_two`: clap writes the help to stderr when the command is missing, and the exit code is 2.
 - `doctor_with_correct_environment_exits_zero_and_shows_no_secret`: `doctor` exits 0, reports the environment as ready, names the defined variables and prints no sentinel.
 - `doctor_json_is_valid_and_shows_no_secret`.

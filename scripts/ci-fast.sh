@@ -275,6 +275,8 @@ spawn "glossary (domain terms defined in docs/reference/glossary.md)" python3 sc
 spawn "names (gate: allowlist of published names and pending per module)" bash scripts/check-names.sh
 spawn "english (gate: Portuguese outside the Console catalogue)" bash scripts/check-english.sh
 spawn "ci changes classifier test" bash scripts/tests/test-ci-changes.sh
+spawn "version (single number)" bash scripts/check-version.sh
+spawn "check-version test" bash scripts/tests/test-check-version.sh
 
 if [ "${rust_needed}" -eq 1 ]; then
     run "clippy" cargo clippy "${pkg_args[@]}" --all-targets --locked -- -D warnings

@@ -56,7 +56,10 @@ fn version_and_help_keep_working() {
     let dir = test_dir("version");
     let version = poph(&dir, &["--version"], &[]);
     assert!(version.status.success());
-    assert_eq!(text(&version.stdout).trim(), "poph 0.1.0");
+    assert_eq!(
+        text(&version.stdout).trim(),
+        format!("poph {}", env!("CARGO_PKG_VERSION"))
+    );
 
     let help = poph(&dir, &["--help"], &[]);
     assert!(help.status.success());

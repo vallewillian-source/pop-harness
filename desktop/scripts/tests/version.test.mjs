@@ -32,7 +32,7 @@ function lockPackageVersion(cargoLock, name) {
     assert.fail(`desktop/Cargo.lock must contain ${name}`);
 }
 
-test("desktop version is 0.4.0 in package, Cargo, lockfile and Tauri config", () => {
+test("desktop version is 0.5.0 in package, Cargo, lockfile and Tauri config", () => {
     const packageVersion = readJson("package.json").version;
     const webPackageVersion = readJson("web/package.json").version;
     const tauriVersion = readJson("app/tauri.conf.json").version;
@@ -40,7 +40,7 @@ test("desktop version is 0.4.0 in package, Cargo, lockfile and Tauri config", ()
     const cargoLock = readFileSync(path.join(desktopRoot, "Cargo.lock"), "utf8");
     const appLockVersion = lockPackageVersion(cargoLock, "poph-desktop-tauri-app");
     const coreLockVersion = lockPackageVersion(cargoLock, "poph-desktop-tauri-core");
-    assert.equal(packageVersion, "0.4.0");
+    assert.equal(packageVersion, "0.5.0");
     assert.equal(webPackageVersion, packageVersion);
     assert.equal(cargoVersion, packageVersion);
     assert.equal(tauriVersion, packageVersion);

@@ -46,7 +46,7 @@ curl -s http://127.0.0.1:18961/healthz
 Response from the verification run:
 
 ```json
-{"status":"ok","version":"0.1.0","uptime_seconds":2,"databases":{"harness":2,"rag":0}}
+{"status":"ok","version":"0.5.0","uptime_seconds":2,"databases":{"harness":2,"rag":0}}
 ```
 
 - `status: ok` with `HTTP 200` = the server is responding.

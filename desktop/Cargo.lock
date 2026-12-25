@@ -2662,7 +2662,7 @@ dependencies = [
 
 [[package]]
 name = "poph-desktop-tauri-app"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -2680,7 +2680,7 @@ dependencies = [
 
 [[package]]
 name = "poph-desktop-tauri-core"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "aes-gcm",
  "async-trait",

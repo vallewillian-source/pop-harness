@@ -614,7 +614,7 @@ pub fn document() -> utoipa::openapi::OpenApi {
     info(
         title = "POP Harness — API administrativa",
         description = "API `/admin/v1` of the multi-tenant agent engine. Token authentication (`Authorization: Bearer`), org scope, errors in `{code, message, details}` and cursor pagination.",
-        version = "0.1.0"
+        version = env!("CARGO_PKG_VERSION")
     ),
     paths(
         integrations::list, integrations::show, integrations::create, integrations::update, integrations::delete,
