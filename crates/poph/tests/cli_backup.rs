@@ -5,8 +5,8 @@ use std::process::{Command, Output};
 use poph_files::FileConfig;
 use poph_store::backup::OrgSnapshot;
 use poph_store::{
-    Direction, NewChannelAttachment, NewConversation, NewMessage, NewOutboxItem, Role, Store,
-    TurnFinalization,
+    AddressBookName, ContactObservation, Direction, IntegrationOwner, NewChannelAttachment,
+    NewConversation, NewMessage, NewOutboxItem, ObservationSource, Role, Store, TurnFinalization,
 };
 use poph_types::{AgentId, OrgId};
 use serde_json::Value;
@@ -230,7 +230,7 @@ fn seed_origin(scenario: &Scenario) {
         &scenario.slug,
         "file",
         "upload",
-        file.to_str().expect("caminho"),
+        file.to_str().expect("path"),
         "--agent",
         "bia",
         "--name",
@@ -462,7 +462,7 @@ fn export_and_import_rebuild_org_in_a_single_file() {
         "export",
         &origin.slug,
         "--out",
-        file.to_str().expect("caminho"),
+        file.to_str().expect("path"),
         "--with-conversations",
         "--json",
     ]);
@@ -501,7 +501,7 @@ fn export_and_import_rebuild_org_in_a_single_file() {
         "--offline",
         "backup",
         "import",
-        file.to_str().expect("caminho"),
+        file.to_str().expect("path"),
         "--json",
     ]);
     assert_eq!(import_report["org"]["created"], true);
@@ -557,7 +557,7 @@ fn export_and_import_rebuild_org_in_a_single_file() {
         "--offline",
         "backup",
         "import",
-        file.to_str().expect("caminho"),
+        file.to_str().expect("path"),
         "--json",
     ]);
     assert!(refusal.contains("--overwrite"), "{refusal}");
@@ -577,7 +577,7 @@ fn export_and_import_rebuild_org_in_a_single_file() {
         "--offline",
         "backup",
         "import",
-        file.to_str().expect("caminho"),
+        file.to_str().expect("path"),
         "--overwrite",
         "--json",
     ]);
@@ -611,7 +611,7 @@ fn importing_into_existing_org_does_not_touch_neighbor_org() {
         "export",
         &origin.slug,
         "--out",
-        file.to_str().expect("caminho"),
+        file.to_str().expect("path"),
         "--json",
     ]);
 
@@ -645,7 +645,7 @@ fn importing_into_existing_org_does_not_touch_neighbor_org() {
         "--offline",
         "backup",
         "import",
-        file.to_str().expect("caminho"),
+        file.to_str().expect("path"),
         "--org",
         "vizinha",
         "--json",
@@ -696,7 +696,7 @@ fn corrupted_or_wrong_version_file_is_refused_without_writing() {
         "export",
         &origin.slug,
         "--out",
-        file.to_str().expect("caminho"),
+        file.to_str().expect("path"),
         "--json",
     ]);
     let text = fs::read_to_string(&file).expect("reads");
@@ -748,7 +748,7 @@ fn export_refuses_overwrite_without_flag() {
         "export",
         &origin.slug,
         "--out",
-        file.to_str().expect("caminho"),
+        file.to_str().expect("path"),
         "--json",
     ]);
     assert!(error.contains("--overwrite"), "{error}");
@@ -762,7 +762,7 @@ fn export_refuses_overwrite_without_flag() {
         "export",
         &origin.slug,
         "--out",
-        file.to_str().expect("caminho"),
+        file.to_str().expect("path"),
         "--overwrite",
         "--json",
     ]);
@@ -802,7 +802,7 @@ fn export_refuses_blob_missing_on_disk() {
         "export",
         &origin.slug,
         "--out",
-        file.to_str().expect("caminho"),
+        file.to_str().expect("path"),
         "--json",
     ]);
     assert!(error.contains("Logo da empresa"), "{error}");
@@ -822,7 +822,7 @@ fn imported_blob_lands_in_destination_org_folder() {
         "export",
         &origin.slug,
         "--out",
-        file.to_str().expect("caminho"),
+        file.to_str().expect("path"),
         "--json",
     ]);
     let destination = Scenario::new("pasta-destino");
@@ -841,7 +841,7 @@ fn imported_blob_lands_in_destination_org_folder() {
         "--offline",
         "backup",
         "import",
-        file.to_str().expect("caminho"),
+        file.to_str().expect("path"),
         "--org",
         "alvo",
         "--json",
@@ -870,4 +870,115 @@ fn imported_blob_lands_in_destination_org_folder() {
         )
         .exists()
     );
+}
+
+#[test]
+fn cli_backup_export_includes_personal_and_company_contacts() {
+    let scenario = Scenario::new("contacts-cli");
+    seed_origin(&scenario);
+    let store = scenario.open_store();
+    let org = store.orgs().by_slug(&scenario.slug).expect("org").id;
+    let agent = agent_by_slug(&store, org, "bia");
+    let company = store
+        .list_integrations(org, agent, poph_store::Page::default())
+        .expect("integrations")
+        .into_iter()
+        .find(|integration| integration.kind == "whatsapp")
+        .expect("company whatsapp channel")
+        .id
+        .parse()
+        .expect("integration id");
+    let personal = store
+        .create_org_integration(
+            org,
+            IntegrationOwner::Member("user:alice".to_owned()),
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            serde_json::json!({}),
+            None,
+        )
+        .expect("personal channel")
+        .id
+        .parse()
+        .expect("integration id");
+    let phone_company = "5511999990801";
+    let phone_personal = "5511999990802";
+    store
+        .contacts()
+        .apply_observations(
+            org,
+            company,
+            &[ContactObservation {
+                external_key: phone_company.to_owned(),
+                phone: Some(phone_company.to_owned()),
+                alias: None,
+                address_book_name: AddressBookName::Set("Company CLI".to_owned()),
+                business_name: None,
+                profile_name: None,
+                details: None,
+                source: ObservationSource::AddressBookEvent,
+                line_phone: None,
+                observed_at: 1_800_000_000_000,
+            }],
+        )
+        .expect("applies company");
+    store
+        .contacts()
+        .apply_observations(
+            org,
+            personal,
+            &[ContactObservation {
+                external_key: phone_personal.to_owned(),
+                phone: Some(phone_personal.to_owned()),
+                alias: None,
+                address_book_name: AddressBookName::Set("Personal CLI".to_owned()),
+                business_name: None,
+                profile_name: None,
+                details: None,
+                source: ObservationSource::AddressBookEvent,
+                line_phone: None,
+                observed_at: 1_800_000_000_000,
+            }],
+        )
+        .expect("applies personal");
+    drop(store);
+
+    let file = scenario.dir.join("contacts.json");
+    scenario.ok_json(&[
+        "--offline",
+        "backup",
+        "export",
+        &scenario.slug,
+        "--out",
+        file.to_str().expect("path"),
+        "--with-conversations",
+        "--json",
+    ]);
+    let document: Value =
+        serde_json::from_str(&fs::read_to_string(&file).expect("reads")).expect("json");
+    let contacts = document["tables"]["channel_contacts"]
+        .as_array()
+        .expect("channel contacts");
+    assert_eq!(contacts.len(), 2);
+    assert_eq!(document["personal_contacts_omitted"], 0);
+    let text = serde_json::to_string(&document).expect("serializes");
+    assert!(text.contains(phone_company));
+    assert!(text.contains(phone_personal));
+    assert!(text.contains("Personal CLI"));
+
+    let without_file = scenario.dir.join("without-contacts.json");
+    scenario.ok_json(&[
+        "--offline",
+        "backup",
+        "export",
+        &scenario.slug,
+        "--out",
+        without_file.to_str().expect("path"),
+        "--json",
+    ]);
+    let without: Value =
+        serde_json::from_str(&fs::read_to_string(&without_file).expect("reads")).expect("json");
+    assert!(without["tables"].get("channel_contacts").is_none());
+    assert!(without["tables"].get("org_contacts").is_none());
+    assert!(without["tables"].get("org_contact_origins").is_none());
 }

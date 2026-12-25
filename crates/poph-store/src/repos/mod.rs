@@ -17,6 +17,7 @@ mod boxes;
 mod cart;
 mod cases;
 mod categories;
+mod contacts;
 mod conversations;
 mod department_invites;
 mod department_memberships;
@@ -77,6 +78,15 @@ pub use boxes::{
 pub use cart::{CartItem, CartSummary, Carts, LIMIT_QUANTITY};
 pub use cases::{Cases, REASON_ABANDONMENT_SERVICE};
 pub use categories::Categories;
+pub use contacts::{
+    AddressBookName, ContactAccess, ContactBatchReport, ContactLetter, ContactList,
+    ContactListFilter, ContactListItem, ContactObservation, ContactOrigin, ContactSyncState,
+    Contacts, DEFAULT_LIST_LIMIT, EVENT_WINDOW_MS, InboundContact, LineChangeReport,
+    MAX_LIST_LIMIT, ObservationSource, SyncCompletion, SyncReservation, record_inbound,
+};
+pub(crate) use contacts::{
+    clear_contact_list_for_owner_change, refresh_org_contact, saved_candidate_better,
+};
 pub(crate) use conversations::repoint_conversations_for_integration_agent;
 pub use conversations::{
     AUTO_REOPEN_CHANNELS, ConversationVisibility, Conversations, FilterConversations,
@@ -113,10 +123,10 @@ pub use media::{
 pub use messages::{LIMIT_SINCE, MessageSince, Messages, PendingAttachmentUpload};
 pub(crate) use org_events::write as write_org_event;
 pub use org_events::{
-    EVENT_AGENT_AVATAR, EVENT_ASSIGNMENT_CHANGED, EVENT_CONVERSATION_AVATAR,
-    EVENT_CONVERSATION_UPDATED, EVENT_MESSAGE_CREATED, EVENT_MESSAGE_REACTIONS,
-    EVENT_MESSAGE_UPDATED, EVENT_READ_UPDATED, EVENT_TURN_FINISHED, EVENT_TURN_STARTED,
-    LIMIT_EVENTS, OrgEvents,
+    EVENT_AGENT_AVATAR, EVENT_ASSIGNMENT_CHANGED, EVENT_CONTACTS_CHANGED,
+    EVENT_CONVERSATION_AVATAR, EVENT_CONVERSATION_UPDATED, EVENT_MESSAGE_CREATED,
+    EVENT_MESSAGE_REACTIONS, EVENT_MESSAGE_UPDATED, EVENT_READ_UPDATED, EVENT_TURN_FINISHED,
+    EVENT_TURN_STARTED, LIMIT_EVENTS, OrgEvents,
 };
 pub use orgs::Orgs;
 pub use products::{ProductReferences, Products};

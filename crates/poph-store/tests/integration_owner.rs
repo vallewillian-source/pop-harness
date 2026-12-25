@@ -178,9 +178,9 @@ fn assert_actor_conflict<T: std::fmt::Debug>(outcome: TransitionOutcome<T>, acto
 #[test]
 fn migration_40_to_41_adds_owner_column_and_partial_index_and_preserves_rows() {
     let last = HARNESS_MIGRATIONS.last().expect("last migration");
-    assert_eq!(last.name, "0044_attachment_declared_size");
-    assert_eq!(last.version, 44);
-    assert_eq!(harness_target_version(), 44);
+    assert_eq!(last.name, "0045_contacts");
+    assert_eq!(last.version, 45);
+    assert_eq!(harness_target_version(), 45);
 
     let folder = std::env::temp_dir().join(format!(
         "poph-integration-owner-upgrade-{}",
@@ -200,7 +200,7 @@ fn migration_40_to_41_adds_owner_column_and_partial_index_and_preserves_rows() {
     );
     assert_eq!(
         fresh_report.applied.last().map(|item| item.name.as_str()),
-        Some("0044_attachment_declared_size")
+        Some("0045_contacts")
     );
     let fresh_index: String = fresh
         .query_row(

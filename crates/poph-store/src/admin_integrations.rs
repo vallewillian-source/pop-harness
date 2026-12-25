@@ -3,8 +3,8 @@ use crate::{
     error::{StoreError, TransitionOutcome},
     model::{ChannelIntegration, IntegrationOwner, LIMIT_ACTOR_ID, Page, Status, owner_kind_of},
     repos::{
-        RESERVED_AGENT_SLUGS, SLUG_NO_ASSISTANT, column_id, ensure_no_assistant_anchor,
-        repoint_conversations_for_integration_agent, require_active,
+        RESERVED_AGENT_SLUGS, SLUG_NO_ASSISTANT, clear_contact_list_for_owner_change, column_id,
+        ensure_no_assistant_anchor, repoint_conversations_for_integration_agent, require_active,
         require_no_assistant_anchor_available, write_org_event,
     },
 };
@@ -762,6 +762,14 @@ impl Store {
                 )?
             };
             let owner_actor_id = member_target.clone();
+            if previous_owner_id != owner_actor_id {
+                clear_contact_list_for_owner_change(
+                    conn,
+                    &text_org,
+                    &text_integration,
+                    now,
+                )?;
+            }
             let agent_id_text = assistant_target.map(|agent| agent.to_string());
             let department_text = department.map(|id| id.to_string());
             let changed_count = changed.len();

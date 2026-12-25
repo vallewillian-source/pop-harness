@@ -20,7 +20,7 @@ use poph_types::{AgentId, ConversationId, IntegrationId, MessageId, OrgId};
 mod seed;
 
 const MIGRATION: &str = "0037_message_reactions";
-const TARGET_VERSION: u32 = 44;
+const TARGET_VERSION: u32 = 45;
 const PEER: &str = "5511000000000";
 const OTHER_PEER: &str = "5511999990000";
 const PHONE: &str = "5511000000000";
@@ -2036,7 +2036,7 @@ fn backup_document_round_trip_carries_the_new_tables() {
     );
 
     let blobs = BTreeMap::new();
-    let bytes = document(&snapshot, true, 1, &blobs, &|_| None).to_string();
+    let bytes = document(&snapshot, true, 1, &blobs, 0, &|_| None).to_string();
     let read = read_document(bytes.as_bytes()).expect("reads the backup");
     let destination = Scenario::new("backup-restore", 100_000);
     destination

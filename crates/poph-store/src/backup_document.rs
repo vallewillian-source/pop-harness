@@ -40,6 +40,7 @@ pub fn document(
     with_conversations: bool,
     exported_at: i64,
     blobs: &BTreeMap<String, Vec<u8>>,
+    personal_contacts_omitted: u64,
     secret_names: &dyn Fn(&[u8]) -> Option<Vec<String>>,
 ) -> Value {
     let mut tables = snapshot.tables.clone();
@@ -54,6 +55,7 @@ pub fn document(
             "name": snapshot.org.get("name").cloned().unwrap_or(Value::Null),
         },
         "with_conversations": with_conversations,
+        "personal_contacts_omitted": personal_contacts_omitted,
         "org": snapshot.org,
         "tables": tables,
         "blobs": blobs
@@ -302,7 +304,7 @@ mod tests {
         let snapshot = test_snapshot();
         let blobs = BTreeMap::from([("a".repeat(64), b"content".to_vec())]);
         let names = |_blob: &[u8]| Some(vec!["token".to_owned()]);
-        let doc = document(&snapshot, true, 1_700_000_000_000, &blobs, &names);
+        let doc = document(&snapshot, true, 1_700_000_000_000, &blobs, 0, &names);
         assert_eq!(doc["format"], BACKUP_FORMAT);
         assert_eq!(doc["format_version"], FORMAT_VERSION);
         assert_eq!(doc["source_org"]["slug"], "test-org");
@@ -353,7 +355,7 @@ mod tests {
             .values()
             .map(|bytes| (sha256_hex(bytes), bytes.clone()))
             .collect::<BTreeMap<_, _>>();
-        let doc = document(&snapshot, false, 1_700_000_000_000, &real_blobs, &names);
+        let doc = document(&snapshot, false, 1_700_000_000_000, &real_blobs, 0, &names);
         let read = read_document(doc.to_string().as_bytes()).expect("read what was just assembled");
         assert_eq!(read.blobs, real_blobs);
         assert!(!read.with_conversations);

@@ -1,6 +1,7 @@
 pub mod backup;
 pub mod backup_document;
 mod connection;
+pub mod contact_names;
 pub mod error;
 pub mod metrics;
 pub mod migrations;

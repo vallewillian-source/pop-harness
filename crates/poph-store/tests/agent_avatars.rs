@@ -119,9 +119,9 @@ fn event_payload(event: &OrgEvent) -> serde_json::Value {
 #[test]
 fn migration_39_to_40_adds_nullable_avatar_columns_and_preserves_rows() {
     let last = HARNESS_MIGRATIONS.last().expect("last migration");
-    assert_eq!(last.name, "0044_attachment_declared_size");
-    assert_eq!(last.version, 44);
-    assert_eq!(harness_target_version(), 44);
+    assert_eq!(last.name, "0045_contacts");
+    assert_eq!(last.version, 45);
+    assert_eq!(harness_target_version(), 45);
 
     let folder =
         std::env::temp_dir().join(format!("poph-agent-avatars-upgrade-{}", std::process::id()));
