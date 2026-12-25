@@ -1,6 +1,11 @@
 pub type Exclusion = (&'static str, &'static str, &'static str);
 
-pub const EXCLUSIONS: [Exclusion; 58] = [
+pub const EXCLUSIONS: [Exclusion; 59] = [
+    (
+        "POST",
+        "/admin/v1/orgs/example",
+        "The example organization is created from the Console first-run flow, not exposed as a tool",
+    ),
     (
         "GET",
         "/admin/v1/orgs/{org_id}/mcp",

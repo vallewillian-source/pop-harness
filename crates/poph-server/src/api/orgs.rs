@@ -51,7 +51,7 @@ pub struct OrgJson {
 }
 
 impl OrgJson {
-    fn of(org: &Org) -> Self {
+    pub(crate) fn of(org: &Org) -> Self {
         let config = serde_json::from_str(&org.config_json)
             .unwrap_or_else(|_| Value::Object(Default::default()));
         Self {
@@ -74,7 +74,7 @@ impl OrgJson {
         self
     }
 
-    fn with_active_agents(mut self, active: u32) -> Self {
+    pub(crate) fn with_active_agents(mut self, active: u32) -> Self {
         self.agents_active_count = active;
         self
     }

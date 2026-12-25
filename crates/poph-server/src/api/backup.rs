@@ -488,7 +488,7 @@ fn table_of_report(report: &ImportReport) -> Map<String, Value> {
         .collect()
 }
 
-async fn reindex(e: &ServerState, org: OrgId) -> (Value, Option<String>) {
+pub(crate) async fn reindex(e: &ServerState, org: OrgId) -> (Value, Option<String>) {
     use poph_rag::{Embedder, Index, IndexConfig, ModelConfig, OrtEmbedder};
 
     static SINCRONIZACAO: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -541,7 +541,14 @@ async fn reindex(e: &ServerState, org: OrgId) -> (Value, Option<String>) {
             match base.synchronise_org(org).await {
                 Ok(reports) => {
                     agents = reports.len();
-                    passage = reports.iter().map(|(_, report)| report.stored_chunks).sum();
+                    passage = reports
+                        .iter()
+                        .map(|(agent, report)| {
+                            base.index()
+                                .count_chunks(org, *agent)
+                                .unwrap_or(report.stored_chunks)
+                        })
+                        .sum();
                 }
                 Err(error) => {
                     tracing::warn!(org = %org, reason = %error, "failed to reindex the knowledge base of the imported org");
@@ -568,7 +575,15 @@ async fn reindex(e: &ServerState, org: OrgId) -> (Value, Option<String>) {
             let catalog = poph_agent::ProductCatalog::new(Arc::clone(&e.store), Arc::new(index));
             match catalog.synchronise_org(org).await {
                 Ok(reports) => {
-                    passage_product = reports.iter().map(|(_, report)| report.stored_chunks).sum();
+                    passage_product = reports
+                        .iter()
+                        .map(|(agent, report)| {
+                            catalog
+                                .index()
+                                .count_product_chunks(org, *agent)
+                                .unwrap_or(report.stored_chunks)
+                        })
+                        .sum();
                 }
                 Err(error) => {
                     tracing::warn!(org = %org, reason = %error, "failed to reindex the products of the imported org");

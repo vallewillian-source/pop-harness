@@ -23,6 +23,7 @@ mod conversation_analytics;
 mod conversations;
 mod department_invites;
 mod departments;
+mod example_org;
 pub(crate) mod files;
 pub mod flow_authoring;
 mod flow_publication;
@@ -99,6 +100,10 @@ pub fn router_with_mcp_catalogue(
 pub(crate) fn rest_router(state: ServerState) -> Router {
     let admin = Router::new()
         .route("/admin/v1/orgs", get(orgs::list).post(orgs::create))
+        .route(
+            "/admin/v1/orgs/example",
+            axum::routing::post(example_org::create),
+        )
         .route(
             "/admin/v1/orgs/{org_id}",
             get(orgs::show)
@@ -626,6 +631,7 @@ pub fn document() -> utoipa::openapi::OpenApi {
         instructions::list, instructions::show, instructions::create, instructions::update, instructions::delete,
         orgs::list,
         orgs::create,
+        example_org::create,
         orgs::show,
         orgs::update,
         orgs::delete,
@@ -779,6 +785,7 @@ pub fn document() -> utoipa::openapi::OpenApi {
         instructions::Data,
         crate::error::ErrorResponse,
         orgs::OrgJson,
+        example_org::ExampleOrgJson,
         orgs::CreateOrg,
         orgs::UpdateOrg,
         tokens::TokenJson,

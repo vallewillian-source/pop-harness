@@ -73,6 +73,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/orgs/example": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * `POST /admin/v1/orgs/example` (global token only): creates the fictional example store through the same
+         *     import mechanism as the org backup, with the index ready when the embedding model is available. A repeated
+         *     call returns the existing example org (`200`) without duplicating anything; the creation answers `201`.
+         */
+        post: operations["orgs_create_example"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/orgs/{org_id}": {
         parameters: {
             query?: never;
@@ -3103,6 +3124,18 @@ export interface components {
             /** @description Readable message, in English. */
             message: string;
         };
+        ExampleOrgJson: {
+            /** @description `true` when this call created the organization; `false` when it already existed and nothing was duplicated. */
+            created: boolean;
+            /** @description Index report after synchronizing the org: `knowledge_base` and `products` with agents and passage counts. */
+            index: Record<string, never>;
+            /** @description Warning when the embedding model is unavailable and the index did not become ready; `null` when the index is ready. */
+            notice?: string | null;
+            /** @description Organization that was created or that already existed, in the same shape as the org responses. */
+            org: components["schemas"]["OrgJson"];
+            /** @description The three suggested questions, in order: one answered by an article, one by a product and one that asks for a human handoff. */
+            suggested_questions: string[];
+        };
         /** @description File metadata, without an internal path or content. */
         FileJson: {
             agent_id: string;
@@ -5183,6 +5216,62 @@ export interface operations {
                 };
             };
             /** @description Slug or external identifier already exists */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    orgs_create_example: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Example organization already existed; nothing was created again */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExampleOrgJson"];
+                };
+            };
+            /** @description Example organization created; the index is ready when the embedding model is installed */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExampleOrgJson"];
+                };
+            };
+            /** @description No token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Org token does not create the example org */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Another org already uses the example slug or one of the example ids */
             409: {
                 headers: {
                     [name: string]: unknown;

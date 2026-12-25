@@ -370,8 +370,8 @@ fn annotations_follow_each_effect() {
 
 #[test]
 fn exclusions_match_the_planned_groups_and_total() {
-    assert_eq!(excluded::count(), 58);
-    assert_eq!(Catalogue::exclusions().len(), 58);
+    assert_eq!(excluded::count(), 59);
+    assert_eq!(Catalogue::exclusions().len(), 59);
     let mut keys = BTreeSet::new();
     for (method, path, reason) in excluded::EXCLUSIONS {
         assert!(keys.insert((method, path)), "duplicate {method} {path}");

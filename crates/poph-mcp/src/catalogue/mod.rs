@@ -340,7 +340,7 @@ impl Catalogue {
         self.tools.is_empty()
     }
 
-    pub fn exclusions() -> &'static [excluded::Exclusion; 58] {
+    pub fn exclusions() -> &'static [excluded::Exclusion; 59] {
         &excluded::EXCLUSIONS
     }
 

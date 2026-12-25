@@ -478,6 +478,30 @@ impl Index {
         Ok(output)
     }
 
+    pub fn count_chunks(&self, org: OrgId, agent: AgentId) -> Result<usize, RagError> {
+        let conn = lock(&self.conn);
+        let count: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM rag_trechos WHERE org_id = ?1 AND agente_id = ?2",
+                params![org.to_string(), agent.to_string()],
+                |row| row.get(0),
+            )
+            .map_err(database_error)?;
+        Ok(usize::try_from(count).unwrap_or(0))
+    }
+
+    pub fn count_product_chunks(&self, org: OrgId, agent: AgentId) -> Result<usize, RagError> {
+        let conn = lock(&self.conn);
+        let count: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM rag_produtos_trechos WHERE org_id = ?1 AND agente_id = ?2",
+                params![org.to_string(), agent.to_string()],
+                |row| row.get(0),
+            )
+            .map_err(database_error)?;
+        Ok(usize::try_from(count).unwrap_or(0))
+    }
+
     pub async fn search_hybrid(
         &self,
         org: OrgId,

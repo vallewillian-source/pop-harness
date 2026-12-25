@@ -71,11 +71,13 @@ In practice you get:
 
 > **Status as of 2026-12-25.** Working in the code: multi-org, agents, knowledge base, WhatsApp, audio
 > transcription when configured, files, the Jev, the Console inbox, optional Matrix/Element, Flows and Cases
-> from the CLI and API, installation without compiling through the container image and the Linux packages, and
-> first access and first answer in the Console. **Still in development:** the Console screens for Flows and
-> Cases, and the browser-based first-run setup (configuring the model from the Console and the example company;
-> this release configures the model through environment variables or `poph.toml`). Status per item is in
-> [ROADMAP.md](ROADMAP.md). Where this page disagrees with the binary, trust the binary and `ROADMAP.md`.
+> from the CLI and API, installation without compiling through the container image and the Linux packages,
+> first access and first answer in the Console, and the example company through `POST /admin/v1/orgs/example`
+> (a fictional store with one assistant, articles, products and three suggested questions). **Still in
+> development:** the Console screens for Flows and Cases, and the browser-based first-run setup (configuring the
+> model from the Console and the Console screens for the example company; this release configures the model
+> through environment variables or `poph.toml`). Status per item is in [ROADMAP.md](ROADMAP.md). Where this page
+> disagrees with the binary, trust the binary and `ROADMAP.md`.
 
 ## Who it is for
 
