@@ -30,6 +30,9 @@ import { useConsoleMode } from "../../components/shell/mode";
 import { useSession } from "../../session/Session";
 import { OrgDrawer } from "../../components/companies/OrgDrawer";
 import { DialogExclusion } from "../../components/DialogExclusion";
+import { ConnectModelCard } from "../../components/setup/ConnectModelCard";
+import { useInstanceModel } from "../../components/setup/useInstanceModel";
+import { modelConfigured } from "../../api/instanceModel";
 import "../../styles/companies.css";
 
 type StatusFilter = "all" | "active" | "inactive" | "archived";
@@ -110,6 +113,14 @@ export function CompaniesScreen() {
     const [drawerOpen, setDrawerOpen] = useState(false);
     const [editing, setEditing] = useState<OrgInList | null>(null);
     const [deleting, setDeleting] = useState<OrgInList | null>(null);
+
+    const firstRunCandidate =
+        session?.scope === "global" &&
+        !loading &&
+        error === null &&
+        items !== null &&
+        items.length === 0;
+    const instanceModel = useInstanceModel(firstRunCandidate);
 
     const load = useCallback(async () => {
         setLoading(true);
@@ -203,6 +214,36 @@ export function CompaniesScreen() {
         setEditing(org);
         setDrawerOpen(true);
     };
+
+    const needsModel =
+        instanceModel.status === "ready" &&
+        instanceModel.model !== null &&
+        !modelConfigured(instanceModel.model);
+
+    if (
+        firstRunCandidate &&
+        (instanceModel.status === "loading" || instanceModel.status === "disabled" || needsModel)
+    ) {
+        return (
+            <main className="poph-cos poph-cos--empty">
+                <div className="poph-setup-page">
+                    <header className="poph-setup-page__head">
+                        <h1 className="poph-setup-page__title">{t("setup.pageTitle")}</h1>
+                    </header>
+                    {needsModel && instanceModel.model !== null ? (
+                        <ConnectModelCard
+                            model={instanceModel.model}
+                            onApplied={instanceModel.setModel}
+                        />
+                    ) : (
+                        <div className="poph-setup-page__loading" aria-busy="true">
+                            <SofaSkeleton lines={6} />
+                        </div>
+                    )}
+                </div>
+            </main>
+        );
+    }
 
     return (
         <main className={empty ? "poph-cos poph-cos--empty" : "poph-cos"}>
