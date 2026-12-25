@@ -1,0 +1,109 @@
+name: poph
+
+services:
+  harness:
+    image: "${POPH_IMAGE:-ghcr.io/vallewillian-source/pop-harness:latest}"
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      args:
+        VERSION: ${POPH_VERSION:-0.1.0}
+        REVISION: ${POPH_REVISION:-unknown}
+    restart: unless-stopped
+    stop_grace_period: 30s
+    environment:
+      POPH_SERVER_ADDRESS: 0.0.0.0
+      POPH_SERVER_PORT: "7480"
+      POPH_DATA_DIRECTORY: /var/lib/poph
+      POPH_DATA_MODELS: /opt/poph/models
+      POPH_LLM_URL_BASE: ${POPH_LLM_URL_BASE:-}
+      POPH_LLM_MODEL: ${POPH_LLM_MODEL:-}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      POPH_EVOLUTION_URL_BASE: ${POPH_EVOLUTION_URL_BASE:-}
+      POPH_EVOLUTION_WEBHOOK_BASE_URL: ${POPH_EVOLUTION_WEBHOOK_BASE_URL:-}
+      POPH_EVOLUTION_INBOUND: ${POPH_EVOLUTION_INBOUND:-}
+      EVOLUTION_API_KEY: ${EVOLUTION_API_KEY:?run bash deploy/init-env.sh to create deploy/.env}
+    ports:
+      - "127.0.0.1:${POPH_PORT:-7480}:7480"
+    volumes:
+      - poph-data:/var/lib/poph
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:7480/healthz"]
+      interval: 10s
+      timeout: 3s
+      start_period: 20s
+      retries: 10
+    networks:
+      - backend
+
+  evolution:
+    image: "evoapicloud/evolution-api:v2.3.8@sha256:b2712c06caf333c7a7ade3bbbdd25f70c32abb74537ec75f786c24c99675deb3"
+    profiles: ["whatsapp"]
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      SERVER_URL: http://evolution:8080
+      SERVER_PORT: "8080"
+      AUTHENTICATION_API_KEY: ${EVOLUTION_API_KEY:?run bash deploy/init-env.sh to create deploy/.env}
+      DATABASE_PROVIDER: postgresql
+      DATABASE_CONNECTION_URI: postgresql://evolution:${POSTGRES_PASSWORD:-}@postgres:5432/evolution?schema=public
+      DATABASE_SAVE_DATA_INSTANCE: "true"
+      DATABASE_SAVE_DATA_NEW_MESSAGE: "true"
+      DATABASE_SAVE_DATA_CONTACTS: "true"
+      DATABASE_SAVE_DATA_CHATS: "true"
+      CACHE_REDIS_ENABLED: "false"
+      CACHE_LOCAL_ENABLED: "true"
+      TELEMETRY_ENABLED: "false"
+      WEBHOOK_GLOBAL_ENABLED: "false"
+      CONFIG_SESSION_PHONE_CLIENT: Evolution API
+      CONFIG_SESSION_PHONE_NAME: Chrome
+      LANGUAGE: en
+      LOG_LEVEL: ERROR,WARN,INFO
+      LOG_COLOR: "false"
+    volumes:
+      - evolution-instances:/evolution/instances
+      - evolution-store:/evolution/store
+    networks:
+      - backend
+
+  postgres:
+    image: "postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325"
+    profiles: ["whatsapp"]
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: evolution
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-}
+      POSTGRES_DB: evolution
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U evolution -d evolution"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      - backend
+
+  ollama:
+    image: "ollama/ollama:0.40.26@sha256:668c3d617fb5909328accbb74eb435e2fde5573a6b8227636c6d90fa0abf52b5"
+    profiles: ["local-model"]
+    restart: unless-stopped
+    environment:
+      OLLAMA_CONTEXT_LENGTH: ${OLLAMA_CONTEXT_LENGTH:-32768}
+    volumes:
+      - ollama-data:/root/.ollama
+    networks:
+      - backend
+
+networks:
+  backend:
+    name: ${POPH_NETWORK:-poph}
+
+volumes:
+  poph-data:
+  evolution-instances:
+  evolution-store:
+  postgres-data:
+  ollama-data:
