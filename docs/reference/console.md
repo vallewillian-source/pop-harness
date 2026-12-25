@@ -168,11 +168,47 @@ once at startup before rendering.
 - `403` (valid token, wrong org) does **not** end the session: it shows the error of the call. Only `401` means
  an invalid token.
 
+## First-run setup (browser)
+
+The Console configures the language model of a managed instance from the browser.
+
+- **Who sees it.** Only a session whose scope is **global** (`pophg_…` token, or an external identity the
+ scope rule above treats as global) calls `GET /admin/v1/instance/model`. An org-scope session — for example
+ a `poph_…` token or a person with only company access — never calls that route and sees no **Connect a
+ model** card. If the server refuses a call anyway with `403`, the setup is hidden and the screen continues.
+- **When it appears.** A model counts as configured when the effective `url_base` and `model` are non-empty and
+ `has_key` is true. `403`, `409 managed_mode_required` (server not started with `poph serve --managed`) and a
+ network failure on `GET /admin/v1/instance/model` hide the setup silently and leave the current screens
+ working; in that situation the model continues to be configured through the environment or `poph.toml`.
+- **Where it appears.** On an empty server (`/orgs`), a global-scope session with no company sees **Set up
+ your server** with **Connect a model** while the model is not configured. On Home (`/orgs/:id`) the same
+ card appears at the top while the model is not configured; the existing hero, steps, cards and activity
+ stay underneath. After the model is saved, the current flow continues (create the company and assistant).
+- **Connect a model.** The form has the provider address (`url_base`), the model (`model`) and the API key
+ (`api_key`, optional, password field). The key is never prefilled: a saved key becomes a placeholder and an
+ empty field keeps it (the value is omitted from the request); a typed value replaces it. A field whose
+ `*_read_only` flag is true is disabled and shows its origin (`poph.toml` or an environment variable).
+ **Test** posts the typed candidate to `POST /admin/v1/instance/model/test` and maps the stable state to its
+ own catalogue text — `ok_with_tool`, `ok_without_tool`, `no_connection`, `key_refused`, `model_not_found`,
+ `invalid_configuration`, `provider_error`, `invalid_response`, plus a generic text for an unknown state.
+ The raw provider `message` and `detail` are never shown. **Save** sends `PUT /admin/v1/instance/model`,
+ shows **Applying the change. The server restarts in a few seconds.** and polls `GET` until `applied` or
+ `reverted`. A transient failure while the server restarts is ignored until the 30 s deadline; after that
+ the card shows **The server did not come back** with **Check again**, which resumes the poll. `reverted`
+ shows the sanitized reason stored by the server. `applied` refreshes the Home data (capabilities included).
+ `PUT` errors are mapped on the screen: `read_only_field` marks the field read-only with its source,
+ `validation_error` puts the message on the field, `reload_in_progress` asks to wait, and
+ `managed_mode_required`, `403` and network failures become a banner. Every result uses `role="status"` or
+ `role="alert"` through `SofaBanner`, and field errors are linked with `aria-describedby`.
+- **States without `--managed`.** Outside managed mode the three instance-model routes answer
+ `409 managed_mode_required`; the Console hides the setup as described and the model is configured through
+ `.env`/environment or `poph.toml`.
+
 ## Screens
 
 - `/login` — administrative token or external identity token, with a storage notice and a clear error.
 - `/orgs` — organization list with a loading state (table skeleton), empty and error with "try again" ("try
- again").
+ again"). On an empty server a global-scope session first sees the first-run setup ([First-run setup](#first-run-setup-browser)).
 - `/orgs/:org_id` — organization summary (slug, situation, version, retention, creation).
 - Global shell: navigation rail with an organization selector, top bar with a trail, environment, instance health
  and sign-out; `?` opens the list of shortcuts.
@@ -1858,3 +1894,15 @@ Known limits of the Console today, consolidated from the screens above.
 - **Local index without the embedding model** (medium, in the current environment): without the model installed, every
  write that tries to synchronise returns `index_warning` and `reindex` answers `503 embedding_unavailable`. The screen
  explains, but search and reindexing do not work until the model is installed.
+
+
+
+- **First-run needs managed mode:** the browser model setup calls `/admin/v1/instance/model`, which answers
+ `409 managed_mode_required` without `poph serve --managed`; the Console then hides the setup and the model is
+ configured through the environment or `poph.toml`.
+
+
+
+- **First-run and external identities:** the Console decides global scope by the session rule above; a
+ platform external token that sees a single organization is treated as org scope and does not receive the model
+ setup screen even though the server would authorize the route.

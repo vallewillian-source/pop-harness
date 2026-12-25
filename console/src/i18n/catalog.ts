@@ -47,6 +47,7 @@ import { agentServiceTab as ptBRAgentServiceTab } from "./pt-BR/agentServiceTab"
 import { agentFilesTab as ptBRAgentFilesTab } from "./pt-BR/agentFilesTab";
 import { agentTestTab as ptBRAgentTestTab } from "./pt-BR/agentTestTab";
 import { agentAdvancedTab as ptBRAgentAdvancedTab } from "./pt-BR/agentAdvancedTab";
+import { setup as ptBRSetup } from "./pt-BR/setup";
 import { assistant as ptBRAssistant } from "./pt-BR/assistant";
 import { documentTitle as ptBRDocumentTitle } from "./pt-BR/documentTitle";
 import { contacts as ptBRContacts } from "./pt-BR/contacts";
@@ -99,6 +100,7 @@ import { agentServiceTab as enUSAgentServiceTab } from "./en-US/agentServiceTab"
 import { agentFilesTab as enUSAgentFilesTab } from "./en-US/agentFilesTab";
 import { agentTestTab as enUSAgentTestTab } from "./en-US/agentTestTab";
 import { agentAdvancedTab as enUSAgentAdvancedTab } from "./en-US/agentAdvancedTab";
+import { setup as enUSSetup } from "./en-US/setup";
 import { assistant as enUSAssistant } from "./en-US/assistant";
 import { documentTitle as enUSDocumentTitle } from "./en-US/documentTitle";
 import { contacts as enUSContacts } from "./en-US/contacts";
@@ -148,6 +150,7 @@ export const ptBR = {
     agentFilesTab: ptBRAgentFilesTab,
     agentTestTab: ptBRAgentTestTab,
     agentAdvancedTab: ptBRAgentAdvancedTab,
+    setup: ptBRSetup,
     assistant: ptBRAssistant,
     inbox: ptBRInbox,
     conversation: ptBRConversation,
@@ -202,6 +205,7 @@ export const enUS = {
     agentFilesTab: enUSAgentFilesTab,
     agentTestTab: enUSAgentTestTab,
     agentAdvancedTab: enUSAgentAdvancedTab,
+    setup: enUSSetup,
     assistant: enUSAssistant,
     inbox: enUSInbox,
     conversation: enUSConversation,

@@ -124,6 +124,6 @@ export const login = {
     tokenScreenTitle: "Entrar no Console",
     tokenScreenSubtitle: "Use o token de instalação deste servidor.",
     tokenInstallLabel: "Token de instalação",
-    tokenInstallHint: "Gerado com `poph token` no servidor ou definido em [admin].global_tokens.",
+    tokenInstallHint: "Em um servidor novo, leia o token com o comando mostrado no log do servidor.",
     tokenSubmit: "Entrar",
 } as const satisfies Record<string, string>;

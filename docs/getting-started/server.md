@@ -3,9 +3,9 @@
 > **Note:** version 0.5.0 is not published yet. Until it is, follow the [Quick start](../../README.md#quick-start) to build from source.
 
 This guide installs POP Harness on a Linux server, brings up the Console at `http://127.0.0.1:7480`, configures a
-model, creates an assistant and gets the first answer. It covers Docker Compose (the main path) and the Linux
-systemd package, plus updates, full-server backup, an SSH tunnel and HTTPS. For the desktop app see
-[the desktop install guide](desktop.md), and for WhatsApp see [WhatsApp and n8n](whatsapp.md). Source files:
+model in the Console, tries the example company (or creates your own) and gets the first answer. It covers Docker
+Compose (the main path) and the Linux systemd package, plus updates, full-server backup, an SSH tunnel and HTTPS.
+For the desktop app see [the desktop install guide](desktop.md), and for WhatsApp see [WhatsApp and n8n](whatsapp.md). Source files:
 [`deploy/compose.yaml`](../../deploy/compose.yaml), [`deploy/Dockerfile`](../../deploy/Dockerfile),
 [`deploy/poph.service`](../../deploy/poph.service) and [`scripts/build-dist.sh`](../../scripts/build-dist.sh).
 
@@ -66,8 +66,9 @@ commit or share it. Starting without it fails with a message pointing to `deploy
 
 Open it in an editor. `POPH_PORT=7480` is the loopback port; change it if 7480 is in use. Add or uncomment
 `POPH_IMAGE` to pin a tag. Add `COMPOSE_PROFILES=whatsapp` to enable Evolution API and PostgreSQL (leave it out
-for the Harness-only stack). Set `POPH_LLM_URL_BASE`, `POPH_LLM_MODEL` and `LLM_API_KEY` for the model (see
-[Configure the model](#configure-the-model)). `POPH_NETWORK` defaults to `poph`; change it if another stack uses
+for the Harness-only stack). `POPH_LLM_URL_BASE`, `POPH_LLM_MODEL` and `LLM_API_KEY` are an optional fallback for
+the model: after signing in, the Console **Connect a model** card saves the same settings in the data folder (see
+[Configure the model](#configure-the-model)). Leave them unset to configure from the browser. `POPH_NETWORK` defaults to `poph`; change it if another stack uses
 that name. For the bundled `whatsapp` profile leave `POPH_EVOLUTION_URL_BASE=http://evolution:8080`,
 `POPH_EVOLUTION_WEBHOOK_BASE_URL=http://harness:7480` and `POPH_EVOLUTION_INBOUND=webhook`.
 
@@ -106,7 +107,7 @@ INFO poph::server: server is up address=0.0.0.0:7480
 
 The token line appears once; later starts reuse `managed.json` and do not recreate the file. The server binds
 `0.0.0.0` inside the container but Compose publishes it only on `127.0.0.1`. `turn off: no model endpoint
-configured` is expected until a model is configured.
+configured` is expected until a model is configured in the Console or in the environment.
 
 ### Optional: WhatsApp profile
 
@@ -126,7 +127,10 @@ docker compose -f deploy/compose.yaml --profile local-model up -d
 docker compose -f deploy/compose.yaml --profile local-model exec ollama ollama pull qwen3.5:2b
 ```
 
-Then set in `deploy/.env` and run the same `up -d` command again to recreate the Harness:
+Set `OLLAMA_CONTEXT_LENGTH=32768` in `deploy/.env` and run `docker compose -f deploy/compose.yaml up -d` again to
+recreate the Harness. Then either connect it in the Console with address `http://ollama:11434/v1`, model
+`qwen3.5:2b` and any non-empty key (Ollama ignores the header), or set the same values in `deploy/.env` as a
+fallback:
 
 ```dotenv
 POPH_LLM_URL_BASE=http://ollama:11434/v1
@@ -135,10 +139,9 @@ LLM_API_KEY=ollama
 OLLAMA_CONTEXT_LENGTH=32768
 ```
 
-Any non-empty `LLM_API_KEY` works because Ollama ignores the header. Keep `OLLAMA_CONTEXT_LENGTH=32768`: the
-measured long prompt carried 11,405 tokens and Ollama's default 4096 would truncate it; 32768 covers the prompt
-plus the 4,096-token output cap. The profile publishes no Ollama port and reserves no GPU by default; details are
-in [Model providers](../guides/model-providers.md).
+Keep `OLLAMA_CONTEXT_LENGTH=32768`: the measured long prompt carried 11,405 tokens and Ollama's default 4096
+would truncate it; 32768 covers the prompt plus the 4,096-token output cap. The profile publishes no Ollama port
+and reserves no GPU by default; details are in [Model providers](../guides/model-providers.md).
 
 ## Path 2 — Linux package with systemd (no Docker)
 
@@ -268,8 +271,9 @@ chat or a shared log.
 
 Open `http://127.0.0.1:7480` (for a remote server, open the SSH tunnel in
 [Remote access](#remote-access-ssh-tunnel-and-https) first). You should see **Sign in to the Console** with the
-field **Installation token**. Paste the token and choose **Sign in**. With no organization yet, the next screen
-offers **Create first organisation**; enter a name and create it. An invalid token shows
+field **Installation token**. Paste the token and choose **Sign in**. With no company yet, the next screen offers
+the browser setup: **Set up your server** with **Connect a model** if no model is configured (see
+[Configure the model](#configure-the-model)); after saving, choose **Create first company**. An invalid token shows
 ``Invalid or revoked token. Check with the operations team or generate another one with `poph token`.``; a
 stopped instance shows a connection notice.
 
@@ -318,10 +322,47 @@ the key file or set the variable.
 
 ## Configure the model
 
-This release configures the language model through the environment or `poph.toml`; the Console does not yet edit
-the provider. Precedence is: built-in default, then `poph.toml`, then environment variable (see
+The recommended path on a managed server (`poph serve --managed`, the container image and the Linux package) is
+the Console: sign in with the global administrator token and use **Connect a model**. The server saves the
+settings in `managed.json` inside the data folder, keeps the key encrypted there, never returns it to the
+screen, and reloads itself without a terminal restart. The fields already fixed by `poph.toml` or an
+environment variable keep priority and appear read-only with their origin. Precedence is: built-in default,
+then saved settings, then `poph.toml`, then environment variable (see
 [Configuration](../reference/configuration.md)). Every agent uses it unless `[providers.<name>]` is declared in
-`poph.toml`.
+`poph.toml`. Outside managed mode, or if you prefer files, the environment and `poph.toml` path below still
+works.
+
+### Through the browser (recommended)
+
+1. Sign in at `http://127.0.0.1:7480` with the global token. An organization token does not get the model
+   setup: the **Connect a model** card is shown only to a global identity.
+2. On a new server with no organization, the first screen is **Set up your server** with **Connect a model**. In
+   an existing organization, the same card appears at the top of **Home** while no model is configured. Fill
+   **Provider address**, **Model** and, when the provider needs one, **API key**; the key field is a password
+   field and a saved key is only indicated by its placeholder.
+3. Choose **Test**. The server sends one short OpenAI-compatible request with a tool call and answers with a
+   stable state: **The model answered and can use tools.** is the full success; **The model answered but did
+   not call the tool. Lookups in the knowledge base may fail. Try another model.** means chat works but tools
+   do not. `No answer from this address. From a container, 127.0.0.1 is the container itself.` means the
+   address did not answer; refused key, missing model and invalid settings have their own messages. A wrong
+   address, key or model never saves anything from **Test**.
+4. Choose **Save**. The card shows **Applying the change. The server restarts in a few seconds.** and waits
+   while the server reloads in-process on the same port (the HTTP can refuse connections for a moment during
+   the restart). It ends in **The model is connected.**, or shows the reason if the server rolled the change
+   back; if the server does not answer before the deadline, **The server did not come back** offers **Check
+   again**. A field coming from `poph.toml` or an environment variable cannot be edited here.
+
+After the model is saved, continue with [First answer in the Console](#first-answer-in-the-console) to create
+your company and assistant.
+
+Without `--managed` the model routes answer `409 managed_mode_required` and the Console hides the card; use the
+environment or `poph.toml` path below. The runs in this guide (Docker Compose and the Linux package) start in
+managed mode.
+
+### Through the environment or `poph.toml` (fallback)
+
+Precedence is: built-in default, then `poph.toml`, then environment variable (see
+[Configuration](../reference/configuration.md)); fields set there are read-only in the Console.
 
 | Variable | Configuration field | Meaning |
 |---|---|---|
@@ -332,9 +373,11 @@ the provider. Precedence is: built-in default, then `poph.toml`, then environmen
 Without a URL and model the server starts and the Console works, but a chat turn fails with `turn off: no model
 endpoint configured` and no answer is generated.
 
-### Common provider (recommended: OpenRouter)
+#### Common provider (recommended: OpenRouter)
 
-The measured reliable path for this release is OpenRouter with a tool-calling model. Put in `deploy/.env`:
+The measured reliable path for this release is OpenRouter with a tool-calling model. In managed mode, enter
+`https://openrouter.ai/api/v1`, `deepseek/deepseek-v4.1-flash-1214` and your key in **Connect a model**. As a
+fallback, put in `deploy/.env`:
 
 ```dotenv
 POPH_LLM_URL_BASE=https://openrouter.ai/api/v1
@@ -343,9 +386,10 @@ LLM_API_KEY=<your OpenRouter key>
 ```
 
 Get a key from [openrouter.ai](https://openrouter.ai/) and keep it only in `deploy/.env` (mode `0600`) or the
-environment; never commit it. Apply with `docker compose -f deploy/compose.yaml up -d`: `up -d` recreates the
-Harness when the environment changed, while `restart` does not reload `deploy/.env`. You should see `Recreate` /
-`Recreated`, `ps` showing `healthy`, and `/healthz` returning `status: ok`. To confirm the model loaded:
+environment; never commit it. Apply the fallback with `docker compose -f deploy/compose.yaml up -d`: `up -d`
+recreates the Harness when the environment changed, while `restart` does not reload `deploy/.env`. You should
+see `Recreate` / `Recreated`, `ps` showing `healthy`, and `/healthz` returning `status: ok`. To confirm the model
+loaded:
 
 ```bash
 curl -fsS -H "Authorization: Bearer <token>" http://127.0.0.1:7480/admin/v1/orgs/<org-id>/capabilities
@@ -373,11 +417,13 @@ Keep the key in `/etc/poph/poph.env` either way. The log should no longer print 
 configured`. The systemd unit reads `/etc/poph/poph.env`; a shell `poph doctor` does not, so confirm from the log
 or the Console.
 
-### Local model (Ollama, experimental)
+#### Local model (Ollama, experimental)
 
-Ollama runs with the `local-model` profile in [Optional: local model profile](#optional-local-model-profile): set
-`POPH_LLM_URL_BASE=http://ollama:11434/v1`, `POPH_LLM_MODEL=qwen3.5:2b`, `LLM_API_KEY=ollama` and
-`OLLAMA_CONTEXT_LENGTH=32768`, then run `up -d`; outside Compose use `url_base = "http://127.0.0.1:11434/v1"`.
+Ollama runs with the `local-model` profile in [Optional: local model profile](#optional-local-model-profile): in
+the Console **Connect a model**, use address `http://ollama:11434/v1`, model `qwen3.5:2b` and any non-empty key,
+or set the fallback variables `POPH_LLM_URL_BASE=http://ollama:11434/v1`, `POPH_LLM_MODEL=qwen3.5:2b`,
+`LLM_API_KEY=ollama` and `OLLAMA_CONTEXT_LENGTH=32768`, then run `up -d`; outside Compose use
+`url_base = "http://127.0.0.1:11434/v1"`.
 
 **Measured result:** neither tested local model was reliable across all six questions. `qwen3.5:2b` passed 13 of
 18 runs and called the right tool in 18 of 18, but failed the off-topic check in 2 of 3 rounds and answered in
@@ -387,18 +433,32 @@ Use a common provider for a reliable launch; full tables and context-length meas
 
 ## First answer in the Console
 
-1. **Create the organization.** On the empty Organizations screen choose **Create first organisation**, enter a name and save. Home opens with the steps **Company**, **Assistant**, **Knowledge**, **Channel** and **Test**; Company is done.
-2. **Create the assistant.** Choose **Create assistant** (or **New assistant** on the Agents screen). The wizard has four steps: **Identity** (name, role, default department, with **New department** if needed), **How it speaks** (Clinic, Store or Services template, or **From scratch**; what it does, what it does not do, tone, reply language), **What it knows** (tick knowledge groups; more can be added later) and **Review and create**. Choose **Create and test** to create it active and open the Test tab, or **Create assistant**. Without a model, the review warns **Connect the AI to test**; return to [Configure the model](#configure-the-model).
-3. **Add knowledge.** Open **What it knows** → **Add knowledge** → **Create empty group** (or **Link existing group**), enter a group name and save. Open the group, choose **New snippet**, write a title and a complete answer of up to 1,000 characters and save. The group is linked to the assistant and indexed; **Search updated** or **Reindex** appears when the index needs a refresh. Without the embedding model the tab warns that indexing is unavailable and answers come from instructions and the model only.
-4. **Test the answer.** Open **Test** → **New conversation**, type a customer question (**Write a message as if you were a customer…**) and choose **Send**. While the turn runs you see **Thinking…** and **Sandbox · Not sent to the customer**. The agent balloon shows the model's answer; when knowledge was used it shows **Consulted N snippet**, and **Answer completed in …** appears under the turn. **Why →** opens the reason panel with sources, tools and timings.
+1. **Create the company.** On the empty Companies screen choose **Create first company** (or **New company**),
+   enter a name and save. The Console opens Home with the steps **Company**, **Assistant**, **Knowledge**,
+   **Channel** and **Test**; Company is done.
+2. **Create the assistant.** Choose **Create assistant** (or **New assistant** on the Agents screen). The
+   wizard has four steps: **Identity** (name, role, default department, with **New department** if needed),
+   **How it speaks** (Clinic, Store or Services template, or **From scratch**; what it does, what it does not
+   do, tone, reply language), **What it knows** (tick knowledge groups; more can be added later) and **Review
+   and create**. Choose **Create and test** to create it active and open the Test tab, or **Create assistant**.
+   Without a model, the review warns **Connect the AI to test**; return to
+   [Configure the model](#configure-the-model).
+3. **Add knowledge.** Open **What it knows** → **Add knowledge** → **Create empty group** (or **Link existing
+   group**), enter a group name and save. Open the group, choose **New snippet**, write a title and a complete
+   answer of up to 1,000 characters and save. The group is linked to the assistant and indexed; **Search
+   updated** or **Reindex** appears when the index needs a refresh. Without the embedding model the tab warns
+   that indexing is unavailable and answers come from instructions and the model only.
+4. **Test the answer.** Open **Test** → **New conversation**, type a customer question (**Write a message as
+   if you were a customer…**) and choose **Send**. While the turn runs you see **Thinking…** and **Sandbox ·
+   Not sent to the customer**. The agent balloon shows the model's answer; when knowledge was used it shows
+   **Consulted N snippet**, and **Answer completed in …** appears under the turn. **Why →** opens the reason
+   panel with sources, tools and timings.
 
-With the example setup, adding a snippet such as *Shipping policy — Orders ship within 2 business days.* and asking
-*When do orders ship?* produces the model's answer and **Consulted 1 snippet**. Without a model the turn ends with
-**The assistant could not answer**; a wrong key or unreachable endpoint fails with the provider error in **Why →**.
-The browser-based first-run flow and the Console screens for the example company are planned for a later release;
-the example company can already be created with `POST /admin/v1/orgs/example` (a fictional store with an
-assistant, articles, products and three suggested questions), and the path above is what this release offers in
-the Console.
+With a snippet such as *Shipping policy — Orders ship within 2 business days.* and the question *When do
+orders ship?*, the answer shows **Consulted 1 snippet**. Without a model the turn ends with **The assistant
+could not answer**; a wrong key or unreachable endpoint fails with the provider error in **Why →**. The
+Console screen for the example company is planned for a later release; the example company API
+`POST /admin/v1/orgs/example` exists.
 
 ## Update and back up
 
@@ -442,4 +502,4 @@ Allow inbound 80/tcp and 443/tcp (and SSH 22/tcp) in the firewall; keep 7480 clo
 - **Not executed here:** a real `systemctl enable --now` installation (the unit was checked with `systemd-analyze verify` inside a root filesystem with the binaries installed), the ARM64 package and a public ACME certificate for a real DNS name. The Caddyfile example was validated with `caddy validate`; the proxy was exercised with an internal certificate.
 - **PostgreSQL restore** was verified into a fresh database from the dump; do not load it into a database that already has tables.
 - **Local models:** only `qwen3.5:2b` and `qwen3.5:0.8b` were measured; neither was reliable on all six questions, and `qwen3.5:4b`, `qwen3.5:9b` and CPU-only inference were not measured.
-- **Model configuration:** this release reads the model from `.env`/environment and `poph.toml`; browser editing and the Console screens for the example company are not part of it (the example company API route `POST /admin/v1/orgs/example` exists). No real QR pairing was repeated for this page; see [WhatsApp and n8n](whatsapp.md).
+- **Model configuration:** the browser **Connect a model** path works on managed servers (`poph serve --managed`, used by both paths below); without `--managed` the instance-model routes answer `409 managed_mode_required` and the model comes from `.env`/environment or `poph.toml`. The Console screen for the example company is not part of this change. No real QR pairing was repeated for this page; see [WhatsApp and n8n](whatsapp.md).

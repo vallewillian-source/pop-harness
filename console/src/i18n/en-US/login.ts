@@ -125,6 +125,6 @@ export const login: Record<keyof typeof ptBRLogin, string> = {
     tokenScreenTitle: "Sign in to the Console",
     tokenScreenSubtitle: "Use this server's installation token.",
     tokenInstallLabel: "Installation token",
-    tokenInstallHint: "Generated with `poph token` on the server or set in [admin].global_tokens.",
+    tokenInstallHint: "On a new server, read it with the command shown in the server log.",
     tokenSubmit: "Sign in",
 };

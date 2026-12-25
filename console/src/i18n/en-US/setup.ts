@@ -1,0 +1,66 @@
+import type { setup as setupPt } from "../pt-BR/setup";
+
+export const setup: Record<keyof typeof setupPt, string> = {
+    pageTitle: "Set up your server",
+    connectTitle: "Connect a model",
+    connectSubtitle:
+        "The assistant needs a language model to answer. Use a provider or a model on your own server.",
+    addressLabel: "Provider address",
+    addressHint: "OpenAI-compatible base URL, for example https://openrouter.ai/api/v1",
+    addressReadOnly: "Read-only: comes from {source}.",
+    modelLabel: "Model",
+    modelHint: "Model name accepted by the provider, for example deepseek/deepseek-v4.1-flash-1214",
+    modelReadOnly: "Read-only: comes from {source}.",
+    keyLabel: "API key",
+    keyOptional: "optional",
+    keyHint: "Leave blank to use the saved key or a local endpoint without a key.",
+    keySavedPlaceholder: "Saved key (leave blank to keep it)",
+    keyReadOnly: "Read-only: the key comes from an environment variable.",
+    showKey: "Show API key",
+    hideKey: "Hide API key",
+    sourceFile: "poph.toml",
+    sourceEnvironment: "an environment variable",
+    sourceSaved: "the saved settings",
+    sourceDefault: "the built-in default",
+    testAction: "Test",
+    testing: "Testing the connection…",
+    saveAction: "Save",
+    saving: "Saving the settings…",
+    applying: "Applying the change. The server restarts in a few seconds.",
+    applied: "The model is connected.",
+    appliedWithoutKey:
+        "The settings were saved, but the server still has no API key. Add a key so the assistant can answer.",
+    revertedTitle: "The server reverted the change",
+    revertedBody: "The previous settings are back in use.",
+    revertedReason: "Reason: {reason}",
+    serverNotBack: "The server did not come back",
+    serverNotBackBody:
+        "No answer after saving. The server may still be restarting or may have stopped.",
+    checkAgain: "Check again",
+    addressRequired: "Enter the provider address.",
+    modelRequired: "Enter the model name.",
+    validationAddress: "The provider address must be an http:// or https:// URL with a host.",
+    validationModel: "The server refused the model name. Check the value.",
+    validationKey: "The API key contains characters that are not valid in an HTTP header.",
+    validationGeneric: "The server refused the settings. Review the values and try again.",
+    readOnlyField: "{field} is read-only: it comes from {source}. Change it there instead.",
+    reloadInProgress: "Another change is already being applied. Wait for it to finish and try again.",
+    managedRequired:
+        "The browser setup is available only in managed mode (poph serve --managed). Configure the model in poph.toml or the environment instead.",
+    forbidden: "This access cannot change the instance model. Sign in with the global token.",
+    saveFailed: "Could not save the settings. Try again.",
+    testFailed: "The connection test could not run. Try again.",
+    testOkTool: "The model answered and can use tools.",
+    testOkNoTool:
+        "The model answered but did not call the tool. Lookups in the knowledge base may fail. Try another model.",
+    testNoConnection:
+        "No answer from this address. From a container, 127.0.0.1 is the container itself.",
+    testKeyRefused: "The provider refused the API key. Check the key and try again.",
+    testModelNotFound: "The provider did not find this model. Check the model name and try again.",
+    testInvalidConfiguration:
+        "The model settings are not valid. Check the address, the model and the key.",
+    testProviderError:
+        "The provider answered with an unexpected status. Check the provider and try again.",
+    testInvalidResponse: "The provider answered with something this test could not read.",
+    testUnknown: "The test did not return a known result. Try again.",
+};
