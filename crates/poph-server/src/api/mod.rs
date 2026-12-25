@@ -16,6 +16,7 @@ mod capabilities;
 mod cases;
 mod categories;
 mod cluster;
+mod contact_conversations;
 mod contacts;
 mod content;
 mod conversation_analytics;
@@ -494,6 +495,7 @@ pub(crate) fn rest_router(state: ServerState) -> Router {
         .merge(avatars::routes())
         .merge(contacts::routes())
         .merge(instance_model::routes())
+        .merge(contact_conversations::routes())
         .merge(files::routes(state.media_limit()))
         .merge(internal_chat::routes())
         .merge(members::routes())
@@ -762,6 +764,8 @@ pub fn document() -> utoipa::openapi::OpenApi {
         instance_model::show,
         instance_model::update,
         instance_model::test_connection,
+        contact_conversations::channels,
+        contact_conversations::start,
     ),
     components(schemas(
         integrations::IntegrationData,
@@ -903,6 +907,10 @@ pub fn document() -> utoipa::openapi::OpenApi {
         instance_model::ModelSettingsBody,
         instance_model::ModelTestBody,
         instance_model::ModelTestJson,
+        contact_conversations::StartConversationBody,
+        contact_conversations::StartedConversationJson,
+        contact_conversations::ContactChannelsJson,
+        contact_conversations::ContactChannelJson,
     )),
     tags(
         (name = "orgs", description = "Orgs (tenants)"),

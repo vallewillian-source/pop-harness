@@ -1065,6 +1065,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/orgs/{org_id}/contacts/{contact_id}/channels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["org_contact_channels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/orgs/{org_id}/contacts/{contact_id}/conversations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["org_contact_conversation_start"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/orgs/{org_id}/conversations": {
         parameters: {
             query?: never;
@@ -2701,6 +2733,20 @@ export interface components {
             channel: string;
             /** Format: int64 */
             total: number;
+        };
+        ContactChannelJson: {
+            available: boolean;
+            connection_state: string;
+            integration_id: string;
+            kind: string;
+            label: string;
+            open_conversation_id?: string | null;
+            personal: boolean;
+            reason?: string | null;
+            status: string;
+        };
+        ContactChannelsJson: {
+            items: components["schemas"]["ContactChannelJson"][];
         };
         ContactConversationJson: {
             channel: string;
@@ -4610,10 +4656,19 @@ export interface components {
             idle_ms: number;
             peer?: string | null;
         };
+        StartConversationBody: {
+            client_message_id: string;
+            integration_id: string;
+            text: string;
+        };
         /** @description Body of `POST …/flow-runs`: the flow to open and the key that makes the opening repeatable. */
         StartData: {
             flow_id: string;
             idempotency_key: string;
+        };
+        StartedConversationJson: {
+            conversation_id: string;
+            message_id: string;
         };
         SummaryJson: {
             /** Format: double */
@@ -8608,6 +8663,119 @@ export interface operations {
             };
             /** @description Contact not found or not visible */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    org_contact_channels: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+                contact_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Channels that can start a conversation with the contact, with connection state, visible open conversation and the blocking reason */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContactChannelsJson"];
+                };
+            };
+            /** @description Contact not found or not visible */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    org_contact_conversation_start: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+                contact_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartConversationBody"];
+            };
+        };
+        responses: {
+            /** @description Identical repetition of `client_message_id` */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StartedConversationJson"];
+                };
+            };
+            /** @description Conversation, case and first message created, or the closed conversation reopened */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StartedConversationJson"];
+                };
+            };
+            /** @description Invalid body, empty text or malformed field */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Read level cannot start a conversation */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Contact or channel not found or not visible */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Open conversation (`conversation_exists`), disconnected channel (`channel_disconnected`), number without WhatsApp (`not_on_channel`), channel unable to reach the contact (`not_compatible`) or repeated key with another content (`idempotency_conflict`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Number verification failed (`channel_check_failed`) */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

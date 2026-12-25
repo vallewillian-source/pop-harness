@@ -60,6 +60,217 @@ struct HumanWriteRequest<'a> {
     repeat_file_sha256: Option<String>,
 }
 
+pub(crate) struct HumanMessageInsert<'a> {
+    pub org: OrgId,
+    pub conversation: ConversationId,
+    pub message_id: MessageId,
+    pub output_id: OutboxId,
+    pub turn_id: TurnId,
+    pub event: &'a str,
+    pub raw_text: &'a str,
+    pub audit_actor: &'a str,
+    pub author_id: Option<&'a str>,
+    pub author_name: &'a str,
+    pub output_kind: &'a str,
+    pub content_json: &'a str,
+    pub attachments_json: &'a str,
+    pub attachment: Option<(AttachmentId, &'a NewChannelAttachment)>,
+    pub now: i64,
+    pub situation: ConversationStatus,
+    pub just_transferred: bool,
+    pub reopened: bool,
+}
+
+pub(crate) fn insert_human_message_conn(
+    conn: &rusqlite::Connection,
+    input: HumanMessageInsert<'_>,
+) -> TransitionOutcome<HumanRecording> {
+    let text_org = input.org.to_string();
+    let text_conversation = input.conversation.to_string();
+    let text_message = input.message_id.to_string();
+    let text_output = input.output_id.to_string();
+    let text_turn = input.turn_id.to_string();
+    conn.execute(
+        "INSERT INTO messages
+            (id, org_id, conversation_id, direction, role, text, attachments_json,
+             external_id, turn_id, created_at, origin, author_name, author_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+        params![
+            &text_message,
+            &text_org,
+            &text_conversation,
+            Direction::Outbound.as_text(),
+            Role::Assistant.as_text(),
+            input.raw_text,
+            input.attachments_json,
+            input.event,
+            &text_turn,
+            input.now,
+            Origin::Human.as_text(),
+            input.author_name,
+            input.author_id,
+        ],
+    )
+    .map_err(StoreError::from)?;
+
+    if let Some((attachment_id, attachment)) = input.attachment {
+        conn.execute(
+            "INSERT INTO attachments
+                (id, org_id, message_id, name, mime, size_bytes, sha256, blob_path,
+                 extracted_text, extraction_status, created_at, stored_at, kind)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+            params![
+                attachment_id.to_string(),
+                &text_org,
+                &text_message,
+                &attachment.name,
+                &attachment.mime,
+                attachment.size_bytes as i64,
+                &attachment.sha256,
+                &attachment.blob_path,
+                attachment.extracted_text.as_deref(),
+                attachment.extraction_status,
+                input.now,
+                attachment.stored_at,
+                crate::model::media_kind_from_mime(&attachment.mime)
+            ],
+        )
+        .map_err(StoreError::from)?;
+    }
+
+    let new_output = NewOutboxItem {
+        conversation_id: input.conversation,
+        turn_id: input.turn_id,
+        seq: 0,
+        kind: input.output_kind.to_owned(),
+        content_json: input.content_json.to_owned(),
+    };
+    conn.execute(
+        "INSERT INTO outbox
+            (id, org_id, conversation_id, turn_id, seq, kind, payload_json, state,
+             attempts, last_error, created_at, sent_at, message_id)
+         VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6, 'pending', 0, NULL, ?7, NULL, ?8)",
+        params![
+            &text_output,
+            &text_org,
+            &text_conversation,
+            &text_turn,
+            input.output_kind,
+            input.content_json,
+            input.now,
+            &text_message
+        ],
+    )
+    .map_err(StoreError::from)?;
+    let output = new_output_item(input.output_id, input.org, new_output, input.now);
+
+    if input.just_transferred {
+        conn.execute(
+            "UPDATE conversations
+                SET status = 'transferred',
+                    assignee_id = COALESCE(?4, assignee_id),
+                    assigned_at = CASE WHEN ?4 IS NULL THEN assigned_at ELSE ?3 END,
+                    version = version + 1, last_message_at = ?3, updated_at = ?3
+              WHERE org_id = ?1 AND id = ?2 AND status = 'open'",
+            params![&text_org, &text_conversation, input.now, input.author_id],
+        )
+        .map_err(StoreError::from)?;
+    } else {
+        conn.execute(
+            "UPDATE conversations
+                SET assignee_id = COALESCE(?4, assignee_id),
+                    assigned_at = CASE WHEN ?4 IS NULL THEN assigned_at
+                                       ELSE COALESCE(assigned_at, ?3) END,
+                    last_message_at = ?3, updated_at = ?3
+              WHERE org_id = ?1 AND id = ?2",
+            params![&text_org, &text_conversation, input.now, input.author_id],
+        )
+        .map_err(StoreError::from)?;
+    }
+
+    let detail = serde_json::json!({
+        "transferred": input.just_transferred,
+        "message_id": &text_message,
+    });
+    let actor_kind = if input.author_id.is_some() {
+        "human"
+    } else {
+        "matrix_user"
+    };
+    conn.execute(
+        "INSERT INTO audit_log
+            (id, org_id, actor_kind, actor_id, action, entity, entity_id, detail_json,
+             created_at)
+         VALUES (?1, ?2, ?3, ?4, 'human_takeover', 'conversation', ?5, ?6, ?7)",
+        params![
+            AuditId::generate().to_string(),
+            &text_org,
+            actor_kind,
+            input.audit_actor,
+            &text_conversation,
+            detail.to_string(),
+            input.now
+        ],
+    )
+    .map_err(StoreError::from)?;
+
+    if let Some(author) = input.author_id {
+        let message_payload = serde_json::json!({
+            "conversation_id": &text_conversation,
+            "message_id": &text_message,
+            "direction": Direction::Outbound.as_text(),
+            "origin": Origin::Human.as_text(),
+            "author_id": author,
+        });
+        write_org_event(
+            conn,
+            &text_org,
+            Some(&text_conversation),
+            EVENT_MESSAGE_CREATED,
+            &message_payload.to_string(),
+            input.now,
+        )?;
+        let status = if input.just_transferred || input.reopened {
+            ConversationStatus::Transferred.as_text()
+        } else {
+            input.situation.as_text()
+        };
+        let conversation_payload = serde_json::json!({
+            "conversation_id": &text_conversation,
+            "status": status,
+            "assignee_id": author,
+        });
+        write_org_event(
+            conn,
+            &text_org,
+            Some(&text_conversation),
+            EVENT_CONVERSATION_UPDATED,
+            &conversation_payload.to_string(),
+            input.now,
+        )?;
+    }
+
+    Ok(HumanRecording {
+        message: Message {
+            id: input.message_id,
+            org_id: input.org,
+            conversation_id: input.conversation,
+            direction: Direction::Outbound,
+            role: Role::Assistant,
+            origin: Origin::Human,
+            author_name: Some(input.author_name.to_owned()),
+            text: input.raw_text.to_owned(),
+            attachments_json: input.attachments_json.to_owned(),
+            external_id: Some(input.event.to_owned()),
+            turn_id: Some(input.turn_id),
+            created_at: input.now,
+        },
+        output,
+        just_transferred: input.just_transferred,
+        reopened: input.reopened,
+    })
+}
+
 const CHANNELS_WITHOUT_ORG_EVENTS: [&str; 3] = ["internal", "assistant", "cli"];
 
 pub(crate) fn publishes_org_events(
@@ -944,186 +1155,30 @@ impl Messages<'_> {
                 }
             }
             let just_transferred = situation == ConversationStatus::Open;
-
-            conn.execute(
-                "INSERT INTO messages
-                    (id, org_id, conversation_id, direction, role, text, attachments_json,
-                     external_id, turn_id, created_at, origin, author_name, author_id)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
-                params![
-                    id.to_string(),
-                    &text_org,
-                    &text_conversation,
-                    Direction::Outbound.as_text(),
-                    Role::Assistant.as_text(),
-                    &raw,
-                    &attachments_json,
-                    &event,
-                    turn.to_string(),
+            let recording = insert_human_message_conn(
+                conn,
+                HumanMessageInsert {
+                    org,
+                    conversation,
+                    message_id: id,
+                    output_id,
+                    turn_id: turn,
+                    event: &event,
+                    raw_text: &raw,
+                    audit_actor: &audit_actor,
+                    author_id: author_id.as_deref(),
+                    author_name: &name,
+                    output_kind: &output_kind,
+                    content_json: &content_json,
+                    attachments_json: &attachments_json,
+                    attachment: attachment.as_ref().map(|(id, item)| (*id, item)),
                     now,
-                    Origin::Human.as_text(),
-                    &name,
-                    author_id.as_deref()
-                ],
-            )
-            .map_err(StoreError::from)?;
-
-            if let Some((attachment_id, attachment)) = &attachment {
-                conn.execute(
-                    "INSERT INTO attachments
-                        (id, org_id, message_id, name, mime, size_bytes, sha256, blob_path,
-                         extracted_text, extraction_status, created_at, stored_at, kind)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
-                    params![
-                        attachment_id.to_string(),
-                        &text_org,
-                        id.to_string(),
-                        &attachment.name,
-                        &attachment.mime,
-                        attachment.size_bytes as i64,
-                        &attachment.sha256,
-                        &attachment.blob_path,
-                        attachment.extracted_text.as_deref(),
-                        attachment.extraction_status,
-                        now,
-                        attachment.stored_at,
-                        crate::model::media_kind_from_mime(&attachment.mime)
-                    ],
-                )
-                .map_err(StoreError::from)?;
-            }
-
-            let new_output = NewOutboxItem {
-                conversation_id: conversation,
-                turn_id: turn,
-                seq: 0,
-                kind: output_kind.clone(),
-                content_json: content_json.clone(),
-            };
-            conn.execute(
-                "INSERT INTO outbox
-                    (id, org_id, conversation_id, turn_id, seq, kind, payload_json, state,
-                     attempts, last_error, created_at, sent_at, message_id)
-                 VALUES (?1, ?2, ?3, ?4, 0, ?5, ?6, 'pending', 0, NULL, ?7, NULL, ?8)",
-                params![
-                    output_id.to_string(),
-                    &text_org,
-                    &text_conversation,
-                    turn.to_string(),
-                    &output_kind,
-                    &content_json,
-                    now,
-                    id.to_string()
-                ],
-            )
-            .map_err(StoreError::from)?;
-            let output = new_output_item(output_id, org, new_output, now);
-
-            if just_transferred {
-                conn.execute(
-                    "UPDATE conversations
-                        SET status = 'transferred',
-                            assignee_id = COALESCE(?4, assignee_id),
-                            assigned_at = CASE WHEN ?4 IS NULL THEN assigned_at ELSE ?3 END,
-                            version = version + 1, last_message_at = ?3, updated_at = ?3
-                      WHERE org_id = ?1 AND id = ?2 AND status = 'open'",
-                    params![&text_org, &text_conversation, now, author_id.as_deref()],
-                )
-                .map_err(StoreError::from)?;
-            } else {
-                conn.execute(
-                    "UPDATE conversations
-                        SET assignee_id = COALESCE(?4, assignee_id),
-                            assigned_at = CASE WHEN ?4 IS NULL THEN assigned_at
-                                               ELSE COALESCE(assigned_at, ?3) END,
-                            last_message_at = ?3, updated_at = ?3
-                      WHERE org_id = ?1 AND id = ?2",
-                    params![&text_org, &text_conversation, now, author_id.as_deref()],
-                )
-                .map_err(StoreError::from)?;
-            }
-
-            let detail = serde_json::json!({
-                "transferred": just_transferred,
-                "message_id": id.to_string(),
-            });
-            let actor_kind = if author_id.is_some() {
-                "human"
-            } else {
-                "matrix_user"
-            };
-            conn.execute(
-                "INSERT INTO audit_log
-                    (id, org_id, actor_kind, actor_id, action, entity, entity_id, detail_json,
-                     created_at)
-                 VALUES (?1, ?2, ?3, ?4, 'human_takeover', 'conversation', ?5, ?6, ?7)",
-                params![
-                    AuditId::generate().to_string(),
-                    &text_org,
-                    actor_kind,
-                    &audit_actor,
-                    &text_conversation,
-                    detail.to_string(),
-                    now
-                ],
-            )
-            .map_err(StoreError::from)?;
-
-            if let Some(author) = author_id.as_deref() {
-                let message_payload = serde_json::json!({
-                    "conversation_id": &text_conversation,
-                    "message_id": id.to_string(),
-                    "direction": Direction::Outbound.as_text(),
-                    "origin": Origin::Human.as_text(),
-                    "author_id": author,
-                });
-                write_org_event(
-                    conn,
-                    &text_org,
-                    Some(&text_conversation),
-                    EVENT_MESSAGE_CREATED,
-                    &message_payload.to_string(),
-                    now,
-                )?;
-                let status = if just_transferred || reopened {
-                    ConversationStatus::Transferred.as_text()
-                } else {
-                    situation.as_text()
-                };
-                let conversation_payload = serde_json::json!({
-                    "conversation_id": &text_conversation,
-                    "status": status,
-                    "assignee_id": author,
-                });
-                write_org_event(
-                    conn,
-                    &text_org,
-                    Some(&text_conversation),
-                    EVENT_CONVERSATION_UPDATED,
-                    &conversation_payload.to_string(),
-                    now,
-                )?;
-            }
-
-            Ok(HumanWrite::Stored(HumanRecording {
-                message: Message {
-                    id,
-                    org_id: org,
-                    conversation_id: conversation,
-                    direction: Direction::Outbound,
-                    role: Role::Assistant,
-                    origin: Origin::Human,
-                    author_name: Some(name),
-                    text: raw,
-                    attachments_json,
-                    external_id: Some(event),
-                    turn_id: Some(turn),
-                    created_at: now,
+                    situation,
+                    just_transferred,
+                    reopened,
                 },
-                output,
-                just_transferred,
-                reopened,
-            }))
+            )?;
+            Ok(HumanWrite::Stored(recording))
         })
     }
 

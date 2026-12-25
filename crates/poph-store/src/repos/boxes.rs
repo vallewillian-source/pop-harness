@@ -2060,7 +2060,7 @@ struct ClosedConversation {
     channel: String,
 }
 
-fn agent_destination_department(
+pub(crate) fn agent_destination_department(
     conn: &rusqlite::Connection,
     org: &str,
     agent_id: &str,

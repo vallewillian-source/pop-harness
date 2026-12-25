@@ -159,10 +159,10 @@ pub struct ContactSyncAcceptedJson {
     pub requested: bool,
 }
 
-struct ContactVisibility {
-    actor: ActorVisibility,
-    access: ContactAccess,
-    conversations: ContactConversationAccess,
+pub(super) struct ContactVisibility {
+    pub(super) actor: ActorVisibility,
+    pub(super) access: ContactAccess,
+    pub(super) conversations: ContactConversationAccess,
 }
 
 pub fn routes() -> Router<ServerState> {
@@ -173,7 +173,7 @@ pub fn routes() -> Router<ServerState> {
         .route("/admin/v1/orgs/{org_id}/contacts/sync", post(request_sync))
 }
 
-fn contact_visibility(
+pub(super) fn contact_visibility(
     state: &ServerState,
     org: OrgId,
     ident: &Identity,
@@ -218,7 +218,7 @@ fn channel_department(
     }
 }
 
-fn channel_visible(
+pub(super) fn channel_visible(
     state: &ServerState,
     org: OrgId,
     visibility: &ContactVisibility,
@@ -250,7 +250,7 @@ async fn kind_has_contacts(state: &ServerState, kind: &str) -> bool {
     }
 }
 
-fn channel_label(channel: &AdminIntegration) -> String {
+pub(super) fn channel_label(channel: &AdminIntegration) -> String {
     for key in ["label", "name", "evolution_instance_name"] {
         if let Some(value) = channel.configuration.get(key).and_then(Value::as_str)
             && let Some(clean) = clean_text(value, LIMIT_NAME)
@@ -266,15 +266,15 @@ fn channel_label(channel: &AdminIntegration) -> String {
     }
 }
 
-fn channel_not_found(id: IntegrationId) -> ApiError {
+pub(super) fn channel_not_found(id: IntegrationId) -> ApiError {
     ApiError::not_found("integration", &id.to_string())
 }
 
-fn contact_not_found(id: &str) -> ApiError {
+pub(super) fn contact_not_found(id: &str) -> ApiError {
     ApiError::not_found("contact", id)
 }
 
-fn parse_integration_id(raw: &str) -> Result<IntegrationId, ApiError> {
+pub(super) fn parse_integration_id(raw: &str) -> Result<IntegrationId, ApiError> {
     raw.trim()
         .parse::<IntegrationId>()
         .map_err(|_| ApiError::validation("integration_id", "provide an integration id"))
@@ -317,7 +317,10 @@ async fn visible_channel(
     Ok(Some(channel))
 }
 
-fn list_org_channels(state: &ServerState, org: OrgId) -> Result<Vec<AdminIntegration>, ApiError> {
+pub(super) fn list_org_channels(
+    state: &ServerState,
+    org: OrgId,
+) -> Result<Vec<AdminIntegration>, ApiError> {
     let mut channels = Vec::new();
     let mut after = None;
     loop {

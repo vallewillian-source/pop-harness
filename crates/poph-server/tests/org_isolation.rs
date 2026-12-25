@@ -866,6 +866,18 @@ fn cases() -> Vec<IsolationCase> {
             "/admin/v1/orgs/{org_id}/contacts/sync",
             Json(r#"{"integration_id":"018f0000-0000-7000-8000-000000000001"}"#),
         ),
+        isolation_case(
+            "get",
+            "/admin/v1/orgs/{org_id}/contacts/{contact_id}/channels",
+            Empty,
+        ),
+        isolation_case(
+            "post",
+            "/admin/v1/orgs/{org_id}/contacts/{contact_id}/conversations",
+            Json(
+                r#"{"integration_id":"018f0000-0000-7000-8000-000000000001","text":"Invadido","client_message_id":"inv-1"}"#,
+            ),
+        ),
         isolation_case("get", "/admin/v1/orgs/{org_id}/tokens", Empty),
         isolation_case(
             "post",
@@ -1505,6 +1517,9 @@ fn expected_control(method: &str, model: &str) -> Option<u16> {
         return Some(404);
     }
     if model.ends_with("/contacts/{contact_id}") {
+        return Some(404);
+    }
+    if model.ends_with("/contacts/{contact_id}/channels") {
         return Some(404);
     }
     if model.ends_with("/analytics/sla") {

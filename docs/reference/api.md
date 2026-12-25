@@ -559,6 +559,8 @@ Columns:
 | Contacts | GET | `/admin/v1/orgs/{org_id}/contacts/sources` | exception: the CLI has no contacts read command | n/a | n/a | yes |
 | Contacts | GET | `/admin/v1/orgs/{org_id}/contacts/{contact_id}` | exception: the CLI has no contacts read command | n/a | n/a | yes |
 | Contacts | POST | `/admin/v1/orgs/{org_id}/contacts/sync` | exception: the CLI has no contacts sync command | n/a | n/a | yes |
+| Contacts | GET | `/admin/v1/orgs/{org_id}/contacts/{contact_id}/channels` | exception: the CLI has no contacts read command | n/a | n/a | yes |
+| Contacts | POST | `/admin/v1/orgs/{org_id}/contacts/{contact_id}/conversations` | exception: the CLI has no new conversation command | n/a | yes | yes |
 | Cluster | POST | `/admin/v1/cluster/reload` | exception: the CLI reads and validates the map (`poph cluster show/check`), but the reload of the live process is HTTP only | n/a | n/a | n/a |
 | Instance model | GET | `/admin/v1/instance/model` | exception: the CLI has no instance model command | n/a | n/a | n/a |
 | Instance model | PUT | `/admin/v1/instance/model` | exception: the CLI has no instance model command | n/a | yes | n/a |

@@ -20,6 +20,7 @@ mod categories;
 mod contact_admin;
 mod contact_read;
 mod contacts;
+mod conversation_start;
 mod conversations;
 mod department_invites;
 mod department_memberships;
@@ -92,6 +93,10 @@ pub use contacts::{
 };
 pub(crate) use contacts::{
     clear_contact_list_for_owner_change, refresh_org_contact, saved_candidate_better,
+};
+pub use conversation_start::{
+    ConversationStart, PriorConversation, StartChannelKey, StartConversationOutcome,
+    StartConversationRequest, StartableContact, StartedMessage,
 };
 pub(crate) use conversations::repoint_conversations_for_integration_agent;
 pub use conversations::{
