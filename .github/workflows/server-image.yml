@@ -242,6 +242,8 @@ jobs:
           platforms = {}
           for item in manifests:
               platform = item.get("platform", {})
+              if platform.get("os") in (None, "", "unknown") or platform.get("architecture") in (None, "", "unknown"):
+                  continue
               key = f"{platform.get('os')}/{platform.get('architecture')}"
               platforms[key] = item.get("digest")
           assert set(platforms) == {"linux/amd64", "linux/arm64"}, platforms

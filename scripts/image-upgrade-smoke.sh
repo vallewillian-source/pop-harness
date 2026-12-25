@@ -297,9 +297,9 @@ docker cp "$NEW_CONTAINER:/var/lib/poph/backups/${BACKUP_NAME}/harness.db" "$WOR
 python3 - "$WORK/backup-harness.db" "$OLD_TARGET" <<'PY'
 import sqlite3, sys
 connection = sqlite3.connect(sys.argv[1])
-version = connection.execute("PRAGMA user_version").fetchone()[0]
+row = connection.execute("SELECT max(version) FROM schema_migrations").fetchone()
 connection.close()
-assert version == int(sys.argv[2]), (version, sys.argv[2])
+assert row is not None and row[0] == int(sys.argv[2]), (row, sys.argv[2])
 PY
 pass "backup ${BACKUP_NAME}/harness.db kept at schema $OLD_TARGET"
 
@@ -349,17 +349,20 @@ PY
 CREATE_RESPONSE="$(curl_auth "$NEW_TOKEN" -H 'Content-Type: application/json' -d "$CREATE_BODY" \
   "http://127.0.0.1:${NEW_PORT}/admin/v1/orgs")" \
   || fail "creating an org after the upgrade failed"
-NEW_ORG_ID="$(python3 - "$CREATE_RESPONSE" <<'PY'
+printf '%s\n' "$CREATE_RESPONSE" > "$WORK/create-org.json"
+NEW_ORG_ID="$(python3 - "$WORK/create-org.json" <<'PY'
 import json, sys
-body = json.load(sys.stdin)
+body = json.load(open(sys.argv[1], encoding="utf-8"))
 print(body["id"])
 PY
 )" || fail "could not read the org id created after the upgrade"
-curl_auth "$NEW_TOKEN" "http://127.0.0.1:${NEW_PORT}/admin/v1/orgs" | python3 - "$ORG_ID" "$NEW_ORG_ID" <<'PY'
+curl_auth "$NEW_TOKEN" "http://127.0.0.1:${NEW_PORT}/admin/v1/orgs" > "$WORK/org-list-after.json" \
+  || fail "the admin org list after the upgrade failed"
+python3 - "$WORK/org-list-after.json" "$ORG_ID" "$NEW_ORG_ID" <<'PY'
 import json, sys
-body = json.load(sys.stdin)
+body = json.load(open(sys.argv[1], encoding="utf-8"))
 ids = [item.get("id") for item in body.get("items", [])]
-for wanted in sys.argv[1:]:
+for wanted in sys.argv[2:]:
     assert wanted in ids, (wanted, ids)
 PY
 pass "the upgraded server also creates a new org and lists both"
