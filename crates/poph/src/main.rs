@@ -9,6 +9,7 @@ mod category;
 mod chat;
 mod cluster;
 mod config;
+mod contacts;
 mod department;
 mod doctor;
 mod file;
@@ -171,6 +172,11 @@ enum Command {
     Avatars(avatars::AvatarsAction),
     #[command(
         subcommand,
+        about = "Contacts: `backfill` loads contacts from existing conversations and `purge` deletes contacts (dry run by default)"
+    )]
+    Contacts(contacts::ContactsAction),
+    #[command(
+        subcommand,
         about = "Exports a whole org to a single file and rebuilds it from that file (HR-53)"
     )]
     Backup(backup::BackupAction),
@@ -264,6 +270,9 @@ fn main() -> ExitCode {
         }
         Command::Avatars(action) => {
             avatars::run(cli.config, &environment, cli.org.as_deref(), action)
+        }
+        Command::Contacts(action) => {
+            contacts::run(cli.config, &environment, cli.org.as_deref(), action)
         }
         Command::Backup(action) => backup::run(cli.config, &environment, cli.offline, action),
         Command::Cluster(action) => cluster::run(cli.config, &environment, action),
