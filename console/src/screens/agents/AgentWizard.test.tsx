@@ -70,6 +70,7 @@ function capabilities(configured: boolean, searchReady: boolean = true) {
         llm: { configured, default_model: "gemini-3.8-flash-tiered" },
         search: { ready: searchReady },
         handoff: { native_tool: true },
+        contacts: { available: true },
     };
 }
 

@@ -122,6 +122,7 @@ const capabilities = {
     llm: { configured: true, default_model: "gemini" },
     search: { ready: true },
     handoff: { native_tool: true },
+    contacts: { available: true },
 };
 
 function data(overrides: Partial<HomeData> = {}): HomeData {

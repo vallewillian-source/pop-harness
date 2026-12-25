@@ -57,6 +57,7 @@ function productsServer(searchReady: boolean = true) {
                 llm: { configured: true, default_model: "model-a" },
                 search: { ready: searchReady },
                 handoff: { native_tool: true },
+                contacts: { available: true },
             },
         })
         .respond("GET", `/admin/v1/orgs/${ORG}/products`, {
