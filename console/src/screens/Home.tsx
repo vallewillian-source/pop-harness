@@ -25,6 +25,7 @@ import {
 import { useHeroDismissed } from "../components/home/useHeroDismissed";
 import { NextSteps, type HomeStep } from "../components/home/NextSteps";
 import { ConnectModelCard } from "../components/setup/ConnectModelCard";
+import { FirstRunChoices } from "../components/setup/FirstRunChoices";
 import { modelConfigured } from "../api/instanceModel";
 import { useInstanceModel } from "../components/setup/useInstanceModel";
 import { AssistantCard } from "../components/home/AssistantCard";
@@ -181,7 +182,7 @@ export function Home() {
     const navigate = useNavigate();
     const { translate, locale } = useI18n();
     const { data, loading, error, reload } = useHomeData(orgId);
-    const { canWrite, session } = useSession();
+    const { canWrite, session, reloadOrgs } = useSession();
     const instanceModel = useInstanceModel(session?.scope === "global");
     const { people } = usePeople(orgId);
     const operation = useHomeOperation(orgId);
@@ -237,6 +238,8 @@ export function Home() {
     const base = `/orgs/${encodeURIComponent(orgId)}`;
     const modelReady = instanceModel.status === "ready" && instanceModel.model !== null;
     const showConnectModel = modelReady && !modelConfigured(instanceModel.model);
+    const showFirstRunChoices =
+        modelReady && modelConfigured(instanceModel.model) && data !== null && data.agents.length === 0;
     const date = pageDateParts(new Date());
     const { dismissed, dismiss } = useHeroDismissed(orgId);
 
@@ -373,6 +376,14 @@ export function Home() {
                                 instanceModel.setModel(updated);
                                 reload();
                             }}
+                        />
+                    )}
+                    {showFirstRunChoices && (
+                        <FirstRunChoices
+                            onStartFromScratch={() =>
+                                navigate(canWrite ? `${base}/agents/new` : `${base}/agents`)
+                            }
+                            onExampleCreated={() => reloadOrgs()}
                         />
                     )}
                     {heroVisible && (

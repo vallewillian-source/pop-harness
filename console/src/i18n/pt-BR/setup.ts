@@ -62,4 +62,21 @@ export const setup = {
         "O provedor respondeu com um status inesperado. Confira o provedor e tente de novo.",
     testInvalidResponse: "O provedor respondeu algo que este teste não conseguiu ler.",
     testUnknown: "O teste não devolveu um resultado conhecido. Tente de novo.",
+    firstRunTitle: "Como você quer começar?",
+    exampleTitle: "Experimente a empresa de exemplo",
+    exampleBody:
+        "Uma loja fictícia com um assistente, artigos e produtos. Você pode excluí-la a qualquer momento.",
+    exampleAction: "Experimente a empresa de exemplo",
+    exampleCreating: "Criando a empresa de exemplo…",
+    exampleErrorTitle: "Não foi possível criar a empresa de exemplo",
+    exampleErrorBody: "Nada foi alterado. Tente de novo.",
+    exampleNoAssistant: "A empresa de exemplo foi criada sem assistente.",
+    scratchTitle: "Começar do zero",
+    scratchBody: "Crie sua própria empresa e seu assistente.",
+    scratchAction: "Começar do zero",
+    suggestedTitle: "Perguntas sugeridas",
+    suggestedDescription: "Escolha uma para enviar como cliente.",
+    indexPendingTitle: "Índice de busca pendente",
+    indexPendingBody:
+        "O exemplo foi importado, mas o índice de busca não está pronto. Rode `poph kb reindex` e `poph product reindex` quando o modelo de embedding estiver disponível.",
 } as const satisfies Record<string, string>;

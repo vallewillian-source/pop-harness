@@ -273,7 +273,8 @@ Open `http://127.0.0.1:7480` (for a remote server, open the SSH tunnel in
 [Remote access](#remote-access-ssh-tunnel-and-https) first). You should see **Sign in to the Console** with the
 field **Installation token**. Paste the token and choose **Sign in**. With no company yet, the next screen offers
 the browser setup: **Set up your server** with **Connect a model** if no model is configured (see
-[Configure the model](#configure-the-model)); after saving, choose **Create first company**. An invalid token shows
+[Configure the model](#configure-the-model)), then **Try the example company** or **Start from scratch** (the
+**New company** form). An invalid token shows
 ``Invalid or revoked token. Check with the operations team or generate another one with `poph token`.``; a
 stopped instance shows a connection notice.
 
@@ -352,8 +353,8 @@ works.
    back; if the server does not answer before the deadline, **The server did not come back** offers **Check
    again**. A field coming from `poph.toml` or an environment variable cannot be edited here.
 
-After the model is saved, continue with [First answer in the Console](#first-answer-in-the-console) to create
-your company and assistant.
+After the model is saved, the first-run screen shows **Try the example company** and **Start from scratch**;
+see [First answer in the Console](#first-answer-in-the-console).
 
 Without `--managed` the model routes answer `409 managed_mode_required` and the Console hides the card; use the
 environment or `poph.toml` path below. The runs in this guide (Docker Compose and the Linux package) start in
@@ -433,22 +434,46 @@ Use a common provider for a reliable launch; full tables and context-length meas
 
 ## First answer in the Console
 
-1. **Create the company.** On the empty Companies screen choose **Create first company** (or **New company**),
+### Guided path: the example company
+
+1. **Connect the model.** Follow [Through the browser](#through-the-browser-recommended) until **The model is
+   connected.**
+2. **Choose Try the example company.** The server creates **Aurora Bikes Store**, a fictional store with one
+   assistant (**Ava**), articles, products and three suggested questions, and the Console opens Ava's **Test**
+   tab directly. If the store already exists nothing is duplicated; it opens the same one. When the embedding
+   model is not installed the test tab shows **Search index pending** and the `poph kb reindex` /
+   `poph product reindex` commands to run later.
+3. **Send a suggested question.** The three questions appear in order above the composer (one answered by an
+   article, one by a product and one that asks for a person). Click one or press Enter on it; the Console opens
+   a test conversation when none is open and sends it as a customer. The assistant's answer appears in the
+   conversation.
+4. **See why.** In the Test tab the answer has **Why →** (or **See why (turn N)**), opening the recorded
+   sources, tools and timings for that turn. Inbox conversations do not show this panel.
+5. **Delete the example when done.** In **Companies**, open the **Actions** menu of **Aurora Bikes Store** and
+   choose **Delete** (type the name; the extra confirmation uses `force`).
+
+### From scratch: your own company
+
+1. **Choose Start from scratch.** On the first-run screen it opens the current **New company** form; on
+   Home of an organization without an assistant it opens the assistant wizard (the wizard starts in the
+   Console's current language). If you configured the model through the fallback instead, the first screen is
+   still the empty Companies list.
+2. **Create the company.** On the empty Companies screen choose **Create first company** (or **New company**),
    enter a name and save. The Console opens Home with the steps **Company**, **Assistant**, **Knowledge**,
    **Channel** and **Test**; Company is done.
-2. **Create the assistant.** Choose **Create assistant** (or **New assistant** on the Agents screen). The
+3. **Create the assistant.** Choose **Create assistant** (or **New assistant** on the Agents screen). The
    wizard has four steps: **Identity** (name, role, default department, with **New department** if needed),
    **How it speaks** (Clinic, Store or Services template, or **From scratch**; what it does, what it does not
    do, tone, reply language), **What it knows** (tick knowledge groups; more can be added later) and **Review
    and create**. Choose **Create and test** to create it active and open the Test tab, or **Create assistant**.
    Without a model, the review warns **Connect the AI to test**; return to
    [Configure the model](#configure-the-model).
-3. **Add knowledge.** Open **What it knows** → **Add knowledge** → **Create empty group** (or **Link existing
+4. **Add knowledge.** Open **What it knows** → **Add knowledge** → **Create empty group** (or **Link existing
    group**), enter a group name and save. Open the group, choose **New snippet**, write a title and a complete
    answer of up to 1,000 characters and save. The group is linked to the assistant and indexed; **Search
    updated** or **Reindex** appears when the index needs a refresh. Without the embedding model the tab warns
    that indexing is unavailable and answers come from instructions and the model only.
-4. **Test the answer.** Open **Test** → **New conversation**, type a customer question (**Write a message as
+5. **Test the answer.** Open **Test** → **New conversation**, type a customer question (**Write a message as
    if you were a customer…**) and choose **Send**. While the turn runs you see **Thinking…** and **Sandbox ·
    Not sent to the customer**. The agent balloon shows the model's answer; when knowledge was used it shows
    **Consulted N snippet**, and **Answer completed in …** appears under the turn. **Why →** opens the reason
@@ -456,9 +481,7 @@ Use a common provider for a reliable launch; full tables and context-length meas
 
 With a snippet such as *Shipping policy — Orders ship within 2 business days.* and the question *When do
 orders ship?*, the answer shows **Consulted 1 snippet**. Without a model the turn ends with **The assistant
-could not answer**; a wrong key or unreachable endpoint fails with the provider error in **Why →**. The
-Console screen for the example company is planned for a later release; the example company API
-`POST /admin/v1/orgs/example` exists.
+could not answer**; a wrong key or unreachable endpoint fails with the provider error in **Why →**.
 
 ## Update and back up
 
@@ -502,4 +525,4 @@ Allow inbound 80/tcp and 443/tcp (and SSH 22/tcp) in the firewall; keep 7480 clo
 - **Not executed here:** a real `systemctl enable --now` installation (the unit was checked with `systemd-analyze verify` inside a root filesystem with the binaries installed), the ARM64 package and a public ACME certificate for a real DNS name. The Caddyfile example was validated with `caddy validate`; the proxy was exercised with an internal certificate.
 - **PostgreSQL restore** was verified into a fresh database from the dump; do not load it into a database that already has tables.
 - **Local models:** only `qwen3.5:2b` and `qwen3.5:0.8b` were measured; neither was reliable on all six questions, and `qwen3.5:4b`, `qwen3.5:9b` and CPU-only inference were not measured.
-- **Model configuration:** the browser **Connect a model** path works on managed servers (`poph serve --managed`, used by both paths below); without `--managed` the instance-model routes answer `409 managed_mode_required` and the model comes from `.env`/environment or `poph.toml`. The Console screen for the example company is not part of this change. No real QR pairing was repeated for this page; see [WhatsApp and n8n](whatsapp.md).
+- **Model configuration:** the browser **Connect a model** path and the example company screen work on managed servers (`poph serve --managed`, used by both paths below); without `--managed` the instance-model routes answer `409 managed_mode_required` and the model comes from `.env`/environment or `poph.toml`. A pending search index in the example company is a warning with the CLI commands, without a reindex button. No real QR pairing was repeated for this page; see [WhatsApp and n8n](whatsapp.md).

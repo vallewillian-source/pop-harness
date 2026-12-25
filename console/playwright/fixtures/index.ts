@@ -137,9 +137,13 @@ export interface IsolatedHarnessOptions {
     assistant?: boolean;
     plugins?: boolean;
     popAuth?: boolean;
+    firstRun?: boolean;
 }
 
-export type IsolatedHarness = Harness & { api: ApiClient };
+export type IsolatedHarness = Harness & {
+    api: ApiClient;
+    llm: { url: string; model: string; key: string };
+};
 
 export interface E2eFixtures {
     harness: E2eHarness;
@@ -636,7 +640,7 @@ export const test = base.extend<E2eFixtures>({
             await expect(page.getByRole("heading", { name: t("login.tokenScreenTitle") })).toBeHidden({
                 timeout: 30_000,
             });
-            await expect.poll(() => page.url(), { timeout: 30_000 }).toContain("/orgs/");
+            await expect.poll(() => page.url(), { timeout: 30_000 }).toMatch(/\/orgs(\/|$)/);
         };
         await use(tokenLogin);
     },
@@ -657,9 +661,18 @@ export const test = base.extend<E2eFixtures>({
                 plugins: options.plugins ?? false,
                 outDir: run.outDir,
                 popAuth: options.popAuth === true,
+                firstRun: options.firstRun === true,
             });
             started.push(instance);
-            return { ...instance, api: new ApiClient(instance.baseUrl) };
+            return {
+                ...instance,
+                api: new ApiClient(instance.baseUrl),
+                llm: {
+                    url: run.llm.url,
+                    model: run.llm.model,
+                    key: process.env[run.llm.keyEnv] ?? "e2e-stub-key",
+                },
+            };
         };
         await use(isolatedHarness);
         for (const instance of started) {

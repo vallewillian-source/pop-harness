@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
     IconMessage,
     IconPlus,
@@ -58,6 +58,13 @@ import {
     turnFiles,
 } from "../../components/agents/test/helpers";
 import { PreviewFileTest, type PreviewImage } from "../../components/PreviewFileTest";
+import { SuggestedQuestions } from "../../components/setup/SuggestedQuestions";
+import {
+    parseExampleQuestions,
+    readExampleQuestions,
+    saveExampleQuestions,
+    type ExampleQuestions,
+} from "../../components/setup/exampleQuestions";
 import "../../styles/agent-test.css";
 
 const ACCEPTED = ".jpg,.jpeg,.png,.gif,.webp,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx";
@@ -100,6 +107,16 @@ export function AgentTestTab() {
     const { orgId, agentId } = useAgentWorkspace();
     const { translate, locale } = useI18n();
     const navigate = useNavigate();
+    const location = useLocation();
+    const [suggested] = useState<ExampleQuestions | null>(() => {
+        const routeState = location.state as { exampleQuestions?: unknown } | null;
+        const fromRoute = parseExampleQuestions(routeState?.exampleQuestions);
+        if (fromRoute !== null) {
+            saveExampleQuestions(orgId, agentId, fromRoute);
+            return fromRoute;
+        }
+        return readExampleQuestions(orgId, agentId);
+    });
 
     const [conversations, setConversations] = useState<TestConversation[]>([]);
     const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -359,16 +376,7 @@ export function AgentTestTab() {
         };
     };
 
-    const send = async () => {
-        if (sending || history === null) return;
-        const conversationId = history.conversation.id;
-        const typed = draft.trim();
-        if (typed === "" && files.length === 0) {
-            setDraftError(translate("testChat.invalidMessage"));
-            return;
-        }
-
-        const sent = files;
+    const sendMessage = async (conversationId: string, typed: string, sent: File[]) => {
         setDraftError(null);
         setFileError(null);
         setNotice(null);
@@ -435,6 +443,49 @@ export function AgentTestTab() {
                 setTurn(null);
             }
         }
+    };
+
+    const send = async () => {
+        if (sending || history === null) return;
+        const typed = draft.trim();
+        if (typed === "" && files.length === 0) {
+            setDraftError(translate("testChat.invalidMessage"));
+            return;
+        }
+        await sendMessage(history.conversation.id, typed, files);
+    };
+
+    const askSuggested = async (question: string) => {
+        if (sending || creating || history?.conversation.status === "transferred") return;
+        let conversationId = history?.conversation.id ?? null;
+        if (conversationId === null) {
+            setCreating(true);
+            setDraftError(null);
+            setNotice(null);
+            try {
+                const fresh = await createTestConversation(orgId, agentId);
+                conversationId = fresh.id;
+                activeRef.current = fresh.id;
+                setActiveId(fresh.id);
+                setConversations((current) => [
+                    fresh,
+                    ...current.filter((item) => item.id !== fresh.id),
+                ]);
+                setHistory({ conversation: fresh, messages: [], turns: [] });
+                setHistoryError(null);
+                setWhyId(null);
+            } catch (error) {
+                setNotice({
+                    tone: "danger",
+                    title: translate("agentTestTab.newConversationError"),
+                    text: failureText(error),
+                });
+                return;
+            } finally {
+                setCreating(false);
+            }
+        }
+        await sendMessage(conversationId, question.trim(), []);
     };
 
     const cancelTurn = () => {
@@ -643,6 +694,13 @@ export function AgentTestTab() {
                                 </SofaButton>
                             }
                         />
+                        {suggested !== null && (
+                            <SuggestedQuestions
+                                value={suggested}
+                                onPick={(question) => void askSuggested(question)}
+                                busy={sending || creating || listLoading}
+                            />
+                        )}
                     </div>
                 ) : historyError !== null && history === null ? (
                     <div className="poph-tst__choose">
@@ -785,6 +843,16 @@ export function AgentTestTab() {
                                 </div>
                             )}
                         </div>
+
+                        {chatting && suggested !== null && (
+                            <div className="poph-tst__suggested">
+                                <SuggestedQuestions
+                                    value={suggested}
+                                    onPick={(question) => void askSuggested(question)}
+                                    busy={sending || creating || transferred}
+                                />
+                            </div>
+                        )}
 
                         {chatting && (
                             <Composer

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import {
     IconBuilding,
@@ -31,6 +31,7 @@ import { useSession } from "../../session/Session";
 import { OrgDrawer } from "../../components/companies/OrgDrawer";
 import { DialogExclusion } from "../../components/DialogExclusion";
 import { ConnectModelCard } from "../../components/setup/ConnectModelCard";
+import { FirstRunChoices } from "../../components/setup/FirstRunChoices";
 import { useInstanceModel } from "../../components/setup/useInstanceModel";
 import { modelConfigured } from "../../api/instanceModel";
 import "../../styles/companies.css";
@@ -113,6 +114,7 @@ export function CompaniesScreen() {
     const [drawerOpen, setDrawerOpen] = useState(false);
     const [editing, setEditing] = useState<OrgInList | null>(null);
     const [deleting, setDeleting] = useState<OrgInList | null>(null);
+    const scratchTrigger = useRef<HTMLButtonElement | null>(null);
 
     const firstRunCandidate =
         session?.scope === "global" &&
@@ -215,32 +217,72 @@ export function CompaniesScreen() {
         setDrawerOpen(true);
     };
 
-    const needsModel =
-        instanceModel.status === "ready" &&
-        instanceModel.model !== null &&
-        !modelConfigured(instanceModel.model);
+    const closeDrawer = () => {
+        setDrawerOpen(false);
+        setEditing(null);
+        const trigger = scratchTrigger.current;
+        if (trigger !== null) {
+            window.requestAnimationFrame(() => trigger.focus({ preventScroll: true }));
+        }
+    };
 
-    if (
-        firstRunCandidate &&
-        (instanceModel.status === "loading" || instanceModel.status === "disabled" || needsModel)
-    ) {
+    const drawer = (
+        <OrgDrawer
+            open={drawerOpen}
+            org={editing}
+            advanced={advanced}
+            onClose={closeDrawer}
+            onCreated={(created) => {
+                setDrawerOpen(false);
+                setEditing(null);
+                setNotice({ tone: "success", title: t("companies.created") });
+                void load();
+                void reloadOrgs();
+                navigate(`/orgs/${encodeURIComponent(created.id)}/inicio`);
+            }}
+            onSaved={(saved) => {
+                setItems((current) =>
+                    current === null
+                        ? current
+                        : current.map((item) =>
+                              item.id === saved.id ? { ...item, ...saved } : item,
+                          ),
+                );
+                setNotice({ tone: "success", title: t("companies.saved") });
+                void reloadOrgs();
+            }}
+        />
+    );
+
+    if (firstRunCandidate && instanceModel.status !== "unavailable") {
         return (
             <main className="poph-cos poph-cos--empty">
                 <div className="poph-setup-page">
                     <header className="poph-setup-page__head">
                         <h1 className="poph-setup-page__title">{t("setup.pageTitle")}</h1>
                     </header>
-                    {needsModel && instanceModel.model !== null ? (
+                    {instanceModel.status === "loading" ? (
+                        <div className="poph-setup-page__loading" aria-busy="true">
+                            <SofaSkeleton lines={6} />
+                        </div>
+                    ) : instanceModel.status === "ready" &&
+                      instanceModel.model !== null &&
+                      !modelConfigured(instanceModel.model) ? (
                         <ConnectModelCard
                             model={instanceModel.model}
                             onApplied={instanceModel.setModel}
                         />
-                    ) : (
-                        <div className="poph-setup-page__loading" aria-busy="true">
-                            <SofaSkeleton lines={6} />
-                        </div>
-                    )}
+                    ) : instanceModel.status === "ready" && instanceModel.model !== null ? (
+                        <FirstRunChoices
+                            onStartFromScratch={(trigger) => {
+                                scratchTrigger.current = trigger ?? null;
+                                openNew();
+                            }}
+                            onExampleCreated={() => reloadOrgs()}
+                        />
+                    ) : null}
                 </div>
+                {drawer}
             </main>
         );
     }
@@ -638,34 +680,7 @@ export function CompaniesScreen() {
                 </>
             )}
 
-            <OrgDrawer
-                open={drawerOpen}
-                org={editing}
-                advanced={advanced}
-                onClose={() => {
-                    setDrawerOpen(false);
-                    setEditing(null);
-                }}
-                onCreated={(created) => {
-                    setDrawerOpen(false);
-                    setEditing(null);
-                    setNotice({ tone: "success", title: t("companies.created") });
-                    void load();
-                    void reloadOrgs();
-                    navigate(`/orgs/${encodeURIComponent(created.id)}/inicio`);
-                }}
-                onSaved={(saved) => {
-                    setItems((current) =>
-                        current === null
-                            ? current
-                            : current.map((item) =>
-                                  item.id === saved.id ? { ...item, ...saved } : item,
-                              ),
-                    );
-                    setNotice({ tone: "success", title: t("companies.saved") });
-                    void reloadOrgs();
-                }}
-            />
+            {drawer}
 
             <DialogExclusion
                 opened={deleting !== null}
