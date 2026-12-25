@@ -91,7 +91,8 @@ The avatar cache has its own cleanup, documented in the
 [Evolution guide](../guides/whatsapp-evolution.md#contact-and-account-avatars) and [`data.md`](../reference/data.md):
 
 - **Hourly sweep** (started by `poph serve` with the refresh worker): removes entries of integrations that no longer
-  exist, entries whose key has no WhatsApp conversation, entries seven days past hard expiry, and files in the avatar
+  exist, entries whose key has no WhatsApp conversation and no matching channel contact (existing contacts keep their
+  picture without a conversation), entries seven days past hard expiry, and files in the avatar
   folder that no entry references after a one-hour grace period. Deleting an integration or an organization cascades
   its rows.
 - **`poph avatars purge [--org <id|slug>] [--integration <id>] [--apply]`**: removes cached entries and files for the

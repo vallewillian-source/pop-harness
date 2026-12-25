@@ -104,6 +104,7 @@ pub struct ServerState {
     seen_nonces: Arc<Mutex<HashMap<String, Instant>>>,
     reaction_locks: Arc<ReactionLocks>,
     pub avatar_sync: Arc<crate::avatar_sync::AvatarSync>,
+    pub contact_profile: Arc<crate::contact_profile::ContactProfile>,
     pub contact_sync: ContactSync,
     instance_settings: Option<InstanceSettings>,
     output_stop: tokio::sync::watch::Sender<bool>,
@@ -286,6 +287,7 @@ impl ServerState {
             metrics.avatars.clone(),
             config.avatars.enabled,
         ));
+        let contact_profile = Arc::new(crate::contact_profile::ContactProfile::new());
         let flow_cache = Arc::new(RevisionCache::new(
             usize::try_from(config.flows.revision_cache_mb).unwrap_or(usize::MAX),
         ));
@@ -368,6 +370,7 @@ impl ServerState {
             simulation_admission: Arc::new(Semaphore::new(SIMULATION_CONCURRENCY)),
             reaction_locks: Arc::new(Mutex::new(HashMap::new())),
             avatar_sync,
+            contact_profile,
             contact_sync,
             instance_settings: None,
             output_stop: {

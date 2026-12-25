@@ -20,9 +20,14 @@ const LIMIT_RECENT_CONVERSATIONS: i64 = 5;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ContactOriginDetail {
     pub integration_id: Option<IntegrationId>,
+    pub external_key: String,
     pub label: String,
     pub kind: String,
     pub name: Option<String>,
+    pub alias: Option<String>,
+    pub phone: Option<String>,
+    pub details_at: Option<i64>,
+    pub avatar_version: Option<String>,
     pub first_contact_at: i64,
     pub last_contact_at: i64,
 }
@@ -428,9 +433,14 @@ fn org_detail(
         .into_iter()
         .map(|origin| ContactOriginDetail {
             integration_id: origin.integration_id,
+            external_key: origin.external_key,
             label: origin.label,
             kind: origin.kind,
             name: origin.name,
+            alias: origin.alias,
+            phone: origin.channel_phone,
+            details_at: origin.details_at,
+            avatar_version: origin.avatar_version,
             first_contact_at: origin.first_contact_at,
             last_contact_at: origin.last_contact_at,
         })
@@ -581,13 +591,18 @@ fn channel_detail(
         id: found.id,
         name: found.name,
         letter: found.letter,
-        phone: found.phone,
-        avatar_version,
+        phone: found.phone.clone(),
+        avatar_version: avatar_version.clone(),
         origins: vec![ContactOriginDetail {
             integration_id: Some(found.integration_id),
+            external_key: found.external_key,
             label,
             kind: found.kind,
             name: origin_name,
+            alias: found.alias,
+            phone: found.phone,
+            details_at: found.details_at,
+            avatar_version,
             first_contact_at: found.first_contact_at,
             last_contact_at: found.last_contact_at,
         }],

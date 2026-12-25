@@ -8,8 +8,11 @@ import {
     avatarCacheKey,
     avatarCacheSize,
     avatarPath,
+    avatarRequestPath,
     clearAvatarCache,
+    contactAvatarPath,
     conversationContactAvatarVersion,
+    isContactAvatarRequest,
     isGroupPeer,
     isWhatsappAvatarConversation,
     normalizeAvatarVersion,
@@ -129,6 +132,32 @@ describe("avatar helpers", () => {
         );
     });
 
+    it("builds a contact avatar route and isolates contact keys from conversations", () => {
+        const path = contactAvatarPath("org_1", "contact_1", "abc123");
+        expect(path).toBe("/admin/v1/orgs/org_1/contacts/contact_1/avatar?v=abc123");
+        expect(path).not.toMatch(/https?:|whatsapp|facebook|conversations/i);
+        expect(avatarRequestPath(request({ contactId: "contact_1" }), "abc123")).toBe(path);
+        expect(avatarRequestPath(request(), "abc123")).toBe(
+            "/admin/v1/orgs/org_1/conversations/conv_1/avatar?kind=contact&v=abc123",
+        );
+        expect(isContactAvatarRequest(request({ contactId: "contact_1" }))).toBe(true);
+        expect(isContactAvatarRequest(request({ contactId: "   " }))).toBe(false);
+        expect(isContactAvatarRequest(request())).toBe(false);
+        const contactRequest = request({ contactId: "contact_1" });
+        expect(avatarCacheKey(contactRequest, "v1")).not.toBe(
+            avatarCacheKey(request(), "v1"),
+        );
+        expect(avatarCacheKey(contactRequest, "v1")).not.toBe(
+            avatarCacheKey(request({ contactId: "contact_2" }), "v1"),
+        );
+        expect(avatarCacheKey(contactRequest, "v1")).not.toBe(
+            avatarCacheKey(request({ orgId: "org_2", contactId: "contact_1" }), "v1"),
+        );
+        expect(avatarCacheKey(contactRequest, "v1")).not.toBe(
+            avatarCacheKey(contactRequest, "v2"),
+        );
+    });
+
     it("normalizes versions and gates conversations to whatsapp peers with an integration", () => {
         expect(normalizeAvatarVersion(null)).toBeNull();
         expect(normalizeAvatarVersion(undefined)).toBeNull();
@@ -235,6 +264,26 @@ describe("avatar fetching", () => {
             expect(call.url).not.toMatch(/https?:|whatsapp|facebook|pps\.whatsapp\.net/i);
             expect(call.headers.authorization).toBe("Bearer poph_test_token");
         }
+    });
+
+    it("fetches a contact avatar through the contact route and deduplicates parallel requests", async () => {
+        const server = new FakeServer()
+            .respond("GET", "/contacts/contact_1/avatar", avatarResponse({ maxAge: 60, etag: '"v1"' }))
+            .respond("GET", "/conversations/conv_1/avatar", avatarResponse({ maxAge: 60, etag: '"v2"' }))
+            .install();
+        const contactRequest = request({ contactId: "contact_1", conversationId: undefined });
+        const loaded = await Promise.all(
+            Array.from({ length: 20 }, () => requestAvatarSource(contactRequest)),
+        );
+        expect(server.callsFor("GET", "/contacts/contact_1/avatar")).toHaveLength(1);
+        expect(loaded.every((entry) => entry?.url === "blob:avatar-1")).toBe(true);
+        const call = server.callsFor("GET", "/contacts/contact_1/avatar")[0];
+        expect(call?.url).toBe("/admin/v1/orgs/org_1/contacts/contact_1/avatar?v=v1");
+        expect(call?.url).not.toMatch(/https?:|whatsapp|facebook|conversations/i);
+        expect(call?.headers.authorization).toBe("Bearer poph_test_token");
+        const conversation = await requestAvatarSource(request());
+        expect(conversation?.url).toBe("blob:avatar-2");
+        expect(server.callsFor("GET", "/conversations/conv_1/avatar")).toHaveLength(1);
     });
 
     it("deduplicates 50 parallel requests of the same contact into one fetch", async () => {

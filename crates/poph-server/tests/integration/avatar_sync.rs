@@ -17,7 +17,10 @@ use poph_server::ServerState;
 use poph_server::avatar_sync;
 use poph_server::avatar_sync::AvatarRequest;
 use poph_server::evolution::{EvolutionChannel, EvolutionRuntime};
-use poph_store::{AvatarKey, AvatarKind, NewAgent, NewConversation, NewOrg, Store};
+use poph_store::{
+    AddressBookName, AvatarAges, AvatarImage, AvatarKey, AvatarKind, AvatarSource,
+    ContactObservation, NewAgent, NewConversation, NewOrg, ObservationSource, Store,
+};
 use poph_types::config::HarnessConfig;
 use poph_types::{AgentId, BaseMetrics, ConversationId, IntegrationId, OrgId, Registry, Secret};
 use rusqlite::{OptionalExtension, params};
@@ -709,6 +712,39 @@ async fn wait_for(label: &str, mut condition: impl FnMut() -> bool) {
 
 fn contact_jid(phone: &str) -> String {
     format!("{phone}@s.whatsapp.net")
+}
+
+fn store_contact(env: &Env, phone: &str, name: &str) {
+    env.store
+        .contacts()
+        .apply_observations(
+            env.org,
+            env.integration,
+            &[ContactObservation {
+                external_key: phone.to_owned(),
+                phone: Some(phone.to_owned()),
+                alias: None,
+                address_book_name: AddressBookName::Keep,
+                business_name: None,
+                profile_name: Some(name.to_owned()),
+                details: None,
+                source: ObservationSource::Snapshot,
+                line_phone: None,
+                observed_at: env.now(),
+            }],
+        )
+        .expect("stores channel contact");
+}
+
+fn ready_image(sha256: &str) -> AvatarImage<'_> {
+    AvatarImage {
+        sha256,
+        mime: "image/jpeg",
+        size_bytes: 1,
+        width: 1,
+        height: 1,
+        source: AvatarSource::Stored,
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -2199,6 +2235,123 @@ async fn webhook_returns_before_external_calls_and_keeps_latency() {
     assert_eq!(env.evo.find_requests().len(), 1);
     assert_eq!(env.cdn.calls().len(), 1);
     server.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn contact_without_conversation_fetches_avatar_through_the_list_queue() {
+    let env = Env::new("contact-without-conversation").await;
+    store_contact(&env, PEER, "List Contact");
+    let url = stored_url("/list-contact", future_oe(&env, 5));
+    env.evo.set_find(move |jid| {
+        EvoReply::ok(json!([{"remoteJid": jid, "profilePicUrl": url.clone()}]))
+    });
+    let jpeg = fixture("tiny.jpg");
+    let cdn_jpeg = jpeg.clone();
+    env.cdn.set_handler(move |_| CdnReply::ok(cdn_jpeg.clone()));
+    let state = env.build_state();
+    let _worker = WorkerGuard::start(&state);
+    assert!(
+        state
+            .avatar_sync
+            .request_list(env.org, env.integration, AvatarKind::Contact, PEER)
+    );
+    wait_for("contact avatar ready", || {
+        state.metrics.avatars.refresh_ready.value() == 1
+    })
+    .await;
+    assert_eq!(env.evo.find_requests(), [contact_jid(PEER)]);
+    assert_eq!(env.cdn.calls().len(), 1);
+    let row = avatar_row(&env, "contact", PEER).expect("contact row");
+    assert_eq!(row.state, "ready");
+    assert_eq!(row.source.as_deref(), Some("stored"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn sweep_keeps_avatars_of_existing_contacts_and_removes_missing_ones() {
+    let env = Env::new("sweep-contacts").await;
+    env.conversation(PEER);
+    store_contact(&env, PEER_OTHER, "Existing Contact");
+    let missing = "5511000000009";
+    let state = env.build_state();
+    let ages = AvatarAges::default();
+    let sha_conversation = "a".repeat(64);
+    let sha_contact = "b".repeat(64);
+    let sha_missing = "c".repeat(64);
+    env.store
+        .avatars()
+        .record_ready(
+            env.org,
+            &AvatarKey::contact(env.integration, PEER),
+            &ready_image(&sha_conversation),
+            ages,
+            T0,
+        )
+        .expect("conversation avatar");
+    env.store
+        .avatars()
+        .record_ready(
+            env.org,
+            &AvatarKey::contact(env.integration, PEER_OTHER),
+            &ready_image(&sha_contact),
+            ages,
+            T0,
+        )
+        .expect("contact avatar");
+    env.store
+        .avatars()
+        .record_ready(
+            env.org,
+            &AvatarKey::contact(env.integration, missing),
+            &ready_image(&sha_missing),
+            ages,
+            T0,
+        )
+        .expect("missing avatar");
+    env.set_now(T0 + DAY);
+    let report = avatar_sync::sweep_once(&state).expect("sweep");
+    assert_eq!(report.entries.without_conversation, 1);
+    assert_eq!(report.entries.vanished_integrations, 0);
+    assert!(avatar_row(&env, "contact", PEER).is_some());
+    assert!(avatar_row(&env, "contact", PEER_OTHER).is_some());
+    assert!(avatar_row(&env, "contact", missing).is_none());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn conversation_requests_are_processed_before_list_requests() {
+    let env = Env::new("queue-priority").await;
+    env.conversation(PEER);
+    store_contact(&env, PEER_OTHER, "List Contact");
+    let url = stored_url("/priority", future_oe(&env, 5));
+    env.evo.set_find(move |jid| {
+        EvoReply::ok(json!([{"remoteJid": jid, "profilePicUrl": url.clone()}]))
+    });
+    let jpeg = fixture("tiny.jpg");
+    let cdn_jpeg = jpeg.clone();
+    env.cdn.set_handler(move |_| CdnReply::ok(cdn_jpeg.clone()));
+    let state = env.build_state_with(|config| {
+        config.avatars.concurrency = 1;
+    });
+    assert!(state.avatar_sync.request_list(
+        env.org,
+        env.integration,
+        AvatarKind::Contact,
+        PEER_OTHER
+    ));
+    assert!(
+        state
+            .avatar_sync
+            .request(env.org, env.integration, AvatarKind::Contact, PEER)
+    );
+    let _worker = WorkerGuard::start(&state);
+    wait_for("both avatars ready", || {
+        avatar_row(&env, "contact", PEER).is_some_and(|row| row.state == "ready")
+            && avatar_row(&env, "contact", PEER_OTHER).is_some_and(|row| row.state == "ready")
+    })
+    .await;
+    assert_eq!(
+        env.evo.find_requests(),
+        [contact_jid(PEER), contact_jid(PEER_OTHER)]
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

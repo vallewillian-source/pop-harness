@@ -9,9 +9,9 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use poph_store::contact_names::{LIMIT_NAME, clean_text};
 use poph_store::{
-    AdminIntegration, ContactAccess, ContactConversationAccess, ContactDetail, ContactList,
-    ContactListFilter, ContactListItem, ContactOrigin, ContactSyncState, DEFAULT_LIST_LIMIT, Page,
-    StoreError,
+    AdminIntegration, AvatarKey, ContactAccess, ContactConversationAccess, ContactDetail,
+    ContactList, ContactListFilter, ContactListItem, ContactOrigin, ContactSyncState,
+    DEFAULT_LIST_LIMIT, Page, StoreError,
 };
 use poph_types::{DomainError, IntegrationId, OrgId};
 use serde::{Deserialize, Serialize};
@@ -21,6 +21,7 @@ use utoipa::ToSchema;
 use super::members::{ActorVisibility, Authority, visibility_of};
 use super::orgs::OrgPath;
 use crate::auth::Identity;
+use crate::avatar_sync::AvatarRequest;
 use crate::error::{ApiError, id_from_url as parse_path_id};
 use crate::manifests::ManifestFailure;
 use crate::state::ServerState;
@@ -242,7 +243,7 @@ pub(super) fn channel_visible(
     }
 }
 
-async fn kind_has_contacts(state: &ServerState, kind: &str) -> bool {
+pub(super) async fn kind_has_contacts(state: &ServerState, kind: &str) -> bool {
     match state.manifests.manifest(kind).await {
         Ok(manifest) => manifest.capabilities.contacts,
         Err(ManifestFailure::Undeclared) => kind.eq_ignore_ascii_case("whatsapp"),
@@ -362,6 +363,46 @@ fn item_json(item: ContactListItem) -> ContactItemJson {
     }
 }
 
+fn request_list_avatars(state: &ServerState, org: OrgId, list: &ContactList) {
+    let mut keys: Vec<AvatarKey> = Vec::new();
+    for item in &list.items {
+        let origin = item
+            .origins
+            .iter()
+            .find(|origin| origin.integration_id.is_some() && origin.avatar_version.is_some())
+            .or_else(|| {
+                item.origins
+                    .iter()
+                    .find(|origin| origin.integration_id.is_some())
+            });
+        let Some(origin) = origin else {
+            continue;
+        };
+        let Some(integration) = origin.integration_id else {
+            continue;
+        };
+        if origin.external_key.trim().is_empty() {
+            continue;
+        }
+        let key = AvatarKey::contact(integration, origin.external_key.clone());
+        if !keys.contains(&key) {
+            keys.push(key);
+        }
+    }
+    if keys.is_empty() {
+        return;
+    }
+    let now = state.store.now();
+    let Ok(due) = state.store.avatars().keys_needing_refresh(org, &keys, now) else {
+        return;
+    };
+    let requests: Vec<AvatarRequest> = due
+        .into_iter()
+        .map(|key| AvatarRequest::new(org, key.integration_id, key.kind, key.identity_key))
+        .collect();
+    state.avatar_sync.request_list_many(requests);
+}
+
 fn list_json(list: ContactList, sync: Option<ContactSyncJson>) -> ContactsListJson {
     ContactsListJson {
         items: list.items.into_iter().map(item_json).collect(),
@@ -389,7 +430,7 @@ fn sync_json(sync: ContactSyncState) -> ContactSyncJson {
     }
 }
 
-fn detail_json(detail: ContactDetail) -> ContactDetailJson {
+pub(super) fn detail_json(detail: ContactDetail) -> ContactDetailJson {
     ContactDetailJson {
         id: detail.id,
         name: detail.name,
@@ -461,6 +502,7 @@ pub async fn list(
                 .store
                 .contacts()
                 .list(org, &visibility.access, &filter)?;
+            request_list_avatars(&state, org, &list);
             let sync = state.store.contacts().sync_state(org, integration)?;
             Ok(Json(list_json(list, Some(sync_json(sync)))))
         }
@@ -469,6 +511,7 @@ pub async fn list(
                 .store
                 .contacts()
                 .list(org, &visibility.access, &filter)?;
+            request_list_avatars(&state, org, &list);
             Ok(Json(list_json(list, None)))
         }
     }

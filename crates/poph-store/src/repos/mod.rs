@@ -70,9 +70,9 @@ pub use auto_close::{AutoClose, AutoCloseCandidate, REASON_CLOSING_INACTIVITY};
 pub use avatars::{
     AVATAR_CLOCK_SKEW_MS, AVATAR_EVENT_LIMIT, AVATAR_EVENT_WINDOW_MS, AVATAR_FAILURE_BACKOFF_MS,
     AVATAR_LEASE_MS, AVATAR_ORPHAN_GRACE_MS, AVATAR_SWEEP_EXPIRED_MS, AvatarAges, AvatarChange,
-    AvatarDeletion, AvatarEntry, AvatarEviction, AvatarFailure, AvatarImage, AvatarKey, AvatarKind,
-    AvatarLimits, AvatarLookup, AvatarSource, AvatarStoredHash, AvatarSweepCounts, AvatarUsage,
-    AvatarVersions, Avatars,
+    AvatarContact, AvatarDeletion, AvatarEntry, AvatarEviction, AvatarFailure, AvatarImage,
+    AvatarKey, AvatarKind, AvatarLimits, AvatarLookup, AvatarSource, AvatarStoredHash,
+    AvatarSweepCounts, AvatarUsage, AvatarVersions, Avatars,
 };
 pub use boxes::{
     AWAITING_CONFIRMATION_PREFIX, Inbox, Outbox, OutboxLane, awaiting_confirmation_deadline,

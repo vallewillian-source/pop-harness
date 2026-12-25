@@ -25,6 +25,7 @@ pub const AVATAR_QUEUE_CAPACITY: usize = 512;
 pub const AVATAR_RECENT_WINDOW_MS: i64 = 10 * 60 * 1000;
 pub const AVATAR_SWEEP_INTERVAL: Duration = Duration::from_secs(3600);
 pub const AVATAR_REQUEST_BATCH_LIMIT: usize = 50;
+pub const AVATAR_LIST_REQUEST_BATCH_LIMIT: usize = 200;
 
 const MAX_CANDIDATES: usize = 2;
 const CONVERSATION_PAGE_LIMIT: u32 = 200;
@@ -130,10 +131,19 @@ type IntegrationKey = (OrgId, IntegrationId);
 type IntegrationLocks = Mutex<HashMap<IntegrationKey, Weak<tokio::sync::Mutex<()>>>>;
 type IntegrationRateLimits = Mutex<HashMap<IntegrationKey, IntegrationTokens>>;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum QueueClass {
+    Conversation,
+    List,
+}
+
 pub struct AvatarSync {
     sender: mpsc::Sender<AvatarRequest>,
+    list_sender: mpsc::Sender<AvatarRequest>,
     receiver: Mutex<Option<mpsc::Receiver<AvatarRequest>>>,
+    list_receiver: Mutex<Option<mpsc::Receiver<AvatarRequest>>>,
     recent: Mutex<HashMap<RecentKey, i64>>,
+    list_recent: Mutex<HashMap<RecentKey, i64>>,
     metrics: AvatarMetrics,
     enabled: bool,
     store: Arc<Store>,
@@ -144,10 +154,14 @@ pub struct AvatarSync {
 impl AvatarSync {
     pub(crate) fn new(store: Arc<Store>, metrics: AvatarMetrics, enabled: bool) -> Self {
         let (sender, receiver) = mpsc::channel(AVATAR_QUEUE_CAPACITY);
+        let (list_sender, list_receiver) = mpsc::channel(AVATAR_QUEUE_CAPACITY);
         Self {
             sender,
+            list_sender,
             receiver: Mutex::new(Some(receiver)),
+            list_receiver: Mutex::new(Some(list_receiver)),
             recent: Mutex::new(HashMap::new()),
+            list_recent: Mutex::new(HashMap::new()),
             metrics,
             enabled,
             store,
@@ -163,14 +177,30 @@ impl AvatarSync {
         kind: AvatarKind,
         key: impl Into<String>,
     ) -> bool {
-        self.enqueue(AvatarRequest::new(org, integration, kind, key))
+        self.enqueue(
+            AvatarRequest::new(org, integration, kind, key),
+            QueueClass::Conversation,
+        )
+    }
+
+    pub fn request_list(
+        &self,
+        org: OrgId,
+        integration: IntegrationId,
+        kind: AvatarKind,
+        key: impl Into<String>,
+    ) -> bool {
+        self.enqueue(
+            AvatarRequest::new(org, integration, kind, key),
+            QueueClass::List,
+        )
     }
 
     pub fn request_batch(&self, requests: &[AvatarRequest]) -> usize {
         requests
             .iter()
             .take(AVATAR_REQUEST_BATCH_LIMIT)
-            .filter(|request| self.enqueue((*request).clone()))
+            .filter(|request| self.enqueue((*request).clone(), QueueClass::Conversation))
             .count()
     }
 
@@ -178,11 +208,23 @@ impl AvatarSync {
         requests
             .into_iter()
             .take(AVATAR_REQUEST_BATCH_LIMIT)
-            .filter(|request| self.enqueue(request.clone()))
+            .filter(|request| self.enqueue(request.clone(), QueueClass::Conversation))
             .count()
     }
 
-    fn enqueue(&self, request: AvatarRequest) -> bool {
+    pub fn request_list_many(&self, requests: impl IntoIterator<Item = AvatarRequest>) -> usize {
+        requests
+            .into_iter()
+            .take(AVATAR_LIST_REQUEST_BATCH_LIMIT)
+            .filter(|request| self.enqueue(request.clone(), QueueClass::List))
+            .count()
+    }
+
+    fn retain_recent(map: &mut HashMap<RecentKey, i64>, now: i64) {
+        map.retain(|_, seen| now.saturating_sub(*seen) < AVATAR_RECENT_WINDOW_MS);
+    }
+
+    fn enqueue(&self, request: AvatarRequest, class: QueueClass) -> bool {
         if !self.enabled {
             self.metrics.refresh_skipped.increment(1);
             return false;
@@ -198,23 +240,53 @@ impl AvatarSync {
             .recent
             .lock()
             .unwrap_or_else(|poison| poison.into_inner());
-        recent.retain(|_, seen| now.saturating_sub(*seen) < AVATAR_RECENT_WINDOW_MS);
+        Self::retain_recent(&mut recent, now);
         if recent.contains_key(&recent_key) {
             drop(recent);
             self.metrics.refresh_skipped.increment(1);
             return false;
         }
-        match self.sender.try_send(request) {
+        let mut list_recent = None;
+        if class == QueueClass::List {
+            let mut guard = self
+                .list_recent
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner());
+            Self::retain_recent(&mut guard, now);
+            if guard.contains_key(&recent_key) {
+                drop(guard);
+                drop(recent);
+                self.metrics.refresh_skipped.increment(1);
+                return false;
+            }
+            list_recent = Some(guard);
+        }
+        let sender = match class {
+            QueueClass::Conversation => &self.sender,
+            QueueClass::List => &self.list_sender,
+        };
+        match sender.try_send(request) {
             Ok(()) => {
-                recent.insert(recent_key, now);
+                match class {
+                    QueueClass::Conversation => {
+                        recent.insert(recent_key, now);
+                    }
+                    QueueClass::List => {
+                        if let Some(guard) = list_recent.as_mut() {
+                            guard.insert(recent_key, now);
+                        }
+                    }
+                }
                 true
             }
             Err(mpsc::error::TrySendError::Full(_)) => {
+                drop(list_recent);
                 drop(recent);
                 self.metrics.queue_drops.increment(1);
                 false
             }
             Err(mpsc::error::TrySendError::Closed(_)) => {
+                drop(list_recent);
                 drop(recent);
                 self.metrics.refresh_skipped.increment(1);
                 false
@@ -222,11 +294,20 @@ impl AvatarSync {
         }
     }
 
-    fn take_receiver(&self) -> Option<mpsc::Receiver<AvatarRequest>> {
-        self.receiver
+    fn take_receivers(
+        &self,
+    ) -> Option<(mpsc::Receiver<AvatarRequest>, mpsc::Receiver<AvatarRequest>)> {
+        let receiver = self
+            .receiver
             .lock()
             .unwrap_or_else(|poison| poison.into_inner())
-            .take()
+            .take()?;
+        let list_receiver = self
+            .list_receiver
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .take()?;
+        Some((receiver, list_receiver))
     }
 
     fn integration_lock(
@@ -300,7 +381,7 @@ pub fn start_with_interval(
     if !state.config.avatars.enabled {
         return None;
     }
-    let receiver = state.avatar_sync.take_receiver()?;
+    let (receiver, list_receiver) = state.avatar_sync.take_receivers()?;
     let state = state.clone();
     let concurrency = usize::try_from(state.config.avatars.concurrency)
         .unwrap_or(1)
@@ -308,6 +389,7 @@ pub fn start_with_interval(
     let semaphore = Arc::new(Semaphore::new(concurrency));
     Some(tokio::spawn(async move {
         let mut receiver = receiver;
+        let mut list_receiver = list_receiver;
         let initial = state.clone();
         let initial_outcome = tokio::task::spawn_blocking(move || sweep_once(&initial)).await;
         log_sweep(initial_outcome);
@@ -326,6 +408,19 @@ pub fn start_with_interval(
                     log_sweep(outcome);
                 }
                 request = receiver.recv() => {
+                    let Some(request) = request else {
+                        break;
+                    };
+                    let Ok(permit) = Arc::clone(&semaphore).acquire_owned().await else {
+                        break;
+                    };
+                    let state = state.clone();
+                    tasks.spawn(async move {
+                        let _permit = permit;
+                        process_request(&state, request).await;
+                    });
+                }
+                request = list_receiver.recv() => {
                     let Some(request) = request else {
                         break;
                     };
@@ -489,18 +584,37 @@ async fn refresh_contact(state: &ServerState, request: &AvatarRequest, now: i64)
     if !connection_usable(&info.connection_state) {
         return Outcome::Skipped("skipped_connection_state");
     }
-    let Some(conversation) = find_contact_conversation(state, org, integration, &request.key)
-    else {
+    let contact = state
+        .store
+        .avatars()
+        .contact_for_refresh(org, integration, &request.key)
+        .ok()
+        .flatten();
+    let conversation = find_contact_conversation(state, org, integration, &request.key);
+    if conversation.is_none() && contact.is_none() {
         return Outcome::Skipped("skipped_no_conversation");
-    };
+    }
     let mut candidates = Vec::with_capacity(MAX_CANDIDATES);
     if let Some(peer) = peer_jid(&request.key) {
         push_unique(&mut candidates, peer);
     }
+    if let Some(contact) = &contact {
+        if let Some(phone) = contact.phone.as_deref().and_then(peer_jid) {
+            push_unique(&mut candidates, phone);
+        }
+        if let Some(key) = peer_jid(&contact.external_key) {
+            push_unique(&mut candidates, key);
+        }
+        if let Some(alias) = contact.alias.as_deref().and_then(peer_jid) {
+            push_unique(&mut candidates, alias);
+        }
+    }
     if candidates.is_empty() {
         return Outcome::Skipped("skipped_no_candidates");
     }
-    if let Some(alias) = conversation_alias(state, org, &conversation)
+    if let Some(alias) = conversation
+        .as_ref()
+        .and_then(|conversation| conversation_alias(state, org, conversation))
         && let Some(jid) = peer_jid(&alias)
     {
         push_unique(&mut candidates, jid);
@@ -909,7 +1023,7 @@ fn push_unique(candidates: &mut Vec<String>, candidate: String) {
     }
 }
 
-fn evolution_failure_code(error: &EvolutionError) -> &'static str {
+pub(crate) fn evolution_failure_code(error: &EvolutionError) -> &'static str {
     match error {
         EvolutionError::InvalidConfiguration(_) => "failed_evolution_invalid",
         EvolutionError::Response { .. } => "failed_evolution_response",
