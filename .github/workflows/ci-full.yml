@@ -72,9 +72,16 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: nextest
+      - name: ONNX Runtime cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ort.pyke.io
+          key: ort-pyke-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            ort-pyke-${{ runner.os }}-${{ runner.arch }}-
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: rust
+          shared-key: rust-${{ hashFiles('Cargo.toml') }}
           cache-on-failure: true
       - name: Compile clippy targets
         run: cargo clippy --workspace --all-targets --locked
