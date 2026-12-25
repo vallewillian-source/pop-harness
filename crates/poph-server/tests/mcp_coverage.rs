@@ -6,12 +6,12 @@ use poph_mcp::catalogue::{Catalogue, CatalogueSettings};
 use poph_mcp::resources;
 use serde_json::Value;
 
-const EXPECTED_OPENAPI_OPERATIONS: usize = 208;
+const EXPECTED_OPENAPI_OPERATIONS: usize = 210;
 const EXPECTED_TOOL_OPERATIONS: usize = 153;
 const EXPECTED_RESOURCE_OPERATIONS: usize = 5;
 const EXPECTED_MAPPED_TOTAL: usize = 158;
-const EXPECTED_EXCLUSIONS: usize = 56;
-const EXPECTED_OPENAPI_EXCLUSIONS: usize = 50;
+const EXPECTED_EXCLUSIONS: usize = 58;
+const EXPECTED_OPENAPI_EXCLUSIONS: usize = 52;
 const EXPECTED_OUTSIDE_OPENAPI_EXCLUSIONS: usize = 6;
 const EXPECTED_TOOLS: usize = 142;
 const EXPECTED_TOOLSETS: usize = 15;
