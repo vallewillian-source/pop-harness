@@ -1135,6 +1135,7 @@ fn personal_shared_origin_does_not_leak_into_org_reads_backup_or_events() {
         .reserve_sync(org, first, T0 + 2, 60_000)
         .expect("reserves")
         .expect("reservation");
+    let before_private = store.org_events().head(org).expect("head");
     store
         .contacts()
         .apply_observations(
@@ -1169,12 +1170,10 @@ fn personal_shared_origin_does_not_leak_into_org_reads_backup_or_events() {
     );
     let events = store
         .org_events()
-        .list_visible_since(org, None, None, 100)
+        .list_since(org, Some(before_private), 100)
         .expect("events");
     assert!(events.iter().all(|event| {
-        !(event.kind == "contacts.changed"
-            && event.created_at == T0
-            && event.payload.contains("\"scope\":\"org\""))
+        !(event.kind == "contacts.changed" && event.payload.contains("\"scope\":\"org\""))
     }));
 }
 

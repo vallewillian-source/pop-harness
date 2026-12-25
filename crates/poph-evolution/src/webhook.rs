@@ -245,7 +245,7 @@ fn interpret_mode(
         return Decision::Ignored(IgnoreReason::MissingTimestamp);
     };
 
-    let Some((peer, _, group)) = chat_peer(&key) else {
+    let Some((peer, chat_alias, group)) = chat_peer(&key) else {
         return Decision::Ignored(IgnoreReason::MissingSender);
     };
     let sender = if group {
@@ -314,6 +314,9 @@ fn interpret_mode(
         "grupo": group,
         "instance": body.get("instance").and_then(Value::as_str),
     });
+    if let Some(alias) = chat_alias {
+        metadata["chat_alias"] = Value::String(alias);
+    }
     if !from_me
         && !group
         && let Some(name) = text_in(&data, "pushName")

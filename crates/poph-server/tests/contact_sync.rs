@@ -1109,7 +1109,7 @@ async fn sync_load_of_ten_thousand_contacts_keeps_message_latency_under_one_seco
     let finished = wait_until(
         || {
             running.sync_state().state == "ok"
-                && running.raw_count("SELECT COUNT(*) FROM channel_contacts") == 10_000
+                && running.raw_count("SELECT COUNT(*) FROM channel_contacts") == 10_001
         },
         20_000,
     )
@@ -1123,8 +1123,9 @@ async fn sync_load_of_ten_thousand_contacts_keeps_message_latency_under_one_seco
     assert_eq!(running.sync_state().total, 10_000);
     assert_eq!(
         running.raw_count("SELECT COUNT(*) FROM channel_contacts"),
-        10_000
+        10_001
     );
+    assert!(running.channel_row("5511999990000").is_some());
     running.stop().await;
 }
 
@@ -1389,9 +1390,10 @@ async fn contacts_event_with_ten_thousand_contacts_under_load() {
     }
     assert_eq!(
         running.raw_count("SELECT COUNT(*) FROM channel_contacts"),
-        10_000
+        10_001
     );
-    assert_eq!(running.contact_total(), 10_000);
+    assert_eq!(running.contact_total(), 10_001);
+    assert!(running.channel_row("5511999990000").is_some());
     let last = running
         .channel_row(&phone_for(9_999))
         .expect("last contact");
