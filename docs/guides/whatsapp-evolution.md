@@ -696,9 +696,9 @@ maintainer, not a silent change in the client.
 ```
 cd apps/pop-harness
 cargo test -p poph-evolution --locked
-cargo test -p poph-server --test whatsapp_output --locked
-cargo test -p poph-server --test webhook_evolution --locked
-cargo test -p poph-server --test turn_whatsapp --locked
+cargo test -p poph-server --test integration whatsapp_output:: --locked
+cargo test -p poph-server --test integration webhook_evolution:: --locked
+cargo test -p poph-server --test integration turn_whatsapp:: --locked
 ```
 
 The tests use a fake server on `127.0.0.1` with a script of responses. None of them talks to the real Evolution or to a

@@ -1,6 +1,6 @@
 # Server tests: what each file proves
 
-This document covers the integration tests in `crates/poph-server/tests/`. The explanatory comments that used to sit at the top of these files and inside them were moved here, so the test source keeps no comments. Each section lists what the file checks, which test checks it, and the notes that were in the comments.
+This document covers the integration tests in `crates/poph-server/tests/integration/` (compiled into a single `integration` test binary through `crates/poph-server/tests/integration/main.rs`). The explanatory comments that used to sit at the top of these files and inside them were moved here, so the test source keeps no comments. Each section lists what the file checks, which test checks it, and the notes that were in the comments.
 
 Where a comment made a claim that the test does not fully check, the section says so under "Gaps". Nothing was added to or removed from the tests themselves.
 

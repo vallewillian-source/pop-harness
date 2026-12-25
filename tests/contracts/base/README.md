@@ -28,12 +28,12 @@ The command captures the current tree the same way and compares it with `base/`.
 column all fail the comparison.
 
 Both commands run `cargo build --locked -p poph` and the ignored test
-`crates/poph-server/tests/contracts_baseline.rs`, so they need the workspace toolchain. Running
+`crates/poph-server/tests/integration/contracts_baseline.rs`, so they need the workspace toolchain. Running
 the test directly also works:
 
 ```bash
 POPH_CONTRACT_SNAPSHOT_DIR=/tmp/contracts \
-  cargo test --locked -p poph-server --test contracts_baseline -- --ignored
+  cargo test --locked -p poph-server --test integration contracts_baseline:: -- --ignored
 ```
 
 ## What is captured

@@ -129,7 +129,7 @@ say the defect was left unfixed describe the state at measurement time.
 (which means: a failed invite in the batch is redone on the next pass), which was marked
 `#[ignore]` until the fix. The fix is in `crates/poph-matrix/src/spaces.rs` (commit `869664d4`) and the test runs active.
 
-- **Reproduction (before the fix):** `cargo test -p poph-server --test matrix_resilience -- --ignored failed_invite_in_batch`
+- **Reproduction (before the fix):** `cargo test -p poph-server --test integration -- --ignored matrix_resilience::failed_invite_in_batch`
 - **Result:** fails with `@human1:matrix-dev.location was not invited: the next pass did not redo the failed invite`
   (test assertion message emitted by the code: "was not invited: the next pass did not redo
   the failed invite"). The first invite failed (Synapse answered 503 once), the first pass recorded a failed invite and
