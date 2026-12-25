@@ -1407,12 +1407,28 @@ async fn member_line_events_reach_only_the_owner_assignee_and_managers() {
     let manager = c.external(TENANT_A, "manager", &["manager"]);
     let org_token = c.token(org, "org");
     let mut carol_feed = connect(&base, &carol, org, None, None).await;
-    for token in [&alice, &bob, &admin, &manager, &org_token] {
+    for (token, expected_contacts) in [
+        (&alice, 1_usize),
+        (&bob, 0),
+        (&admin, 0),
+        (&manager, 0),
+        (&org_token, 0),
+    ] {
         let mut feed = connect(&base, token.as_str(), org, None, None).await;
         let mut events = Vec::new();
-        for _ in 0..4 {
-            events.push(feed.next_event().await);
+        let mut contacts = 0;
+        while events.len() < 4 {
+            let event = feed.next_event().await;
+            if event["kind"] == poph_store::EVENT_CONTACTS_CHANGED {
+                contacts += 1;
+                continue;
+            }
+            events.push(event);
         }
+        assert_eq!(
+            contacts, expected_contacts,
+            "contacts.changed of a member line reaches only the owner"
+        );
         assert!(
             events
                 .iter()

@@ -19,7 +19,7 @@ use crate::repos::org_events::{MessageEvent, publish_conversation, publish_messa
 use crate::repos::reactions::{
     NewChannelRef, channel_event_meta, conversation_chat, latest_chat_jid, write_channel_ref,
 };
-use crate::repos::{column_id, ensure_no_assistant_anchor};
+use crate::repos::{InboundContact, column_id, ensure_no_assistant_anchor, record_inbound};
 use poph_types::MessageId;
 
 const COLUMNS_ENTRY: &str = "id, org_id, integration_id, external_message_id, payload_json,
@@ -1136,8 +1136,8 @@ impl Inbox<'_> {
                 params![&message_id, attachments_json],
             )
             .map_err(StoreError::from)?;
+            let meta = channel_event_meta(&channel, &event_json);
             if channel == "whatsapp" {
-                let meta = channel_event_meta(&channel, &event_json);
                 write_channel_ref(
                     conn,
                     NewChannelRef {
@@ -1176,6 +1176,26 @@ impl Inbox<'_> {
                 now,
             )?;
             publish_conversation(conn, &text_org, &conversation_id, now)?;
+
+            if channel_has_contacts(&channel, &integration) && !meta.from_me {
+                let line_phone = channel_line_phone(conn, &text_org, &text_integration);
+                let (phone, alias) = inbound_peer_identity(&peer, meta.chat_alias.as_deref());
+                if !same_line_number(phone.as_deref(), line_phone.as_deref()) {
+                    record_inbound_without_dropping(
+                        conn,
+                        InboundContact {
+                            org_id: org,
+                            integration_id,
+                            external_key: &peer,
+                            phone: phone.as_deref(),
+                            alias: alias.as_deref(),
+                            profile_name: name_client.as_deref(),
+                            line_phone: line_phone.as_deref(),
+                            observed_at: inbound_observed_at(&event_json, now),
+                        },
+                    );
+                }
+            }
 
             let message = conn
                 .query_row(
@@ -2899,6 +2919,82 @@ fn error_code_name(error: &StoreError) -> &'static str {
         StoreError::Sqlite(_) => "database",
         StoreError::WriterClosed => "writer_closed",
         _ => "armazenamento",
+    }
+}
+
+fn channel_has_contacts(channel: &str, integration: &ChannelIntegration) -> bool {
+    channel == "whatsapp" && integration.kind.trim().eq_ignore_ascii_case("whatsapp")
+}
+
+fn channel_line_phone(conn: &rusqlite::Connection, org: &str, integration: &str) -> Option<String> {
+    conn.query_row(
+        "SELECT CASE WHEN json_valid(config_json)
+                          AND json_type(config_json, '$.phone') = 'text'
+                     THEN trim(json_extract(config_json, '$.phone')) END
+           FROM integrations WHERE org_id = ?1 AND id = ?2",
+        params![org, integration],
+        |row| row.get::<_, Option<String>>(0),
+    )
+    .optional()
+    .ok()
+    .flatten()
+    .flatten()
+    .filter(|value| !value.is_empty())
+}
+
+fn inbound_peer_identity(peer: &str, chat_alias: Option<&str>) -> (Option<String>, Option<String>) {
+    let trimmed = peer.trim();
+    if trimmed.is_empty() {
+        return (None, None);
+    }
+    let lid = chat_alias
+        .map(str::trim)
+        .filter(|alias| alias.ends_with("@lid"))
+        .map(str::to_owned)
+        .or_else(|| trimmed.ends_with("@lid").then(|| trimmed.to_owned()));
+    if trimmed.chars().all(|character| character.is_ascii_digit()) {
+        (Some(trimmed.to_owned()), lid)
+    } else {
+        (None, lid)
+    }
+}
+
+fn same_line_number(phone: Option<&str>, line_phone: Option<&str>) -> bool {
+    let (Some(phone), Some(line_phone)) = (phone, line_phone) else {
+        return false;
+    };
+    let phone: String = phone.chars().filter(char::is_ascii_digit).collect();
+    let line_phone: String = line_phone.chars().filter(char::is_ascii_digit).collect();
+    !phone.is_empty() && phone == line_phone
+}
+
+fn inbound_observed_at(event_json: &str, fallback: i64) -> i64 {
+    serde_json::from_str::<serde_json::Value>(event_json)
+        .ok()
+        .and_then(|value| value.get("occurred_at").and_then(serde_json::Value::as_i64))
+        .unwrap_or(fallback)
+}
+
+fn record_inbound_without_dropping(conn: &rusqlite::Connection, inbound: InboundContact<'_>) {
+    let org = inbound.org_id.to_string();
+    let integration = inbound.integration_id.to_string();
+    if let Err(error) = conn.execute_batch("SAVEPOINT inbound_contact") {
+        let code = error_code_name(&StoreError::Sqlite(error));
+        tracing::warn!(target: "poph_store", %org, %integration, code, "could not open the inbound contact savepoint; the message continues");
+        return;
+    }
+    match record_inbound(conn, inbound) {
+        Ok(_) => {
+            if let Err(error) = conn.execute_batch("RELEASE inbound_contact") {
+                let code = error_code_name(&StoreError::Sqlite(error));
+                tracing::warn!(target: "poph_store", %org, %integration, code, "could not release the inbound contact savepoint; the message continues");
+            }
+        }
+        Err(error) => {
+            let code = error_code_name(&error);
+            let _ = conn.execute_batch("ROLLBACK TO inbound_contact; RELEASE inbound_contact");
+            tracing::warn!(target: "poph_store", %org, %integration, code, "could not record the inbound contact; the message continues");
+        }
     }
 }
 
