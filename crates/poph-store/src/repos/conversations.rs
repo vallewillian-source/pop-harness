@@ -1643,6 +1643,7 @@ impl Conversations<'_> {
     ) -> TransitionOutcome<OperationSnapshot> {
         let filter = FilterConversations {
             visibility: visibility.cloned(),
+            line: LineFilter::Company,
             ..FilterConversations::default()
         };
         let (conditions, base_values) = build_conditions(org.to_string(), &filter, false, true);

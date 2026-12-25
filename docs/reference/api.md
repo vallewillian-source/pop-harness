@@ -1049,6 +1049,11 @@ The scope is the one of the list and of `department-counts`: the organization pl
 actor, so an operator only counts their departments and the conversations assigned to them. The channels are
 of the whole organization. An org token of another organization is `403`, an unknown org is `404`.
 
+Every conversation counter (`queue`, `ai`, `team`) uses the company line, the same rule as
+`line=company` on the conversation list: only conversations with no integration or whose integration has
+no member owner (`owner_actor_id IS NULL`) count; personal-line conversations are out of every block. The
+`channels` block still lists every integration kind, member-owned ones included.
+
 Tests: `crates/poph-store/tests/conversations_operation.rs` and
 `crates/poph-server/tests/conversations.rs` (`operation_snapshot_*`), plus the org isolation sweep
 `crates/poph-server/tests/org_isolation.rs`.

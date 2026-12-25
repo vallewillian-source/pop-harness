@@ -4,10 +4,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
 use poph_store::{
-    Agent, Conversation, ConversationVisibility, Department, FilterConversations, NewAgent,
-    NewConversation, NewDepartment, NewOrg, Org, Store, TurnFinalization, TurnState,
+    Agent, Conversation, ConversationVisibility, Department, FilterConversations, IntegrationOwner,
+    LineFilter, NewAgent, NewConversation, NewDepartment, NewOrg, Org, Store, TurnFinalization,
+    TurnState,
 };
 use poph_types::DepartmentId;
+use serde_json::json;
 
 struct Scenario {
     folder: PathBuf,
@@ -92,6 +94,46 @@ impl Scenario {
                 },
             )
             .expect("creates the conversation")
+    }
+
+    fn conversation_on(
+        &self,
+        org: &Org,
+        agent: &Agent,
+        integration_id: Option<poph_types::IntegrationId>,
+        channel: &str,
+        peer: &str,
+        department: Option<DepartmentId>,
+    ) -> Conversation {
+        self.store
+            .conversations()
+            .create(
+                org.id,
+                NewConversation {
+                    agent_id: agent.id,
+                    integration_id,
+                    channel: channel.to_owned(),
+                    external_peer: Some(peer.to_owned()),
+                    target_department: department,
+                },
+            )
+            .expect("creates the conversation")
+    }
+
+    fn member_integration(&self, org: &Org, owner: &str) -> poph_types::IntegrationId {
+        self.store
+            .create_org_integration(
+                org.id,
+                IntegrationOwner::Member(owner.to_owned()),
+                "whatsapp".to_owned(),
+                "active".to_owned(),
+                json!({}),
+                None,
+            )
+            .expect("creates the member integration")
+            .id
+            .parse()
+            .expect("integration id")
     }
 
     fn touch(&self, org: &Org, conversation: &Conversation, when: i64) {
@@ -758,4 +800,150 @@ fn conversations_operation_excludes_closed_assigned_from_team_for_every_close_mo
     );
     assert_eq!(snapshot.ai.count, 0);
     assert_eq!(snapshot.queue.count, 0);
+}
+
+#[test]
+fn conversations_operation_excludes_personal_line_assigned_conversation() {
+    let c = Scenario::new("personal-team");
+    let org = c.org("a");
+    let agent = c.agent(&org, "bia", "Bia Attendant");
+    let support = c.department(&org, "Support");
+    let personal_line = c.member_integration(&org, "user:attendant");
+
+    let personal_assigned = c.conversation_on(
+        &org,
+        &agent,
+        Some(personal_line),
+        "whatsapp",
+        "5511",
+        Some(support.id),
+    );
+    c.transfer(&org, &personal_assigned);
+    c.assign(&org, &personal_assigned, "user:attendant");
+
+    let company_closed = c.conversation(&org, &agent, "5522", "whatsapp", Some(support.id));
+    c.transfer(&org, &company_closed);
+    c.assign(&org, &company_closed, "user:attendant");
+    c.close(&org, &company_closed, &agent);
+
+    let snapshot = c.snapshot(&org, "user:attendant", None);
+    assert_eq!(
+        snapshot.team.count, 0,
+        "a personal-line conversation is out of the company Home counters"
+    );
+    assert_eq!(
+        snapshot.team.mine, 0,
+        "a personal-line conversation assigned to the actor is not mine on Home"
+    );
+    assert_eq!(snapshot.queue.count, 0);
+    assert_eq!(snapshot.ai.count, 0);
+}
+
+#[test]
+fn conversations_operation_follows_the_company_line_for_every_counter() {
+    let c = Scenario::new("company-line");
+    let org = c.org("a");
+    let bia = c.agent(&org, "bia", "Bia Attendant");
+    let caio = c.agent(&org, "caio", "Caio Attendant");
+    let support = c.department(&org, "Support");
+    let sales = c.department(&org, "Sales");
+    let personal_line = c.member_integration(&org, "user:attendant");
+
+    let personal_assigned = c.conversation_on(
+        &org,
+        &bia,
+        Some(personal_line),
+        "whatsapp",
+        "5511",
+        Some(support.id),
+    );
+    c.transfer(&org, &personal_assigned);
+    c.assign(&org, &personal_assigned, "user:attendant");
+    c.conversation_on(
+        &org,
+        &bia,
+        Some(personal_line),
+        "whatsapp",
+        "5512",
+        Some(support.id),
+    );
+    let personal_waiting = c.conversation_on(
+        &org,
+        &bia,
+        Some(personal_line),
+        "whatsapp",
+        "5513",
+        Some(support.id),
+    );
+    c.touch(&org, &personal_waiting, 500);
+    c.transfer(&org, &personal_waiting);
+
+    let company_assigned = c.conversation(&org, &bia, "5521", "whatsapp", Some(sales.id));
+    c.transfer(&org, &company_assigned);
+    c.assign(&org, &company_assigned, "user:attendant");
+    c.conversation(&org, &caio, "5522", "whatsapp", Some(sales.id));
+    let company_waiting = c.conversation(&org, &bia, "5523", "whatsapp", Some(sales.id));
+    c.touch(&org, &company_waiting, 1_000);
+    c.transfer(&org, &company_waiting);
+
+    let popbot = c.conversation(&org, &bia, "popbot-1", "popbot", None);
+    c.transfer(&org, &popbot);
+    c.assign(&org, &popbot, "user:attendant");
+
+    let snapshot = c.snapshot(&org, "user:attendant", None);
+    assert_eq!(
+        snapshot.queue.count, 1,
+        "only the company-line waiting conversation counts in the queue"
+    );
+    assert_eq!(
+        snapshot.queue.oldest_waiting_at,
+        Some(1_000),
+        "the older personal-line waiting conversation does not set the queue age"
+    );
+    assert_eq!(
+        snapshot.queue.department_id,
+        Some(sales.id),
+        "the personal-line Support queue does not name the busiest department"
+    );
+    assert_eq!(
+        snapshot.ai.count, 1,
+        "only the company-line open conversation without assignee counts as AI"
+    );
+    let by_agent: Vec<(String, u64)> = snapshot
+        .ai
+        .by_agent
+        .iter()
+        .map(|agent| (agent.name.clone(), agent.count))
+        .collect();
+    assert_eq!(
+        by_agent,
+        vec![("Caio Attendant".to_owned(), 1)],
+        "the personal-line AI conversation stays out of the per-agent split"
+    );
+    assert_eq!(
+        snapshot.team.count, 2,
+        "the company assigned conversation and the company popbot one count with the team"
+    );
+    assert_eq!(
+        snapshot.team.mine, 2,
+        "team.mine follows the same company-line scope as the Atendimentos mine list"
+    );
+
+    let company_mine = c
+        .store
+        .conversations()
+        .counts(
+            org.id,
+            &FilterConversations {
+                line: LineFilter::Company,
+                assignee: Some("user:attendant".to_owned()),
+                ..Default::default()
+            },
+            "user:attendant",
+        )
+        .expect("reads the company mine counter");
+    assert_eq!(
+        snapshot.team.mine, company_mine.mine,
+        "the Home mine count equals the company-line mine list counter"
+    );
 }

@@ -187,6 +187,17 @@ decision, not a defect:
 The scope is the one of the list and of the department counters: the organization plus the visibility of the
 actor. An org token of another organization is `403` and an unknown org is `404`.
 
+**Line scope.** Every conversation counter of this snapshot uses the company line (`line=company` of §2):
+a conversation counts only when it has no integration or its integration has no member owner
+(`owner_actor_id IS NULL`). Personal-line conversations (member-owned channels) never count here, in any
+block — queue, `oldest_waiting_at`, busiest department, `ai.count`, `ai.by_agent`, `team.count` or
+`team.mine` — so each Home card matches the Atendimentos list opened from it (queue, AI and mine scopes,
+which always ask for `line=company`). The `channels` block is not a conversation counter and still lists
+every integration kind of the organization. A `popbot` conversation has no integration, so it is company
+line: when it is assigned to the caller it counts in `team.count`/`team.mine`, exactly as the mine list
+(`line=company` with `assignee=me`) shows it. The visibility and role scope above still applies on top of
+the line rule.
+
 ## 3. Sending a human answer
 
 `POST /admin/v1/orgs/{org_id}/conversations/{conversation_id}/messages` takes
