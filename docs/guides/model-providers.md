@@ -120,8 +120,9 @@ instance.
 `GET /admin/v1/orgs/{org_id}/capabilities` (authenticated and org-scoped like its siblings) publishes what the
 instance can offer without any secret or address: `llm.configured` (the instance resolved its LLM provider key
 and built the turn engine at startup), `llm.default_model` (the instance `[llm].model`), `search.ready` (the
-turn engine has the knowledge base) and `handoff.native_tool` (the turn engine is built; the engine registers
-the `transferir` tool unconditionally next to the closing tool whenever it exists).
+turn engine has the knowledge base), `handoff.native_tool` (the turn engine is built; the engine registers
+the `transferir` tool unconditionally next to the closing tool whenever it exists) and `contacts.available`
+(the instance serves the contacts read and synchronization API).
 
 Use this form when you need more than one provider at the same time, with different keys, models or limits per
 agent. The rolling summary stays on the default provider (decision taken in PV-02); the per-agent choice

@@ -493,9 +493,10 @@ being silently ignored.
 `GET /admin/v1/orgs/{org_id}/capabilities` is authenticated and org-scoped like its sibling routes. It answers
 with the capabilities of the instance without any secret or address: `llm.configured` (true when the instance
 resolved its LLM provider key and built the turn engine at startup), `llm.default_model` (the instance
-`[llm].model`), `search.ready` (true when the turn engine has the knowledge base) and `handoff.native_tool`
+`[llm].model`), `search.ready` (true when the turn engine has the knowledge base), `handoff.native_tool`
 (true when the turn engine is built; the engine registers the `transferir` tool unconditionally next to the
-closing tool whenever it exists).
+closing tool whenever it exists) and `contacts.available` (true when the instance serves the contacts read
+and synchronization API).
 
 An agent created without explicit `provider`/`model` (the API default and the `poph agent create` CLI default)
 stores empty strings and inherits the instance `[llm]` provider and model. An explicit value wins. See
