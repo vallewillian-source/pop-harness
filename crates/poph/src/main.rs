@@ -16,6 +16,7 @@ mod flow;
 mod jev;
 mod kb;
 mod logs;
+mod managed;
 mod matrix;
 mod matrix_admin;
 mod mcp;

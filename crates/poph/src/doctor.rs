@@ -74,6 +74,9 @@ pub fn generate(input: Input<'_>) -> Report {
                 detail: "valid values".to_owned(),
             });
             checks.push(data_folder(&config.data.directory));
+            if let Some(first_token) = first_admin_token_check(&config.data.directory) {
+                checks.push(first_token);
+            }
             checks.push(media_disk_check(&config.blobs()));
             checks.push(database_check("harness.db", &config.harness_db()));
             checks.push(database_check("rag.db", &config.rag_db()));
@@ -99,10 +102,11 @@ pub fn generate(input: Input<'_>) -> Report {
     let jev_enabled = matches!(input.config, Ok(config) if config.jev.enabled);
     let evolution_configured = matches!(input.config, Ok(config) if config.evolution.is_some());
 
-    checks.push(required_variable(
-        VAR_CIPHER,
-        input.secrets.cipher.is_some(),
-    ));
+    let cipher_set = input.secrets.cipher.is_some();
+    match input.config {
+        Ok(config) => checks.push(cipher_check(cipher_set, &config.data.directory)),
+        Err(_) => checks.push(required_variable(VAR_CIPHER, cipher_set)),
+    }
     match input.config {
         Ok(config) => checks.push(llm_check(&config.llm, input.llm_key.is_some())),
         Err(_) => checks.push(required_variable(
@@ -266,6 +270,40 @@ fn provider_checks(config: &HarnessConfig, input: Input<'_>) -> Vec<Check> {
         });
     }
     checks
+}
+
+fn first_admin_token_check(directory: &Path) -> Option<Check> {
+    let path = crate::managed::first_token_path(directory);
+    if !path.exists() {
+        return None;
+    }
+    Some(Check {
+        name: "first admin token".to_owned(),
+        level: Level::Warning,
+        detail: format!(
+            "{} still exists: read it with `cat {}` and remove the file after storing the token",
+            path.display(),
+            path.display()
+        ),
+    })
+}
+
+fn cipher_check(from_environment: bool, directory: &Path) -> Check {
+    if from_environment {
+        return required_variable(VAR_CIPHER, true);
+    }
+    let path = crate::managed::cipher_key_path(directory);
+    let present = fs::read_to_string(&path)
+        .map(|text| !text.trim().is_empty())
+        .unwrap_or(false);
+    if present {
+        return Check {
+            name: format!("variable {VAR_CIPHER}"),
+            level: Level::Ok,
+            detail: format!("set in {} (value not shown)", path.display()),
+        };
+    }
+    required_variable(VAR_CIPHER, false)
 }
 
 fn data_folder(directory: &Path) -> Check {
@@ -1212,6 +1250,75 @@ mod tests {
             "{}",
             report.text()
         );
+    }
+
+    #[test]
+    fn doctor_warns_while_first_admin_token_exists_without_reading_it() {
+        let folder = temp_folder("first-token");
+        let config = config_em(&folder);
+        fs::create_dir_all(&config.data.directory).expect("data folder");
+        let path = crate::managed::first_token_path(&config.data.directory);
+        fs::write(&path, "pophg_secret-token-value\n").expect("writes token");
+        let report = generate(Input {
+            config: Ok(&config),
+            file: None,
+            secrets: &full_secrets(),
+            llm_key: Some(&llm_key_for_test()),
+            environment: None,
+            agents_by_provider: None,
+        });
+        let line = achar(&report, "first admin token");
+        assert_eq!(line.level, Level::Warning);
+        assert!(line.detail.contains("cat"), "{}", line.detail);
+        assert!(
+            line.detail.contains(&path.display().to_string()),
+            "{}",
+            line.detail
+        );
+        assert!(!report.text().contains("secret-token-value"));
+        assert!(!report.json().contains("secret-token-value"));
+
+        fs::remove_file(&path).expect("removes token");
+        let without = generate(Input {
+            config: Ok(&config),
+            file: None,
+            secrets: &full_secrets(),
+            llm_key: Some(&llm_key_for_test()),
+            environment: None,
+            agents_by_provider: None,
+        });
+        assert!(
+            without
+                .checks
+                .iter()
+                .all(|check| check.name != "first admin token")
+        );
+    }
+
+    #[test]
+    fn doctor_accepts_the_cipher_key_file_without_the_variable() {
+        let folder = temp_folder("managed-key");
+        let config = config_em(&folder);
+        let path = crate::managed::cipher_key_path(&config.data.directory);
+        fs::create_dir_all(path.parent().expect("parent")).expect("secrets folder");
+        fs::write(&path, "managed-cipher-key-sentinel\n").expect("writes key");
+        let secrets = crate::config::secrets(&Environment::from([(
+            VAR_LLM_KEY_DEFAULT.to_owned(),
+            "SEGREDO-LLM-XYZ-2".to_owned(),
+        )]));
+        let report = generate(Input {
+            config: Ok(&config),
+            file: None,
+            secrets: &secrets,
+            llm_key: Some(&llm_key_for_test()),
+            environment: None,
+            agents_by_provider: None,
+        });
+        let check = achar(&report, "variable POPH_CIPHER_KEY");
+        assert_eq!(check.level, Level::Ok, "{}", check.detail);
+        assert!(check.detail.contains("cipher.key"), "{}", check.detail);
+        assert!(!report.has_error(), "{}", report.text());
+        assert!(!report.text().contains("managed-cipher-key-sentinel"));
     }
 
     #[test]

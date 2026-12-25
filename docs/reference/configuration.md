@@ -595,6 +595,8 @@ instances (default: `cluster.toml` in the same directory as `poph.toml`). Format
 ## Secrets (environment only)
 
 They never go into a file, report, log or API response. `poph doctor` only shows whether they are set.
+Managed mode (`poph serve --managed`) is the exception for `POPH_CIPHER_KEY`: it may be loaded from
+`secrets/cipher.key` in the data folder, with the environment variable taking priority (see Managed mode below).
 
 | Variable | Use | Required |
 |---|---|---|
@@ -681,6 +683,49 @@ poph --offline --org loja matrix space disable --department <id> [--json]
   changed between the read and the write. `--json` has a stable format, with `report_version` = 1.
 - Unlike the API, the command writes audit records with the actor `cli`.
 
+## Managed mode (`poph serve --managed`)
+
+`poph serve --managed` is the startup path used by the container image and the system service. Without
+`--managed` nothing changes: no managed file, folder or lock is created besides the databases and logs the
+standard startup already writes.
+
+At startup, before opening the databases:
+
+1. **Exclusive lock.** `<data>/managed.lock` is created with `0600` and locked exclusively for the life of
+   the server. A second `poph serve --managed` on the same data folder fails with a clear error naming the
+   lock; it does not migrate or write anything. `poph token global --save` uses its own short-lived
+   `managed-write.lock` so it can append a token while the server runs.
+2. **Newer database refused.** If `harness.db` or `rag.db` is above the schema version supported by the
+   binary, startup fails with a clear error before creating keys, tokens or backups.
+3. **Cipher key.** Precedence: non-empty `POPH_CIPHER_KEY` in the environment, then
+   `<data>/secrets/cipher.key`. If neither exists and there is no database yet, a random 64-hex key is
+   written to `secrets/cipher.key` (`0600`, folder `secrets/` `0700`, atomic write). If a database already
+   exists and the key is missing, startup fails and does not create another key: restore the file or set
+   `POPH_CIPHER_KEY`. When the variable is set, no key file is created or changed.
+4. **First admin token.** When `managed.json` has no managed token, a global token (`pophg_...`) is generated,
+   its Argon2id hash is stored in `<data>/managed.json` (`0600`, `version = 1`, `tokens[]`), and the plain
+   value is written to `<data>/first-admin-token` (`0600`, atomic write). The log shows only the path and the
+   `cat` command to read the file, never the token, hash or key. Further starts reuse the stored tokens and do
+   not create another token; while `first-admin-token` exists the log and `poph doctor` warn to read it and
+   remove the file after storing the token. Managed hashes are added to `[admin].global_tokens` in memory
+   alongside any configured in the file.
+5. **Backups before migration.** If an existing `harness.db` or `rag.db` is behind the target schema
+   version, each existing database is copied coherently with SQLite `VACUUM INTO` into
+   `<data>/backups/<version>-<UTC-timestamp>/` (`version` is the harness schema before migration, or the RAG
+   schema when only RAG is behind; the stamp is `YYYYMMDDTHHMMSSmmmZ`; folder `0700`, copies `0600`). Each
+   copy is checked against the source schema version. Only after both copies succeed does `poph migrate` run;
+   any copy failure aborts startup without migrating. Only the three newest backup folders are kept;
+   pruning runs only after a successful migration and never removes the backup just created, so failed
+   migration retries keep the original pre-upgrade snapshot. No backup is taken when the databases are
+   already current or on a fresh data folder.
+6. **Recovery token.** `poph token global --save` (`--config` or `POPH_DATA_DIRECTORY` selects the data
+   folder) appends a new global token label and hash to `managed.json` and prints the value once; it does not
+   write a TOML block or recreate `first-admin-token`. Restart the server to accept the new token.
+
+The path resolution for `data.directory` follows the Configuration precedence. `poph doctor` reports the
+environment variable as set when `secrets/cipher.key` supplies the cipher key, and warns while
+`first-admin-token` exists without reading its contents.
+
 ## `poph doctor`
 
 ```
@@ -697,6 +742,7 @@ accepts writes, or can be created); `harness.db` and `rag.db` (SQLite format and
   `poph doctor` reads that embedded value to report the compiler used for the binary.
 - It writes only a test file in the data folder and deletes it right after.
 - A missing database is a **warning** (create it with `poph migrate`). A database that exists but is not SQLite is an **error**.
+- While `first-admin-token` exists in the data folder, `poph doctor` reports a **warning** to read it with `cat` and remove it; `POPH_CIPHER_KEY` counts as set when `secrets/cipher.key` supplies the key.
 - With the flow engine off, the report shows a **warning**, not an error: cases keep being created, only the engine stays stopped. The caps always appear, because they apply even with the engine off (validation runs first).
 - Exit code: `0` no error (warnings do not count); `1` with an error; `2` when it runs without a command.
 

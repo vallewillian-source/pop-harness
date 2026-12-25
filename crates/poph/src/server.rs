@@ -22,6 +22,11 @@ pub struct ServeArgs {
         help = "Stops gracefully when standard input reaches end-of-file or errors"
     )]
     pub stop_on_stdin_eof: bool,
+    #[arg(
+        long,
+        help = "Managed mode: cipher key and first admin token in the data folder, with database backups before migration"
+    )]
+    pub managed: bool,
 }
 
 #[derive(Debug, Args)]
@@ -37,7 +42,7 @@ pub struct OpenapiArgs {
 pub fn run(flag: Option<PathBuf>, environment: &config::Environment, args: ServeArgs) -> ExitCode {
     let folder = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let file = config::resolve_file(flag.as_deref(), environment, &folder);
-    let configuration = match config::load(file.as_deref(), environment) {
+    let mut configuration = match config::load(file.as_deref(), environment) {
         Ok(configuration) => configuration,
         Err(error) => {
             eprintln!("{error}");
@@ -53,6 +58,18 @@ pub fn run(flag: Option<PathBuf>, environment: &config::Environment, args: Serve
         eprintln!("{error}");
         return ExitCode::from(1);
     }
+    let managed = if args.managed {
+        match crate::managed::prepare(&mut configuration, environment) {
+            Ok(managed) => Some(managed),
+            Err(error) => {
+                eprintln!("{error}");
+                return ExitCode::from(1);
+            }
+        }
+    } else {
+        None
+    };
+    let managed_key = managed.as_ref().map(|prepared| prepared.cipher_key.clone());
     if let Err(error) = check_migration(&configuration) {
         eprintln!("{error}");
         return ExitCode::from(1);
@@ -133,6 +150,10 @@ pub fn run(flag: Option<PathBuf>, environment: &config::Environment, args: Serve
                 let state = state
                     .with_evolution_channels(channels)
                     .with_cluster(cluster);
+                let state = match managed_key {
+                    Some(key) => state.with_encryption_key(Some(key)),
+                    None => state,
+                };
                 match evolution_runtime {
                     Some(runtime) => state.with_evolution_runtime(runtime),
                     None => state,

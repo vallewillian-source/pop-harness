@@ -98,6 +98,12 @@ pub struct GenerateGlobal {
 
     #[arg(long, help = "JSON output (stable format)")]
     pub json: bool,
+
+    #[arg(
+        long,
+        help = "Stores the token hash in managed.json (managed mode) instead of printing a TOML block"
+    )]
+    pub save: bool,
 }
 
 pub fn run(
@@ -108,7 +114,7 @@ pub fn run(
     action: TokenAction,
 ) -> ExitCode {
     if let TokenAction::Global(args) = action {
-        return generate_global(args);
+        return generate_global(args, flag, environment);
     }
     let (store, org) = match open_with_org(flag, environment, offline, org) {
         Ok(pair) => pair,
@@ -175,11 +181,18 @@ fn create(store: &Store, org: OrgId, args: CreateToken) -> ExitCode {
     }
 }
 
-fn generate_global(args: GenerateGlobal) -> ExitCode {
+fn generate_global(
+    args: GenerateGlobal,
+    flag: Option<PathBuf>,
+    environment: &config::Environment,
+) -> ExitCode {
     let label = match validate_text("label", &args.label, 80) {
         Ok(label) => label,
         Err(error) => return failure(error),
     };
+    if args.save {
+        return save_global(&args, &label, flag, environment);
+    }
     let value = format!("{GLOBAL_PREFIX}{}", generate_secret());
     let hash = match generate_hash(&value) {
         Ok(hash) => hash,
@@ -204,6 +217,42 @@ fn generate_global(args: GenerateGlobal) -> ExitCode {
         println!(
             "Paste the block into poph.toml and restart the server. A global token sees every \
              org; for a single-org token, use `poph token create --org ...`."
+        );
+    }
+    ExitCode::SUCCESS
+}
+
+fn save_global(
+    args: &GenerateGlobal,
+    label: &str,
+    flag: Option<PathBuf>,
+    environment: &config::Environment,
+) -> ExitCode {
+    let folder = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    let file = config::resolve_file(flag.as_deref(), environment, &folder);
+    let configuration = match config::load(file.as_deref(), environment) {
+        Ok(configuration) => configuration,
+        Err(error) => return failure(format!("invalid configuration: {error}")),
+    };
+    let (value, path) =
+        match crate::managed::save_global_token(&configuration.data.directory, label) {
+            Ok(result) => result,
+            Err(error) => return failure(error),
+        };
+    if args.json {
+        print_json(&json!({
+            "report_version": 1,
+            "label": label,
+            "token_value": value,
+            "managed_file": path.display().to_string(),
+            "notice": "keep the value now: it is not shown again; restart the server to accept it",
+        }));
+    } else {
+        println!("global token generated: {label}\n");
+        println!("token value (shown only now):\n  {value}\n");
+        println!(
+            "The hash was stored in {}. Restart the server to accept the new token.",
+            path.display()
         );
     }
     ExitCode::SUCCESS
@@ -294,7 +343,7 @@ fn fetch(store: &Store, org: OrgId, text: &str) -> Result<TokenAdmin, String> {
     }
 }
 
-fn generate_secret() -> String {
+pub(crate) fn generate_secret() -> String {
     let mut bytes = [0u8; 32];
     OsRng.fill_bytes(&mut bytes);
     let mut secret = String::with_capacity(bytes.len() * 2);
@@ -304,7 +353,7 @@ fn generate_secret() -> String {
     secret
 }
 
-fn generate_hash(value: &str) -> Result<String, String> {
+pub(crate) fn generate_hash(value: &str) -> Result<String, String> {
     let salt = SaltString::generate(&mut OsRng);
     Argon2::default()
         .hash_password(value.as_bytes(), &salt)
