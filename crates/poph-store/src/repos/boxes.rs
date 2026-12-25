@@ -1177,9 +1177,14 @@ impl Inbox<'_> {
             )?;
             publish_conversation(conn, &text_org, &conversation_id, now)?;
 
-            if channel_has_contacts(&channel, &integration) && !meta.from_me {
+            if channel_has_contacts(&channel, &integration)
+                && !meta.from_me
+                && !excluded_contact_peer(meta.remote_jid.as_deref(), &peer)
+            {
+                let fields = contact_event_fields(&event_json, now);
+                let alias_source = fields.chat_alias.as_deref().or(meta.chat_alias.as_deref());
                 let line_phone = channel_line_phone(conn, &text_org, &text_integration);
-                let (phone, alias) = inbound_peer_identity(&peer, meta.chat_alias.as_deref());
+                let (phone, alias) = inbound_peer_identity(&peer, alias_source);
                 if !same_line_number(phone.as_deref(), line_phone.as_deref()) {
                     record_inbound_without_dropping(
                         conn,
@@ -1191,9 +1196,10 @@ impl Inbox<'_> {
                             alias: alias.as_deref(),
                             profile_name: name_client.as_deref(),
                             line_phone: line_phone.as_deref(),
-                            observed_at: inbound_observed_at(&event_json, now),
+                            observed_at: fields.observed_at,
                         },
-                    );
+                        now,
+                    )?;
                 }
             }
 
@@ -2968,32 +2974,85 @@ fn same_line_number(phone: Option<&str>, line_phone: Option<&str>) -> bool {
     !phone.is_empty() && phone == line_phone
 }
 
-fn inbound_observed_at(event_json: &str, fallback: i64) -> i64 {
-    serde_json::from_str::<serde_json::Value>(event_json)
-        .ok()
-        .and_then(|value| value.get("occurred_at").and_then(serde_json::Value::as_i64))
-        .unwrap_or(fallback)
+fn excluded_contact_jid(jid: &str) -> bool {
+    let lower = jid.trim().to_ascii_lowercase();
+    lower.is_empty()
+        || lower == "status@broadcast"
+        || lower == "0@s.whatsapp.net"
+        || lower.ends_with("@g.us")
+        || lower.ends_with("@broadcast")
+        || lower.ends_with("@newsletter")
 }
 
-fn record_inbound_without_dropping(conn: &rusqlite::Connection, inbound: InboundContact<'_>) {
+fn excluded_contact_peer(remote_jid: Option<&str>, peer: &str) -> bool {
+    remote_jid.is_some_and(excluded_contact_jid) || excluded_contact_jid(peer)
+}
+
+struct ContactEventFields {
+    observed_at: i64,
+    chat_alias: Option<String>,
+}
+
+fn contact_event_fields(event_json: &str, fallback_now: i64) -> ContactEventFields {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(event_json) else {
+        return ContactEventFields {
+            observed_at: fallback_now,
+            chat_alias: None,
+        };
+    };
+    let observed_at = value
+        .get("occurred_at")
+        .and_then(serde_json::Value::as_i64)
+        .unwrap_or(fallback_now);
+    let chat_alias = value
+        .get("metadata")
+        .and_then(|metadata| metadata.get("chat_alias"))
+        .and_then(serde_json::Value::as_str)
+        .map(str::trim)
+        .filter(|alias| alias.ends_with("@lid"))
+        .map(str::to_owned);
+    ContactEventFields {
+        observed_at,
+        chat_alias,
+    }
+}
+
+fn record_inbound_without_dropping(
+    conn: &rusqlite::Connection,
+    inbound: InboundContact<'_>,
+    now: i64,
+) -> TransitionOutcome<()> {
     let org = inbound.org_id.to_string();
     let integration = inbound.integration_id.to_string();
     if let Err(error) = conn.execute_batch("SAVEPOINT inbound_contact") {
         let code = error_code_name(&StoreError::Sqlite(error));
         tracing::warn!(target: "poph_store", %org, %integration, code, "could not open the inbound contact savepoint; the message continues");
-        return;
+        return Ok(());
     }
-    match record_inbound(conn, inbound) {
+    match record_inbound(conn, inbound, now) {
         Ok(_) => {
             if let Err(error) = conn.execute_batch("RELEASE inbound_contact") {
                 let code = error_code_name(&StoreError::Sqlite(error));
-                tracing::warn!(target: "poph_store", %org, %integration, code, "could not release the inbound contact savepoint; the message continues");
+                tracing::warn!(target: "poph_store", %org, %integration, code, "could not release the inbound contact savepoint; the message transaction did not survive");
+                return Err(StoreError::Internal(
+                    "the inbound contact savepoint could not be released".to_owned(),
+                ));
             }
+            Ok(())
         }
         Err(error) => {
             let code = error_code_name(&error);
-            let _ = conn.execute_batch("ROLLBACK TO inbound_contact; RELEASE inbound_contact");
+            if let Err(rollback_error) =
+                conn.execute_batch("ROLLBACK TO inbound_contact; RELEASE inbound_contact")
+            {
+                let rollback_code = error_code_name(&StoreError::Sqlite(rollback_error));
+                tracing::warn!(target: "poph_store", %org, %integration, code, rollback_code, "could not roll back the inbound contact savepoint; the message transaction did not survive");
+                return Err(StoreError::Internal(
+                    "the inbound contact savepoint could not be rolled back".to_owned(),
+                ));
+            }
             tracing::warn!(target: "poph_store", %org, %integration, code, "could not record the inbound contact; the message continues");
+            Ok(())
         }
     }
 }

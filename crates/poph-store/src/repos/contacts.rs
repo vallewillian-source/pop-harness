@@ -2184,6 +2184,7 @@ fn apply_batch(
 pub fn record_inbound(
     conn: &Connection,
     inbound: InboundContact<'_>,
+    now: i64,
 ) -> TransitionOutcome<ContactBatchReport> {
     let text_org = inbound.org_id.to_string();
     let text_integration = inbound.integration_id.to_string();
@@ -2199,13 +2200,7 @@ pub fn record_inbound(
         line_phone: inbound.line_phone.map(str::to_owned),
         observed_at: inbound.observed_at,
     };
-    apply_batch(
-        conn,
-        &text_org,
-        &text_integration,
-        &[observation],
-        inbound.observed_at,
-    )
+    apply_batch(conn, &text_org, &text_integration, &[observation], now)
 }
 
 pub(crate) fn clear_contact_list_for_owner_change(

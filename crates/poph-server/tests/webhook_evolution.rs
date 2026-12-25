@@ -909,12 +909,15 @@ async fn connection_state_updates_integration_without_bumping_version() {
 #[tokio::test(flavor = "multi_thread")]
 async fn image_becomes_attachment_with_blob_on_disk_and_redelivery_does_not_download_again() {
     let c = Scenario::new("imagem").await;
+    let (entered, release) = c.block_next_download("MSG-IMG-1");
     let first = c.deliver(image_event("MSG-IMG-1", "product photo")).await;
     assert_eq!(first.status, StatusCode::OK, "{}", first.raw);
     let message = Scenario::message_id(&first);
     let initial = c.attachments(message);
     assert_eq!(initial.len(), 1);
     assert_eq!(initial[0].media_state, "pending");
+    entered.notified().await;
+    release.notify_one();
     c.wait_downloads(1).await;
 
     let attachments = c.wait_ready(message).await;
@@ -4008,6 +4011,145 @@ async fn v2_p5_closed_before_p_reopens_on_phone_message() {
             "SELECT COUNT(*) FROM audit_log WHERE action = 'reopen' AND entity_id = '{}'",
             target.id
         )),
+        1
+    );
+}
+
+fn contact_counts(c: &Scenario) -> (i64, i64) {
+    (
+        c.count("SELECT COUNT(*) FROM channel_contacts"),
+        c.count("SELECT COUNT(*) FROM org_contacts"),
+    )
+}
+
+fn single_contact_channel(c: &Scenario) -> (String, Option<String>) {
+    rusqlite::Connection::open(c.store.harness_path())
+        .expect("opens the database to check")
+        .query_row(
+            "SELECT external_key, alias FROM channel_contacts",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .expect("reads the channel contact")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn lid_remote_jid_alt_alias_merges_contact_in_both_orders() {
+    let lid = "900000000000001@lid";
+    let lid_first = Scenario::new("lid-alt-lid-first").await;
+    let mut first = text_event("MSG-LID-ALT-1", "first");
+    first["data"]["key"]["remoteJid"] = json!(lid);
+    assert_eq!(lid_first.deliver(first).await.status, StatusCode::OK);
+    assert_eq!(contact_counts(&lid_first), (1, 1));
+    let mut second = text_event("MSG-LID-ALT-2", "second");
+    second["data"]["key"]["remoteJidAlt"] = json!(lid);
+    assert_eq!(lid_first.deliver(second).await.status, StatusCode::OK);
+    assert_eq!(contact_counts(&lid_first), (1, 1));
+    assert_eq!(
+        lid_first.count("SELECT COUNT(*) FROM org_contact_origins"),
+        1
+    );
+    assert_eq!(
+        single_contact_channel(&lid_first),
+        (PHONE.to_owned(), Some(lid.to_owned()))
+    );
+
+    let phone_first = Scenario::new("lid-alt-phone-first").await;
+    let mut second = text_event("MSG-LID-ALT-3", "second");
+    second["data"]["key"]["remoteJidAlt"] = json!(lid);
+    assert_eq!(phone_first.deliver(second).await.status, StatusCode::OK);
+    assert_eq!(contact_counts(&phone_first), (1, 1));
+    let mut first = text_event("MSG-LID-ALT-4", "first");
+    first["data"]["key"]["remoteJid"] = json!(lid);
+    assert_eq!(phone_first.deliver(first).await.status, StatusCode::OK);
+    assert_eq!(contact_counts(&phone_first), (1, 1));
+    assert_eq!(
+        phone_first.count("SELECT COUNT(*) FROM org_contact_origins"),
+        1
+    );
+    assert_eq!(
+        single_contact_channel(&phone_first),
+        (PHONE.to_owned(), Some(lid.to_owned()))
+    );
+    assert_eq!(
+        phone_first
+            .count("SELECT COUNT(*) FROM org_contacts WHERE identity = 'phone:5511999990000'"),
+        1
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn broadcast_jid_message_is_recorded_without_contact() {
+    let c = Scenario::new("broadcast-contact").await;
+    let mut broadcast = text_event("MSG-BROADCAST-1", "broadcast");
+    broadcast["data"]["key"]["remoteJid"] = json!("1700000000000@broadcast");
+    let response = c.deliver(broadcast).await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    assert_eq!(contact_counts(&c), (0, 0));
+    assert_eq!(c.count("SELECT COUNT(*) FROM messages"), 1);
+    assert_eq!(c.count("SELECT COUNT(*) FROM inbox"), 1);
+    assert_eq!(c.count("SELECT COUNT(*) FROM conversations"), 1);
+    assert_eq!(
+        c.count("SELECT COUNT(*) FROM org_events WHERE kind = 'contacts.changed'"),
+        0
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn contacts_changed_rate_window_uses_publication_time() {
+    let c = Scenario::new("contacts-rate").await;
+    for index in 0..3 {
+        let mut message = text_event(&format!("MSG-RATE-HTTP-{index}"), "delayed");
+        message["data"]["messageTimestamp"] = json!(1795177000 + index * 60);
+        let response = c.deliver(message).await;
+        assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
+    }
+    assert_eq!(contact_counts(&c), (1, 1));
+    assert_eq!(
+        c.count("SELECT COUNT(*) FROM org_events WHERE kind = 'contacts.changed'"),
+        1
+    );
+    assert_eq!(
+        c.count(
+            "SELECT COUNT(*) FROM channel_contacts
+              WHERE first_contact_at = 1795177000000
+                AND last_contact_at = 1795177120000"
+        ),
+        1
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn out_of_order_messages_keep_original_contact_dates() {
+    let c = Scenario::new("out-of-order-http").await;
+    let mut newer = text_event_at_ms("MSG-OOO-HTTP-1", "newer", 1795177000000);
+    newer["data"]["pushName"] = json!("Fictitious Newer");
+    assert_eq!(c.deliver(newer).await.status, StatusCode::OK);
+    let mut older = text_event_at_ms("MSG-OOO-HTTP-2", "older", 1795176900000);
+    older["data"]["pushName"] = json!("Fictitious Older");
+    assert_eq!(c.deliver(older).await.status, StatusCode::OK);
+    assert_eq!(contact_counts(&c), (1, 1));
+    assert_eq!(
+        c.count(
+            "SELECT COUNT(*) FROM channel_contacts
+              WHERE first_contact_at = 1795176900000
+                AND last_contact_at = 1795177000000"
+        ),
+        1
+    );
+    assert_eq!(
+        c.count(
+            "SELECT COUNT(*) FROM org_contacts
+              WHERE first_contact_at = 1795176900000
+                AND last_contact_at = 1795177000000"
+        ),
+        1
+    );
+    assert_eq!(
+        c.count(
+            "SELECT COUNT(*) FROM channel_contacts
+              WHERE display_name = 'Fictitious Newer'"
+        ),
         1
     );
 }

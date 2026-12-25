@@ -4,8 +4,9 @@ use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier};
 
 use poph_store::{
-    ContactAccess, ContactListFilter, Direction, IntegrationOwner, NewAgent, NewChannelInboxItem,
-    NewConversation, NewDeviceMessage, NewMessage, NewOrg, Origin, Received, Role, Store,
+    ContactAccess, ContactListFilter, Direction, EVENT_WINDOW_MS, IntegrationOwner, NewAgent,
+    NewChannelInboxItem, NewConversation, NewDeviceMessage, NewMessage, NewOrg, Origin, Received,
+    Role, Store,
 };
 use poph_types::{AgentId, IntegrationId, OrgId};
 use rusqlite::{Connection, OptionalExtension};
@@ -281,6 +282,13 @@ fn contact_events(scenario: &Scenario, org: OrgId) -> Vec<poph_store::OrgEvent> 
         .into_iter()
         .filter(|event| event.kind == poph_store::EVENT_CONTACTS_CHANGED)
         .collect()
+}
+
+fn with_chat_alias(mut item: NewChannelInboxItem, alias: &str) -> NewChannelInboxItem {
+    let mut value: Value = serde_json::from_str(&item.event_json).expect("event json");
+    value["metadata"]["chat_alias"] = Value::String(alias.to_owned());
+    item.event_json = value.to_string();
+    item
 }
 
 #[test]
@@ -1384,6 +1392,457 @@ fn channels_without_the_contacts_capability_are_skipped() {
             ),
         )
         .expect("receives the WhatsApp message");
+    assert_eq!(
+        count(&scenario, "SELECT COUNT(*) FROM channel_contacts", &[]),
+        1
+    );
+    assert_eq!(
+        count(&scenario, "SELECT COUNT(*) FROM org_contacts", &[]),
+        1
+    );
+}
+
+#[test]
+fn remote_jid_alt_alias_merges_lid_and_phone_in_both_orders() {
+    let lid = "900000000000001@lid";
+    let phone = "5511000000056";
+    let phone_jid = format!("{phone}@s.whatsapp.net");
+
+    let first_order = Scenario::new("alt-alias-lid-first");
+    let org = first_order.org("alt-alias-lid-first");
+    let agent = first_order.agent(org, "fictitious-agent");
+    let integration = first_order.company_channel(org, agent, "fictitious-line", None);
+    first_order.advance(T0);
+    first_order
+        .store()
+        .inbox()
+        .receive_from_channel(
+            org,
+            inbound(
+                integration,
+                "MSG-ALT-LID-1",
+                lid,
+                T0,
+                lid,
+                Some("Fictitious Alias"),
+            ),
+        )
+        .expect("receives the LID alone");
+    assert_eq!(
+        count(&first_order, "SELECT COUNT(*) FROM channel_contacts", &[]),
+        1
+    );
+    assert_eq!(
+        count(&first_order, "SELECT COUNT(*) FROM org_contacts", &[]),
+        1
+    );
+    let second_at = T0 + 60_000;
+    first_order.advance(second_at);
+    first_order
+        .store()
+        .inbox()
+        .receive_from_channel(
+            org,
+            with_chat_alias(
+                inbound(
+                    integration,
+                    "MSG-ALT-LID-2",
+                    phone,
+                    second_at,
+                    &phone_jid,
+                    Some("Fictitious Alias"),
+                ),
+                lid,
+            ),
+        )
+        .expect("receives the phone with the LID alias");
+    assert_eq!(
+        count(&first_order, "SELECT COUNT(*) FROM channel_contacts", &[]),
+        1
+    );
+    assert_eq!(
+        count(&first_order, "SELECT COUNT(*) FROM org_contacts", &[]),
+        1
+    );
+    assert_eq!(
+        count(
+            &first_order,
+            "SELECT COUNT(*) FROM org_contact_origins",
+            &[]
+        ),
+        1
+    );
+    assert_eq!(
+        text(
+            &first_order,
+            "SELECT external_key FROM channel_contacts",
+            &[]
+        )
+        .as_deref(),
+        Some(phone)
+    );
+    assert_eq!(
+        text(&first_order, "SELECT alias FROM channel_contacts", &[]).as_deref(),
+        Some(lid)
+    );
+    let identity = format!("phone:{phone}");
+    assert_eq!(
+        text(&first_order, "SELECT identity FROM org_contacts", &[]).as_deref(),
+        Some(identity.as_str())
+    );
+
+    let reverse_order = Scenario::new("alt-alias-phone-first");
+    let org = reverse_order.org("alt-alias-phone-first");
+    let agent = reverse_order.agent(org, "fictitious-agent");
+    let integration = reverse_order.company_channel(org, agent, "fictitious-line", None);
+    reverse_order.advance(T0);
+    reverse_order
+        .store()
+        .inbox()
+        .receive_from_channel(
+            org,
+            with_chat_alias(
+                inbound(
+                    integration,
+                    "MSG-ALT-PHONE-1",
+                    phone,
+                    T0,
+                    &phone_jid,
+                    Some("Fictitious Alias"),
+                ),
+                lid,
+            ),
+        )
+        .expect("receives the phone with the LID alias first");
+    assert_eq!(
+        count(&reverse_order, "SELECT COUNT(*) FROM channel_contacts", &[]),
+        1
+    );
+    assert_eq!(
+        count(&reverse_order, "SELECT COUNT(*) FROM org_contacts", &[]),
+        1
+    );
+    let later = T0 + 60_000;
+    reverse_order.advance(later);
+    reverse_order
+        .store()
+        .inbox()
+        .receive_from_channel(
+            org,
+            inbound(
+                integration,
+                "MSG-ALT-PHONE-2",
+                lid,
+                later,
+                lid,
+                Some("Fictitious Alias"),
+            ),
+        )
+        .expect("receives the LID alone later");
+    assert_eq!(
+        count(&reverse_order, "SELECT COUNT(*) FROM channel_contacts", &[]),
+        1
+    );
+    assert_eq!(
+        count(&reverse_order, "SELECT COUNT(*) FROM org_contacts", &[]),
+        1
+    );
+    assert_eq!(
+        count(
+            &reverse_order,
+            "SELECT COUNT(*) FROM org_contact_origins",
+            &[]
+        ),
+        1
+    );
+    assert_eq!(
+        text(
+            &reverse_order,
+            "SELECT external_key FROM channel_contacts",
+            &[]
+        )
+        .as_deref(),
+        Some(phone)
+    );
+    assert_eq!(
+        text(&reverse_order, "SELECT alias FROM channel_contacts", &[]).as_deref(),
+        Some(lid)
+    );
+    assert_eq!(
+        text(&reverse_order, "SELECT identity FROM org_contacts", &[]).as_deref(),
+        Some(identity.as_str())
+    );
+}
+
+#[test]
+fn broadcast_and_newsletter_do_not_create_contacts_but_keep_messages() {
+    let scenario = Scenario::new("broadcast");
+    let org = scenario.org("broadcast");
+    let agent = scenario.agent(org, "fictitious-agent");
+    let integration = scenario.company_channel(org, agent, "fictitious-line", None);
+    scenario.advance(T0);
+    for (external_id, peer, remote_jid) in [
+        (
+            "MSG-BROADCAST-1",
+            "1700000000000",
+            "1700000000000@broadcast",
+        ),
+        (
+            "MSG-NEWSLETTER-1",
+            "1800000000000",
+            "1800000000000@newsletter",
+        ),
+    ] {
+        let received = scenario
+            .store()
+            .inbox()
+            .receive_from_channel(
+                org,
+                inbound(
+                    integration,
+                    external_id,
+                    peer,
+                    T0,
+                    remote_jid,
+                    Some("Fictitious Broadcast"),
+                ),
+            )
+            .expect("receives the message");
+        assert_eq!(received.situation, Received::New);
+    }
+    assert_eq!(count(&scenario, "SELECT COUNT(*) FROM messages", &[]), 2);
+    assert_eq!(
+        count(&scenario, "SELECT COUNT(*) FROM channel_contacts", &[]),
+        0
+    );
+    assert_eq!(
+        count(&scenario, "SELECT COUNT(*) FROM org_contacts", &[]),
+        0
+    );
+    assert_eq!(contact_events(&scenario, org).len(), 0);
+}
+
+#[test]
+fn contacts_changed_uses_the_publication_clock_not_occurred_at() {
+    let scenario = Scenario::new("publication-window");
+    let org = scenario.org("publication-window");
+    let agent = scenario.agent(org, "fictitious-agent");
+    let integration = scenario.company_channel(org, agent, "fictitious-line", None);
+    let peer = "5511000000121";
+    let remote_jid = format!("{peer}@s.whatsapp.net");
+    scenario.advance(T0);
+    for index in 0..3 {
+        let occurred_at = T0 + i64::from(index) * 60_000;
+        scenario
+            .store()
+            .inbox()
+            .receive_from_channel(
+                org,
+                inbound(
+                    integration,
+                    &format!("MSG-RATE-{index}"),
+                    peer,
+                    occurred_at,
+                    &remote_jid,
+                    Some("Fictitious Rate"),
+                ),
+            )
+            .expect("receives the message");
+    }
+    let events = contact_events(&scenario, org);
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].created_at, T0);
+    assert_eq!(
+        number(
+            &scenario,
+            "SELECT first_contact_at FROM channel_contacts",
+            &[]
+        ),
+        Some(T0)
+    );
+    assert_eq!(
+        number(
+            &scenario,
+            "SELECT last_contact_at FROM channel_contacts",
+            &[]
+        ),
+        Some(T0 + 120_000)
+    );
+
+    let next_publication = T0 + EVENT_WINDOW_MS;
+    scenario.advance(next_publication);
+    scenario
+        .store()
+        .inbox()
+        .receive_from_channel(
+            org,
+            inbound(
+                integration,
+                "MSG-RATE-3",
+                peer,
+                T0 + 180_000,
+                &remote_jid,
+                Some("Fictitious Rate"),
+            ),
+        )
+        .expect("receives the message after the window");
+    let events = contact_events(&scenario, org);
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[1].created_at, next_publication);
+    assert_eq!(
+        number(
+            &scenario,
+            "SELECT last_contact_at FROM channel_contacts",
+            &[]
+        ),
+        Some(T0 + 180_000)
+    );
+}
+
+#[test]
+fn out_of_order_messages_keep_real_contact_dates_and_newest_name() {
+    let scenario = Scenario::new("out-of-order");
+    let org = scenario.org("out-of-order");
+    let agent = scenario.agent(org, "fictitious-agent");
+    let integration = scenario.company_channel(org, agent, "fictitious-line", None);
+    let peer = "5511000000131";
+    let remote_jid = format!("{peer}@s.whatsapp.net");
+    scenario.advance(T0);
+    scenario
+        .store()
+        .inbox()
+        .receive_from_channel(
+            org,
+            inbound(
+                integration,
+                "MSG-OOO-NEWER",
+                peer,
+                T0 + 120_000,
+                &remote_jid,
+                Some("Fictitious Newer"),
+            ),
+        )
+        .expect("receives the newer message first");
+    scenario.advance(T0 + 1_000);
+    scenario
+        .store()
+        .inbox()
+        .receive_from_channel(
+            org,
+            inbound(
+                integration,
+                "MSG-OOO-OLDER",
+                peer,
+                T0 - 60_000,
+                &remote_jid,
+                Some("Fictitious Older"),
+            ),
+        )
+        .expect("receives the older message later");
+    assert_eq!(
+        count(&scenario, "SELECT COUNT(*) FROM channel_contacts", &[]),
+        1
+    );
+    assert_eq!(
+        count(&scenario, "SELECT COUNT(*) FROM org_contacts", &[]),
+        1
+    );
+    assert_eq!(
+        number(
+            &scenario,
+            "SELECT first_contact_at FROM channel_contacts",
+            &[]
+        ),
+        Some(T0 - 60_000)
+    );
+    assert_eq!(
+        number(
+            &scenario,
+            "SELECT last_contact_at FROM channel_contacts",
+            &[]
+        ),
+        Some(T0 + 120_000)
+    );
+    assert_eq!(
+        number(&scenario, "SELECT first_contact_at FROM org_contacts", &[]),
+        Some(T0 - 60_000)
+    );
+    assert_eq!(
+        number(&scenario, "SELECT last_contact_at FROM org_contacts", &[]),
+        Some(T0 + 120_000)
+    );
+    assert_eq!(
+        text(&scenario, "SELECT display_name FROM channel_contacts", &[]).as_deref(),
+        Some("Fictitious Newer")
+    );
+    assert_eq!(contact_events(&scenario, org).len(), 1);
+}
+
+#[test]
+fn external_rollback_fails_the_delivery_and_redelivery_enters_after_the_cause_is_gone() {
+    let scenario = Scenario::new("external-rollback");
+    let org = scenario.org("external-rollback");
+    let agent = scenario.agent(org, "fictitious-agent");
+    let integration = scenario.company_channel(org, agent, "fictitious-line", None);
+    let peer = "5511000000141";
+    let remote_jid = format!("{peer}@s.whatsapp.net");
+    scenario.advance(T0);
+    {
+        let conn = scenario.db();
+        conn.execute_batch(
+            "CREATE TRIGGER rollback_org_contact BEFORE INSERT ON org_contacts
+             BEGIN
+                 SELECT RAISE(ROLLBACK, 'fictitious rollback');
+             END;",
+        )
+        .expect("creates the rollback trigger");
+    }
+    let first = scenario.store().inbox().receive_from_channel(
+        org,
+        inbound(
+            integration,
+            "MSG-ROLLBACK-1",
+            peer,
+            T0,
+            &remote_jid,
+            Some("Fictitious Rollback"),
+        ),
+    );
+    assert!(first.is_err());
+    assert_eq!(count(&scenario, "SELECT COUNT(*) FROM messages", &[]), 0);
+    assert_eq!(
+        count(&scenario, "SELECT COUNT(*) FROM channel_contacts", &[]),
+        0
+    );
+    assert_eq!(
+        count(&scenario, "SELECT COUNT(*) FROM org_contacts", &[]),
+        0
+    );
+    assert_eq!(count(&scenario, "SELECT COUNT(*) FROM inbox", &[]), 0);
+
+    scenario
+        .db()
+        .execute_batch("DROP TRIGGER rollback_org_contact;")
+        .expect("drops the rollback trigger");
+    let retry_at = T0 + HOUR;
+    scenario.advance(retry_at);
+    let second = scenario
+        .store()
+        .inbox()
+        .receive_from_channel(
+            org,
+            inbound(
+                integration,
+                "MSG-ROLLBACK-1",
+                peer,
+                retry_at,
+                &remote_jid,
+                Some("Fictitious Rollback"),
+            ),
+        )
+        .expect("the redelivery enters after the cause is gone");
+    assert_eq!(second.situation, Received::New);
+    assert_eq!(count(&scenario, "SELECT COUNT(*) FROM messages", &[]), 1);
     assert_eq!(
         count(&scenario, "SELECT COUNT(*) FROM channel_contacts", &[]),
         1
