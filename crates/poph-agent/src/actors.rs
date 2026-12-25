@@ -78,6 +78,7 @@ struct Entry {
     id: u64,
     tx: mpsc::Sender<Task>,
     pending: Arc<AtomicUsize>,
+    handle: Option<tokio::task::JoinHandle<()>>,
 }
 
 struct Internal {
@@ -146,8 +147,35 @@ impl Actors {
         self.internal.pending_totais() == 0
     }
 
-    pub fn shutdown(&self) {
-        self.internal.lock().clear();
+    pub async fn shutdown(&self, limit: Duration) -> bool {
+        let entries: Vec<Entry> = {
+            let mut map = self.internal.lock();
+            map.drain().map(|(_, entry)| entry).collect()
+        };
+        let mut handles = Vec::new();
+        for entry in entries {
+            drop(entry.tx);
+            if let Some(handle) = entry.handle {
+                handles.push(handle);
+            }
+        }
+        let deadline = tokio::time::Instant::now() + limit;
+        let mut graceful = true;
+        let mut remaining = Vec::new();
+        for mut handle in handles {
+            let wait = deadline.saturating_duration_since(tokio::time::Instant::now());
+            if wait.is_zero() || tokio::time::timeout(wait, &mut handle).await.is_err() {
+                graceful = false;
+                handle.abort();
+                remaining.push(handle);
+            }
+        }
+        for handle in remaining {
+            let _ = handle.await;
+        }
+        self.internal.live.store(0, Ordering::SeqCst);
+        self.internal.metrics.actors_live.set(0);
+        graceful
     }
 }
 
@@ -221,22 +249,23 @@ impl Internal {
         let pending = Arc::new(AtomicUsize::new(1));
         tx.try_send(task).map_err(|_| AgentError::ActorClosed)?;
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        self.metrics.events_delivered.increment(1);
+        let live = self.live.fetch_add(1, Ordering::AcqRel) + 1;
+        self.metrics.actors_live.set(live);
+        let internal = Arc::clone(self);
+        let running_pending = Arc::clone(&pending);
+        let handle = tokio::spawn(async move {
+            internal.run(key, id, rx, running_pending).await;
+        });
         map.insert(
             key,
             Entry {
                 id,
                 tx,
                 pending: Arc::clone(&pending),
+                handle: Some(handle),
             },
         );
-        self.metrics.events_delivered.increment(1);
-        let live = self.live.fetch_add(1, Ordering::AcqRel) + 1;
-        self.metrics.actors_live.set(live);
-
-        let internal = Arc::clone(self);
-        drop(tokio::spawn(async move {
-            internal.run(key, id, rx, pending).await;
-        }));
         Ok(())
     }
 

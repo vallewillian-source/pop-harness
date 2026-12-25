@@ -6,9 +6,12 @@ from the PRD (§7.4, §8.4, §10, §15) or from POP Atende.
 ## Precedence
 
 From weakest to strongest: **default < TOML file < environment variable**. In managed mode
-(`poph serve --managed`) the saved model settings in `managed.json` sit between the defaults and the TOML file:
-**default < saved < TOML file < environment variable**. A value from the file or from the environment wins over
-the saved one and is read-only for the Console.
+(`poph serve --managed`) the saved model settings in `managed.json` are a saved layer for the default `[llm]`
+endpoint, resolved per field as **default < saved < TOML file < environment variable**: a `llm.url_base` or
+`llm.model` absent from the file and the environment is filled from the saved settings, while a value present
+in the file or environment wins and is reported as read-only. The file and environment are still validated as
+a configuration, except that an incomplete `llm.url_base`/`llm.model` pair is completed from the saved layer
+before the combined endpoint is validated.
 
 File, in search order:
 1. `--config <file>` (applies to any command);
@@ -728,16 +731,25 @@ At startup, before opening the databases:
 7. **Saved model settings and in-process reload.** In managed mode `managed.json` may also carry `model` with
    `url_base`, `model` and `encrypted_key`. The key is stored only as the hex encoding of the AES-256-GCM blob
    produced by the managed cipher key; the plaintext key is never written to a file, returned by an API or
-   logged. Precedence for the default `[llm]` endpoint is default < saved < file < environment: a `url_base` or
-   `model` set in `poph.toml` or by `POPH_LLM_URL_BASE`/`POPH_LLM_MODEL`, and a key set in the variable named by
-   `llm.key_env`, win over the saved values and are reported as read-only. Saving a new model validates the
-   candidate, persists it and reloads the server in the same process: the running server stops accepting new
-   connections, waits for in-flight HTTP requests, finishes in-flight turns and the current outbound send, and
-   leaves pending inbox items and outbox items in the databases; the new server reuses the same store, managed
-   lock and migrated databases without running migrations or creating a second lock. If the candidate fails to
-   resolve, bind or assemble, the previous saved settings are restored on disk and in memory, the previous
-   server starts again, and the sanitized reason is recorded in the reload status and the log. Without
-   `--managed` nothing is saved or reloaded.
+   logged. Precedence for the default `[llm]` endpoint is resolved per field as default < saved < file <
+   environment: a `url_base` or `model` set in `poph.toml` or by `POPH_LLM_URL_BASE`/`POPH_LLM_MODEL` wins over
+   the saved value and is read-only; the missing saved field fills the other side of the pair before the
+   combined endpoint is validated. A key set in the environment variable named by `llm.key_env` wins over the
+   saved key and is read-only; without that variable the decrypted saved key is used.
+   Saving a new model does not write it immediately. The candidate is validated (configuration rules, URL
+   parsing and API-key header compatibility), assembled, bound and passed through the fallible startup recovery
+   before it is written to `managed.json`; the write happens on confirmation under the managed write lock and
+   preserves token entries appended concurrently. Only then is the server reloaded in the same process: it
+   stops accepting new connections, signals open event subscriptions (organization events and site events) to
+   end, and lets finite HTTP responses finish; the turn dispatcher stops and in-flight Flow turns, site turns,
+   adapter turns and the current outbound send are awaited. Its drain deadline is the larger of 180 s and
+   `llm.timeout_seconds` + 30 s; if it expires the remaining workers are aborted and joined before restarting.
+   Pending inbox items, outbox items and site/adapter turn rows stay in the databases, and the new server reuses
+   the same store, managed lock and migrated databases without running migrations or creating a second lock.
+   If validation, assembly, binding, startup recovery or the confirmation write fails, the candidate is never
+   written, the previous settings stay on disk and in memory, the previous server starts again, and the
+   sanitized reason is recorded in the reload status and the log. Without `--managed` nothing is saved or
+   reloaded.
 
 The path resolution for `data.directory` follows the Configuration precedence. `poph doctor` reports the
 environment variable as set when `secrets/cipher.key` supplies the cipher key, and warns while

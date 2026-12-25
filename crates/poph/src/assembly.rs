@@ -442,6 +442,44 @@ mod tests {
     }
 
     #[test]
+    fn dropping_assembly_releases_the_engine_and_flow() {
+        let folder = dir("weak-engine");
+        let store = store(&folder);
+        let mut config = HarnessConfig::default();
+        config.data.directory = folder.join("data");
+        config.llm.url_base = "http://127.0.0.1:9/v1".to_owned();
+        config.llm.model = "test-model".to_owned();
+        config.validate().expect("valid configuration");
+        let environment =
+            crate::config::Environment::from([("LLM_API_KEY".to_owned(), "test-key".to_owned())]);
+        let metrics = Metrics::own(BaseMetrics::register(&Registry::new()).expect("base metrics"));
+        let assembly = assemble(
+            &config,
+            store,
+            Keys {
+                llm: Secret::new("test-key".to_owned()),
+                jev: None,
+            },
+            metrics,
+            ProcessFlows::default(),
+            &environment,
+        )
+        .expect("assembles");
+        let engine_weak = Arc::downgrade(&assembly.engine);
+        let flow_weak = assembly.flow.downgrade();
+        drop(assembly);
+        assert!(
+            flow_weak.upgrade().is_none(),
+            "the drained flow must not retain the assembly"
+        );
+        assert!(
+            engine_weak.upgrade().is_none(),
+            "the engine must be released after the assembly is dropped"
+        );
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
     fn unconfigured_default_is_skipped_and_named_provider_assembles() {
         let folder = dir("unconfigured-default");
         let store = store(&folder);

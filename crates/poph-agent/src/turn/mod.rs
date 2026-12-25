@@ -3532,7 +3532,7 @@ impl TurnEngine {
 
 pub struct TurnProcessor {
     engine: Arc<TurnEngine>,
-    flow: Arc<std::sync::OnceLock<Flow>>,
+    flow: Arc<std::sync::OnceLock<crate::entry_output::WeakFlow>>,
 }
 
 impl TurnProcessor {
@@ -3544,7 +3544,7 @@ impl TurnProcessor {
     }
 
     pub fn attach_io(&self, flow: Flow) {
-        let _ = self.flow.set(flow);
+        let _ = self.flow.set(flow.downgrade());
     }
 
     pub fn engine(&self) -> &Arc<TurnEngine> {
@@ -3557,7 +3557,7 @@ impl Processor for TurnProcessor {
         let engine = Arc::clone(&self.engine);
         let flow = self.flow.get().cloned();
         Box::pin(async move {
-            let Some(flow) = flow else {
+            let Some(flow) = flow.and_then(|weak| weak.upgrade()) else {
                 return Err(AgentError::Internal(
                     "turn processor without a flow attached (ligar_fluxo was not called)"
                         .to_owned(),

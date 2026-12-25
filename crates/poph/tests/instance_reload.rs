@@ -1,5 +1,5 @@
 use std::fs;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -40,6 +40,12 @@ fn temp_root(label: &str) -> PathBuf {
     ));
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&root).expect("creates the test folder");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o700))
+            .expect("protects the test folder");
+    }
     root
 }
 
@@ -48,6 +54,7 @@ struct Seeded {
     org: OrgId,
     integration: IntegrationId,
     conversation: ConversationId,
+    site_conversation: ConversationId,
 }
 
 fn seed_database(root: &Path, label: &str) -> Seeded {
@@ -71,7 +78,6 @@ fn seed_database(root: &Path, label: &str) -> Seeded {
             NewAgent {
                 name: "Assistant".to_owned(),
                 slug: "assistant".to_owned(),
-                model: "test-model".to_owned(),
                 ..Default::default()
             },
         )
@@ -108,11 +114,16 @@ fn seed_database(root: &Path, label: &str) -> Seeded {
         )
         .expect("creates the conversation")
         .id;
+    let (site_conversation, _) = store
+        .site_chat()
+        .create(org, agent, "site-visitor".to_owned())
+        .expect("creates the site conversation");
     drop(store);
     Seeded {
         org,
         integration,
         conversation,
+        site_conversation,
     }
 }
 
@@ -192,6 +203,7 @@ impl SendGate {
 struct FakeLlm {
     reply: String,
     calls: Arc<AtomicUsize>,
+    requests: Arc<Mutex<Vec<Value>>>,
     gate: Option<Arc<SendGate>>,
 }
 
@@ -200,6 +212,7 @@ impl FakeLlm {
         let llm = FakeLlm {
             reply: reply.to_owned(),
             calls: Arc::new(AtomicUsize::new(0)),
+            requests: Arc::new(Mutex::new(Vec::new())),
             gate,
         };
         let router = Router::new()
@@ -219,6 +232,20 @@ impl FakeLlm {
     fn calls(&self) -> usize {
         self.calls.load(Ordering::SeqCst)
     }
+
+    fn requests(&self) -> Vec<Value> {
+        self.requests
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .clone()
+    }
+
+    fn models(&self) -> Vec<String> {
+        self.requests()
+            .iter()
+            .filter_map(|request| request["model"].as_str().map(str::to_owned))
+            .collect()
+    }
 }
 
 async fn models_response() -> axum::Json<Value> {
@@ -227,7 +254,12 @@ async fn models_response() -> axum::Json<Value> {
 
 async fn chat_handler(State(llm): State<FakeLlm>, body: String) -> Response {
     let index = llm.calls.fetch_add(1, Ordering::SeqCst);
-    let _ = body;
+    if let Ok(value) = serde_json::from_str::<Value>(&body) {
+        llm.requests
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .push(value);
+    }
     if let Some(gate) = &llm.gate
         && gate.holds(index)
     {
@@ -304,6 +336,13 @@ impl FakeEvolution {
             .unwrap_or_else(|poison| poison.into_inner())
             .clone()
     }
+
+    fn registration_count(&self) -> usize {
+        self.registrations
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .len()
+    }
 }
 
 async fn evolution_send(
@@ -345,13 +384,13 @@ async fn evolution_send(
 
 async fn evolution_set_webhook(
     State(evo): State<FakeEvolution>,
-    AxumPath(_instance): AxumPath<String>,
+    AxumPath(instance): AxumPath<String>,
     axum::Json(body): axum::Json<Value>,
 ) -> Response {
     evo.registrations
         .lock()
         .unwrap_or_else(|poison| poison.into_inner())
-        .push(body);
+        .push(json!({"instance": instance, "body": body}));
     (
         StatusCode::OK,
         axum::Json(json!({"webhook": {"enabled": true}})),
@@ -375,6 +414,7 @@ struct TestServer {
     reader: Option<thread::JoinHandle<()>>,
     control: PathBuf,
     client: Client,
+    keep_root: bool,
 }
 
 impl TestServer {
@@ -430,6 +470,7 @@ impl TestServer {
             reader: Some(reader),
             control,
             client,
+            keep_root: false,
         }
     }
 
@@ -528,13 +569,27 @@ impl TestServer {
             "model": model,
             "api_key": api_key,
         });
-        let temp = self.root.join(format!("control.tmp-{seq}"));
-        fs::write(
-            &temp,
-            serde_json::to_string(&payload).expect("encodes control"),
+        let temp = self.root.join(format!(".control.tmp-{seq}"));
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options.open(&temp).expect("creates the control file");
+        file.write_all(
+            serde_json::to_string(&payload)
+                .expect("encodes control")
+                .as_bytes(),
         )
         .expect("writes control file");
+        file.sync_all().expect("syncs control file");
         fs::rename(&temp, &self.control).expect("replaces control file");
+    }
+
+    fn close_stdin(&mut self) {
+        drop(self.child.stdin.take());
     }
 
     async fn wait_applied(&mut self, generation: u64) {
@@ -633,11 +688,13 @@ impl TestServer {
     }
 
     fn stop(mut self) -> String {
-        drop(self.child.stdin.take());
+        self.close_stdin();
         let status = self.wait_exit(Duration::from_secs(20));
         if let Some(reader) = self.reader.take() {
             let _ = reader.join();
         }
+        let _ = fs::remove_file(&self.control);
+        self.keep_root = true;
         let logs = self.log_text();
         assert!(
             status.success(),
@@ -653,6 +710,9 @@ impl Drop for TestServer {
         let _ = self.child.wait();
         if let Some(reader) = self.reader.take() {
             let _ = reader.join();
+        }
+        if !self.keep_root {
+            let _ = fs::remove_dir_all(&self.root);
         }
     }
 }
@@ -687,6 +747,7 @@ where
     panic!("timed out waiting for {label}");
 }
 
+#[cfg(target_os = "linux")]
 fn read_status_field(pid: u32, field: &str) -> u64 {
     let text = fs::read_to_string(format!("/proc/{pid}/status")).expect("reads proc status");
     for line in text.lines() {
@@ -698,10 +759,12 @@ fn read_status_field(pid: u32, field: &str) -> u64 {
     0
 }
 
+#[cfg(target_os = "linux")]
 fn status_rss_kb(pid: u32) -> u64 {
     read_status_field(pid, "VmRSS:")
 }
 
+#[cfg(target_os = "linux")]
 fn status_threads(pid: u32) -> u64 {
     read_status_field(pid, "Threads:")
 }
@@ -811,6 +874,8 @@ async fn message_arriving_during_reload_is_processed_once() {
     server.wait_down().await;
 
     let arriving = text_event("MSG-DURING-2", "message during reload");
+    let (attempted_tx, attempted_rx) = tokio::sync::oneshot::channel();
+    let attempted_tx = Arc::new(Mutex::new(Some(attempted_tx)));
     let delivery = tokio::spawn({
         let client = server.client.clone();
         let url = format!(
@@ -820,6 +885,7 @@ async fn message_arriving_during_reload_is_processed_once() {
         let body = arriving.clone();
         async move {
             let deadline = Instant::now() + Duration::from_secs(30);
+            let mut failed_once = false;
             loop {
                 match client
                     .post(&url)
@@ -831,14 +897,40 @@ async fn message_arriving_during_reload_is_processed_once() {
                     Ok(response) if response.status().is_success() => return response.status(),
                     Ok(response) if response.status().is_server_error() => {
                         assert!(Instant::now() < deadline, "webhook kept failing");
+                        if !failed_once {
+                            failed_once = true;
+                            if let Some(sender) = attempted_tx
+                                .lock()
+                                .unwrap_or_else(|poison| poison.into_inner())
+                                .take()
+                            {
+                                let _ = sender.send(());
+                            }
+                        }
                     }
                     Ok(response) => panic!("webhook answered {}", response.status()),
-                    Err(error) => assert!(Instant::now() < deadline, "webhook refused: {error}"),
+                    Err(error) => {
+                        assert!(Instant::now() < deadline, "webhook refused: {error}");
+                        if !failed_once {
+                            failed_once = true;
+                            if let Some(sender) = attempted_tx
+                                .lock()
+                                .unwrap_or_else(|poison| poison.into_inner())
+                                .take()
+                            {
+                                let _ = sender.send(());
+                            }
+                        }
+                    }
                 }
                 tokio::time::sleep(Duration::from_millis(10)).await;
             }
         }
     });
+    tokio::time::timeout(Duration::from_secs(20), attempted_rx)
+        .await
+        .expect("the delivery was attempted while the server was down")
+        .expect("the delivery attempt signal arrived");
     gate.release();
     server.wait_applied(2).await;
     server.wait_healthy().await;
@@ -964,10 +1056,11 @@ async fn evolution_integration_and_webhook_registration_survive_reload() {
     wait_until(
         "the initial webhook registration",
         Duration::from_secs(20),
-        || !evo.registrations().is_empty(),
+        || evo.registration_count() >= 1,
     )
     .await;
-    let first_registration = evo.registrations().remove(0);
+    let before = evo.registration_count();
+    let first_registration = evo.registrations()[before - 1].clone();
     server
         .deliver_until_accepted(seeded.org, &text_event("MSG-EVO-1", "before reload"))
         .await;
@@ -982,12 +1075,12 @@ async fn evolution_integration_and_webhook_registration_survive_reload() {
     server.wait_applied(2).await;
     server.wait_healthy().await;
     wait_until(
-        "the webhook registration after the reload",
+        "a new webhook registration after the reload",
         Duration::from_secs(20),
-        || !evo.registrations().is_empty(),
+        || evo.registration_count() > before,
     )
     .await;
-    let second_registration = evo.registrations().remove(0);
+    let second_registration = evo.registrations()[before].clone();
     assert_eq!(
         first_registration, second_registration,
         "the webhook registration keeps the address and secret across reloads"
@@ -996,14 +1089,16 @@ async fn evolution_integration_and_webhook_registration_survive_reload() {
         "http://127.0.0.1:{port}/webhook/evolution/{}/{INSTANCE}",
         seeded.org
     );
-    let registration_text = second_registration.to_string();
-    assert!(
-        registration_text.contains(&expected_url),
-        "registration lost the callback address: {registration_text}"
+    assert_eq!(second_registration["instance"], json!(INSTANCE));
+    assert_eq!(
+        second_registration["body"]["webhook"]["url"],
+        json!(expected_url),
+        "registration lost the callback address: {second_registration}"
     );
-    assert!(
-        registration_text.contains(WEBHOOK_SECRET) || second_registration.get("webhook").is_some(),
-        "registration payload: {registration_text}"
+    assert_eq!(
+        second_registration["body"]["webhook"]["headers"][SECRET_HEADER],
+        json!(WEBHOOK_SECRET),
+        "registration header must carry the exact webhook secret: {second_registration}"
     );
 
     server
@@ -1038,7 +1133,9 @@ async fn ten_consecutive_reloads_keep_one_lock_and_stable_resources() {
     let (llm_url, llm) = FakeLlm::start("answer after reloads", None).await;
     let mut server = TestServer::spawn(&root, port, &[]);
     server.wait_healthy().await;
+    #[cfg(target_os = "linux")]
     let mut baseline_rss = 0u64;
+    #[cfg(target_os = "linux")]
     let mut baseline_threads = 0u64;
     for index in 0..10u32 {
         server.save(
@@ -1049,25 +1146,31 @@ async fn ten_consecutive_reloads_keep_one_lock_and_stable_resources() {
         );
         server.wait_applied(u64::from(index) + 1).await;
         server.wait_healthy().await;
+        #[cfg(target_os = "linux")]
         if index == 1 {
             baseline_rss = status_rss_kb(server.child.id());
             baseline_threads = status_threads(server.child.id());
         }
     }
-    let final_rss = status_rss_kb(server.child.id());
-    let final_threads = status_threads(server.child.id());
-    println!(
-        "reload footprint: baseline rss={baseline_rss} kB threads={baseline_threads}; final rss={final_rss} kB threads={final_threads}"
-    );
-    assert!(baseline_rss > 0 && baseline_threads > 0);
-    assert!(
-        final_threads <= baseline_threads + 1,
-        "threads grew across reloads: baseline {baseline_threads}, final {final_threads}"
-    );
-    assert!(
-        final_rss <= baseline_rss + 64 * 1024,
-        "memory grew across reloads: baseline {baseline_rss} kB, final {final_rss} kB"
-    );
+    #[cfg(target_os = "linux")]
+    {
+        let final_rss = status_rss_kb(server.child.id());
+        let final_threads = status_threads(server.child.id());
+        println!(
+            "reload footprint: baseline rss={baseline_rss} kB threads={baseline_threads}; final rss={final_rss} kB threads={final_threads}"
+        );
+        assert!(baseline_rss > 0 && baseline_threads > 0);
+        assert!(
+            final_threads <= baseline_threads + 1,
+            "threads grew across reloads: baseline {baseline_threads}, final {final_threads}"
+        );
+        assert!(
+            final_rss <= baseline_rss + 64 * 1024,
+            "memory grew across reloads: baseline {baseline_rss} kB, final {final_rss} kB"
+        );
+    }
+    #[cfg(not(target_os = "linux"))]
+    println!("reload footprint sampling skipped on this platform");
 
     let lock_probe = Command::new(env!("CARGO_BIN_EXE_poph"))
         .args(["serve", "--config", "poph.toml", "--managed"])
@@ -1257,6 +1360,17 @@ async fn key_never_appears_in_logs_files_or_responses() {
             .mode()
             & 0o777;
         assert_eq!(mode, 0o600);
+        let control_mode = fs::metadata(root.join("control.json"))
+            .expect("stat control")
+            .permissions()
+            .mode()
+            & 0o777;
+        assert_eq!(
+            control_mode, 0o600,
+            "the synthetic key file must be private"
+        );
+        let root_mode = fs::metadata(&root).expect("stat root").permissions().mode() & 0o777;
+        assert_eq!(root_mode, 0o700, "the test root must be private");
     }
     let response = server
         .client
@@ -1297,5 +1411,373 @@ async fn key_never_appears_in_logs_files_or_responses() {
         !logs.contains(rejected),
         "the rejected key leaked on stop: {logs}"
     );
+    let _ = fs::remove_dir_all(&root);
+}
+
+fn append_config_llm_url(root: &Path, url_base: &str) {
+    let path = root.join("poph.toml");
+    let mut text = fs::read_to_string(&path).expect("reads config");
+    text.push_str(&format!("\n[llm]\nurl_base = \"{url_base}\"\n"));
+    fs::write(&path, text).expect("writes config");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn reload_completes_with_open_event_subscriptions() {
+    let root = temp_root("sse");
+    let port = free_port();
+    let seeded = seed_database(&root, "sse");
+    let (evo_url, evo) = FakeEvolution::start(None).await;
+    write_config(&root, port, &seeded, Some(&evo_url));
+    let (llm_url, llm) = FakeLlm::start("reply after sse reload", None).await;
+    let mut server = TestServer::spawn(&root, port, &[]);
+    server.wait_healthy().await;
+    server.save(&llm_url, "model-a", Some("key-a"), 1);
+    server.wait_applied(1).await;
+    let token = fs::read_to_string(root.join("data/first-admin-token"))
+        .expect("reads the token")
+        .trim()
+        .to_owned();
+    let org_events = server
+        .client
+        .get(format!(
+            "http://127.0.0.1:{port}/admin/v1/orgs/{}/events?from=head",
+            seeded.org
+        ))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .expect("opens the organization events stream");
+    assert_eq!(org_events.status().as_u16(), 200);
+    let site_events = server
+        .client
+        .get(format!(
+            "http://127.0.0.1:{port}/admin/v1/orgs/{}/site-conversations/{}/events/stream?after=0",
+            seeded.org, seeded.site_conversation
+        ))
+        .bearer_auth(&token)
+        .send()
+        .await
+        .expect("opens the site events stream");
+    assert_eq!(site_events.status().as_u16(), 200);
+
+    server.save(&llm_url, "model-b", Some("key-a"), 2);
+    tokio::time::timeout(Duration::from_secs(25), server.wait_applied(2))
+        .await
+        .expect("reload must finish with open subscriptions");
+    server.wait_healthy().await;
+    drop(org_events);
+    drop(site_events);
+
+    server
+        .deliver_until_accepted(seeded.org, &text_event("MSG-SSE-1", "after sse reload"))
+        .await;
+    wait_until(
+        "the reply after reloading with open subscriptions",
+        Duration::from_secs(20),
+        || sends_text(&evo).len() == 1,
+    )
+    .await;
+    assert_eq!(llm.calls(), 1);
+    server.stop();
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn shutdown_during_rejection_keeps_the_confirmed_configuration() {
+    let root = temp_root("shutdown-rejection");
+    let port = free_port();
+    let seeded = seed_database(&root, "shutdown-rejection");
+    let (evo_url, evo) = FakeEvolution::start(None).await;
+    write_config(&root, port, &seeded, Some(&evo_url));
+    let gate = SendGate::new(true);
+    let (llm_url, llm) = FakeLlm::start("reply one", Some(Arc::clone(&gate))).await;
+    let (_, llm_two) = FakeLlm::start("reply two", None).await;
+    let mut server = TestServer::spawn(&root, port, &[]);
+    server.wait_healthy().await;
+    server.save(&llm_url, "model-one", Some("key-one"), 1);
+    server.wait_applied(1).await;
+    server.wait_healthy().await;
+    let good_raw = server.managed_raw();
+
+    server
+        .deliver_until_accepted(seeded.org, &text_event("MSG-SHUTDOWN-1", "held question"))
+        .await;
+    tokio::time::timeout(Duration::from_secs(20), gate.wait_entered())
+        .await
+        .expect("the model request started");
+    server.save("ftp://bad.example/v1", "bad-model", Some("bad-key"), 2);
+    server.wait_down().await;
+    server.close_stdin();
+    gate.release();
+    let logs = server.stop();
+    assert!(
+        !logs.lines().any(|line| {
+            line.contains("instance settings applied; server restarted")
+                && line.contains("generation=2")
+        }),
+        "the unconfirmed candidate was applied: {logs}"
+    );
+    assert_eq!(
+        server_managed_raw(&root),
+        good_raw,
+        "shutdown during rejection must leave the confirmed configuration on disk"
+    );
+    assert!(!server_managed_raw(&root).contains("bad-model"));
+
+    let mut restarted = TestServer::spawn(&root, port, &[]);
+    restarted.wait_healthy().await;
+    restarted
+        .deliver_until_accepted(seeded.org, &text_event("MSG-SHUTDOWN-2", "after restart"))
+        .await;
+    wait_until(
+        "both messages answered after restart",
+        Duration::from_secs(20),
+        || sends_text(&evo).len() == 2,
+    )
+    .await;
+    assert_eq!(llm.calls(), 2, "the old model answered both messages");
+    assert_eq!(llm_two.calls(), 0, "the rejected model was never called");
+    let restarted_logs = restarted.stop();
+    assert!(
+        !restarted_logs.contains("bad-key") && !restarted_logs.contains("key-one"),
+        "{restarted_logs}"
+    );
+    let _ = fs::remove_dir_all(&root);
+}
+
+fn server_managed_raw(root: &Path) -> String {
+    fs::read_to_string(root.join("data/managed.json")).expect("reads managed.json")
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn confirmation_disk_failure_rolls_back_without_applying() {
+    let root = temp_root("confirm-failure");
+    let port = free_port();
+    let seeded = seed_database(&root, "confirm-failure");
+    let (evo_url, evo) = FakeEvolution::start(None).await;
+    write_config(&root, port, &seeded, Some(&evo_url));
+    let (llm_url, llm) = FakeLlm::start("reply one", None).await;
+    let (llm_two_url, llm_two) = FakeLlm::start("reply two", None).await;
+    let mut server = TestServer::spawn(&root, port, &[]);
+    server.wait_healthy().await;
+    server.save(&llm_url, "model-one", Some("key-one"), 1);
+    server.wait_applied(1).await;
+    server.wait_healthy().await;
+    let good_raw = server.managed_raw();
+    let managed = root.join("data/managed.json");
+    let backup = root.join("data/managed.json.bak");
+    fs::rename(&managed, &backup).expect("renames managed.json");
+    fs::create_dir(&managed).expect("blocks managed.json");
+
+    server.save(&llm_two_url, "model-two", Some("key-two"), 2);
+    server.wait_rollback(2).await;
+    server.wait_healthy().await;
+    let logs = server.log_text();
+    let rollback_line = logs
+        .lines()
+        .find(|line| {
+            line.contains("instance settings rejected; previous settings restored")
+                && line.contains("generation=2")
+        })
+        .expect("rollback log line");
+    assert!(
+        rollback_line.contains("managed.json"),
+        "the disk reason is recorded: {rollback_line}"
+    );
+    assert!(!rollback_line.contains("key-two"), "{rollback_line}");
+    assert!(
+        !logs.lines().any(|line| {
+            line.contains("instance settings applied; server restarted")
+                && line.contains("generation=2")
+        }),
+        "disk failure must not announce success: {logs}"
+    );
+    server
+        .deliver_until_accepted(
+            seeded.org,
+            &text_event("MSG-CONFIRM-1", "after disk failure"),
+        )
+        .await;
+    wait_until(
+        "the previous model still answers",
+        Duration::from_secs(20),
+        || sends_text(&evo).len() == 1,
+    )
+    .await;
+    assert_eq!(llm.calls(), 1);
+    assert_eq!(llm_two.calls(), 0);
+    fs::remove_dir(&managed).expect("removes the blocking folder");
+    fs::rename(&backup, &managed).expect("restores managed.json");
+    assert_eq!(server.managed_raw(), good_raw);
+    let stopped = server.stop();
+    assert!(!stopped.contains("key-two"), "{stopped}");
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn partial_overrides_merge_with_saved_settings() {
+    let root = temp_root("partial-overrides");
+    let port = free_port();
+    let seeded = seed_database(&root, "partial-overrides");
+    let (evo_url, evo) = FakeEvolution::start(None).await;
+    write_config(&root, port, &seeded, Some(&evo_url));
+    let (llm_url, llm) = FakeLlm::start("reply one", None).await;
+    let (llm_two_url, llm_two) = FakeLlm::start("reply two", None).await;
+    let mut server = TestServer::spawn(&root, port, &[]);
+    server.wait_healthy().await;
+    server.save(&llm_url, "saved-model", Some("saved-key"), 1);
+    server.wait_applied(1).await;
+    server.wait_healthy().await;
+    server.stop();
+
+    let mut overridden = TestServer::spawn(&root, port, &[("POPH_LLM_MODEL", "env-model")]);
+    overridden.wait_healthy().await;
+    overridden
+        .deliver_until_accepted(seeded.org, &text_event("MSG-OVERRIDE-1", "env model"))
+        .await;
+    wait_until(
+        "the reply with the environment model",
+        Duration::from_secs(20),
+        || sends_text(&evo).len() == 1,
+    )
+    .await;
+    assert_eq!(
+        llm.models().last().map(String::as_str),
+        Some("env-model"),
+        "the environment model overrides the saved model"
+    );
+    overridden.save(&llm_url, "ignored-model", Some("ignored-key"), 2);
+    overridden.wait_applied(1).await;
+    overridden.wait_healthy().await;
+    overridden
+        .deliver_until_accepted(seeded.org, &text_event("MSG-OVERRIDE-2", "still env model"))
+        .await;
+    wait_until(
+        "the reply after saving with a read-only environment model",
+        Duration::from_secs(20),
+        || sends_text(&evo).len() == 2,
+    )
+    .await;
+    assert_eq!(
+        llm.models().last().map(String::as_str),
+        Some("env-model"),
+        "the environment model stays read-only across a save"
+    );
+    overridden.stop();
+
+    append_config_llm_url(&root, &llm_url);
+    let mut file_url = TestServer::spawn(&root, port, &[]);
+    file_url.wait_healthy().await;
+    file_url
+        .deliver_until_accepted(seeded.org, &text_event("MSG-OVERRIDE-3", "file url"))
+        .await;
+    wait_until(
+        "the reply with the file url",
+        Duration::from_secs(20),
+        || sends_text(&evo).len() == 3,
+    )
+    .await;
+    assert_eq!(
+        llm.models().last().map(String::as_str),
+        Some("ignored-model"),
+        "the saved model fills the field missing from the file"
+    );
+    file_url.save(&llm_two_url, "second-saved", Some("ignored-key"), 3);
+    file_url.wait_applied(1).await;
+    file_url.wait_healthy().await;
+    file_url
+        .deliver_until_accepted(
+            seeded.org,
+            &text_event("MSG-OVERRIDE-4", "read-only file url"),
+        )
+        .await;
+    wait_until(
+        "the reply after saving with a read-only file url",
+        Duration::from_secs(20),
+        || sends_text(&evo).len() == 4,
+    )
+    .await;
+    assert_eq!(
+        llm.models().last().map(String::as_str),
+        Some("second-saved"),
+        "the saved model updates while the file url stays read-only"
+    );
+    assert_eq!(
+        llm_two.calls(),
+        0,
+        "the saved address cannot override the file url"
+    );
+    file_url.stop();
+    let _ = fs::remove_dir_all(&root);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn malformed_provider_settings_roll_back_and_previous_model_answers() {
+    let root = temp_root("malformed-provider");
+    let port = free_port();
+    let seeded = seed_database(&root, "malformed-provider");
+    let (evo_url, evo) = FakeEvolution::start(None).await;
+    write_config(&root, port, &seeded, Some(&evo_url));
+    let (llm_url, llm) = FakeLlm::start("reply one", None).await;
+    let (llm_two_url, llm_two) = FakeLlm::start("reply two", None).await;
+    let mut server = TestServer::spawn(&root, port, &[]);
+    server.wait_healthy().await;
+    server.save(&llm_url, "model-one", Some("key-one"), 1);
+    server.wait_applied(1).await;
+    server.wait_healthy().await;
+    let good_raw = server.managed_raw();
+
+    server.save(
+        "http://bad host/v1",
+        "bad-model",
+        Some("bad-key-sentinel"),
+        2,
+    );
+    server.wait_rollback(2).await;
+    server.wait_healthy().await;
+    let logs = server.log_text();
+    assert!(
+        logs.lines().any(|line| {
+            line.contains("instance settings rejected; previous settings restored")
+                && line.contains("generation=2")
+                && line.contains("not a valid URL")
+        }),
+        "malformed URL reason missing: {logs}"
+    );
+    assert_eq!(server.managed_raw(), good_raw);
+
+    let bad_key = "newline-key-sentinel\nsecond-line";
+    server.save(&llm_two_url, "bad-model", Some(bad_key), 3);
+    server.wait_rollback(3).await;
+    server.wait_healthy().await;
+    let logs = server.log_text();
+    assert!(
+        logs.lines().any(|line| {
+            line.contains("instance settings rejected; previous settings restored")
+                && line.contains("generation=3")
+                && line.contains("HTTP header value")
+        }),
+        "malformed header reason missing: {logs}"
+    );
+    assert_eq!(server.managed_raw(), good_raw);
+    assert!(!logs.contains("bad-key-sentinel"), "{logs}");
+    assert!(!logs.contains("newline-key-sentinel"), "{logs}");
+    assert!(!server.managed_raw().contains("bad-key-sentinel"));
+    assert!(!server.managed_raw().contains("newline-key-sentinel"));
+
+    server
+        .deliver_until_accepted(seeded.org, &text_event("MSG-MALFORMED-1", "still works"))
+        .await;
+    wait_until(
+        "the previous model answers after malformed candidates",
+        Duration::from_secs(20),
+        || sends_text(&evo).len() == 1,
+    )
+    .await;
+    assert_eq!(llm.calls(), 1);
+    assert_eq!(llm_two.calls(), 0);
+    let stopped = server.stop();
+    assert!(!stopped.contains("bad-key-sentinel"));
+    assert!(!stopped.contains("newline-key-sentinel"));
     let _ = fs::remove_dir_all(&root);
 }

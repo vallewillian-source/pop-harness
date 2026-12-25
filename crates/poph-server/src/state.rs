@@ -107,6 +107,8 @@ pub struct ServerState {
     pub contact_sync: ContactSync,
     instance_settings: Option<InstanceSettings>,
     output_stop: tokio::sync::watch::Sender<bool>,
+    shutdown: tokio::sync::watch::Sender<bool>,
+    turn_drain_timeout_override: Option<Duration>,
     avatar_cdn_base: Option<Arc<str>>,
     pub(crate) instance_name_lock: Arc<tokio::sync::Mutex<()>>,
     pub(crate) whatsapp_mutation_lock: Arc<tokio::sync::Mutex<()>>,
@@ -372,6 +374,11 @@ impl ServerState {
                 let (sender, _) = tokio::sync::watch::channel(false);
                 sender
             },
+            shutdown: {
+                let (sender, _) = tokio::sync::watch::channel(false);
+                sender
+            },
+            turn_drain_timeout_override: None,
             avatar_cdn_base: None,
             mcp_cache: Arc::new(crate::mcp::settings::SettingsCache::new()),
             evolution_socket: Arc::default(),
@@ -479,6 +486,25 @@ impl ServerState {
 
     pub(crate) fn output_stop(&self) -> tokio::sync::watch::Receiver<bool> {
         self.output_stop.subscribe()
+    }
+
+    pub fn begin_shutdown(&self) {
+        let _ = self.shutdown.send_replace(true);
+    }
+
+    pub fn shutdown_signal(&self) -> tokio::sync::watch::Receiver<bool> {
+        self.shutdown.subscribe()
+    }
+
+    pub fn with_turn_drain_timeout(mut self, timeout: Duration) -> Self {
+        self.turn_drain_timeout_override = Some(timeout);
+        self
+    }
+
+    pub(crate) fn turn_drain_timeout(&self) -> Duration {
+        self.turn_drain_timeout_override.unwrap_or_else(|| {
+            Duration::from_secs(u64::from(self.config.llm.timeout_seconds).max(150) + 30)
+        })
     }
 
     pub fn wake_contact_sync(&self) {

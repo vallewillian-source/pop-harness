@@ -58,6 +58,21 @@ impl OpenAiCompatibleConfig {
                 "the provider address must start with http:// or https://".to_owned(),
             ));
         }
+        let parsed = reqwest::Url::parse(&url_base).map_err(|_| {
+            LlmError::Configuration("the provider address is not a valid URL".to_owned())
+        })?;
+        if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
+            return Err(LlmError::Configuration(
+                "the provider address must be an http:// or https:// URL with a host".to_owned(),
+            ));
+        }
+        reqwest::header::HeaderValue::from_str(&format!("Bearer {}", key.expose())).map_err(
+            |_| {
+                LlmError::Configuration(
+                    "the provider API key is not a valid HTTP header value".to_owned(),
+                )
+            },
+        )?;
         Ok(Self {
             url_base,
             key,
@@ -660,6 +675,18 @@ mod tests {
             max_output_tokens: 1,
             vision: poph_types::VisionMode::Auto,
         };
+        let bad_host = config("http://bad host/v1", "k").expect_err("bad host refused");
+        assert!(
+            matches!(bad_host, LlmError::Configuration(ref m) if m.contains("not a valid URL")),
+            "{bad_host}"
+        );
+        let newline_key = config("https://example.test/v1", "key\nwith-newline")
+            .expect_err("newline key refused");
+        assert!(
+            matches!(newline_key, LlmError::Configuration(ref m) if m.contains("HTTP header value")),
+            "{newline_key}"
+        );
+        assert!(!newline_key.to_string().contains("with-newline"));
         let error = OpenAiCompatibleConfig::from_config(&llm, Secret::new("k".into()))
             .expect_err("unknown provider refused")
             .to_string();

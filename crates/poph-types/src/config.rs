@@ -1344,11 +1344,19 @@ impl HarnessConfig {
     }
 
     pub fn validate(&self) -> DomainResult<()> {
+        self.validate_common(false)
+    }
+
+    pub fn validate_managed_base(&self) -> DomainResult<()> {
+        self.validate_common(true)
+    }
+
+    fn validate_common(&self, allow_partial_llm_endpoint: bool) -> DomainResult<()> {
         validate_server(&self.server)?;
         validate_data(&self.data)?;
         validate_log(&self.log)?;
         validate_limits(&self.limits)?;
-        validate_llm(&self.llm)?;
+        validate_llm_with_mode(&self.llm, !allow_partial_llm_endpoint)?;
         self.validate_providers()?;
         validate_jev(&self.jev)?;
         validate_handoff(&self.handoff)?;
@@ -1618,6 +1626,10 @@ fn validate_limits(limits: &LimitsConfig) -> DomainResult<()> {
 }
 
 fn validate_llm(llm: &LlmConfig) -> DomainResult<()> {
+    validate_llm_with_mode(llm, true)
+}
+
+fn validate_llm_with_mode(llm: &LlmConfig, require_endpoint_pair: bool) -> DomainResult<()> {
     if llm.provider.trim().is_empty() {
         return Err(invalid(
             "llm.provider",
@@ -1635,13 +1647,13 @@ fn validate_llm(llm: &LlmConfig) -> DomainResult<()> {
     }
     let url_base = llm.url_base.trim();
     let model = llm.model.trim();
-    if !url_base.is_empty() && model.is_empty() {
+    if require_endpoint_pair && !url_base.is_empty() && model.is_empty() {
         return Err(invalid(
             "llm.model",
             "empty model name; set both url_base and model in [llm], or leave both empty to run without a model endpoint",
         ));
     }
-    if url_base.is_empty() && !model.is_empty() {
+    if require_endpoint_pair && url_base.is_empty() && !model.is_empty() {
         return Err(invalid(
             "llm.url_base",
             "empty url_base; set both url_base and model in [llm], or leave both empty to run without a model endpoint",

@@ -42,6 +42,7 @@ pub mod turn_input;
 pub mod whatsapp_output;
 
 use std::future::Future;
+use std::time::Duration;
 
 use axum::Router;
 use tokio::net::TcpListener;
@@ -63,8 +64,6 @@ pub(crate) fn last_response_error(failure: &poph_store::HumanResponseFailure) ->
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-pub const TURN_DRAIN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(180);
-
 pub fn router(state: ServerState) -> Router {
     api::router(state)
 }
@@ -73,17 +72,45 @@ pub fn openapi() -> utoipa::openapi::OpenApi {
     api::document()
 }
 
+pub struct RecoveredTurns {
+    site: Vec<poph_store::SiteTurnKey>,
+    adapter: Vec<poph_store::AdapterTurnKey>,
+}
+
+pub fn recover_before_serve(state: &ServerState) -> std::io::Result<RecoveredTurns> {
+    turn_input::recover_interrupted_turns(state);
+    let site = site_chat::recover_keys(state).map_err(std::io::Error::other)?;
+    let adapter = adapter_chat::recover_keys(state).map_err(std::io::Error::other)?;
+    Ok(RecoveredTurns { site, adapter })
+}
+
+fn launch_recovered(state: &ServerState, recovered: RecoveredTurns) {
+    site_chat::launch_recovered(state, recovered.site);
+    adapter_chat::launch_recovered(state, recovered.adapter);
+}
+
 pub async fn serve_at<F>(
     listener: TcpListener,
-    mut state: ServerState,
+    state: ServerState,
     desligamento: F,
 ) -> std::io::Result<()>
 where
     F: Future<Output = ()> + Send + 'static,
 {
-    turn_input::recover_interrupted_turns(&state);
-    site_chat::recover(&state).map_err(std::io::Error::other)?;
-    adapter_chat::recover(&state).map_err(std::io::Error::other)?;
+    let recovered = recover_before_serve(&state)?;
+    serve_at_recovered(listener, state, desligamento, recovered).await
+}
+
+pub async fn serve_at_recovered<F>(
+    listener: TcpListener,
+    mut state: ServerState,
+    desligamento: F,
+    recovered: RecoveredTurns,
+) -> std::io::Result<()>
+where
+    F: Future<Output = ()> + Send + 'static,
+{
+    launch_recovered(&state, recovered);
     let media_download = media_download::start(&state);
     let media_process = media_process::start(&state);
     let output = whatsapp_output::start(&state);
@@ -125,8 +152,13 @@ where
     let auto_close = auto_close::start(&state);
     let matrix = matrix_beginning::start(&mut state);
     let drain_state = state.clone();
+    let shutdown_state = state.clone();
+    let graceful = async move {
+        desligamento.await;
+        shutdown_state.begin_shutdown();
+    };
     let result = axum::serve(listener, router(state))
-        .with_graceful_shutdown(desligamento)
+        .with_graceful_shutdown(graceful)
         .await;
     join_aborted(Some(reconcile)).await;
     if let Some(evolution_socket) = evolution_socket {
@@ -137,13 +169,40 @@ where
         matrix.stop().await;
     }
     join_aborted(turn).await;
-    if let Some(flow) = drain_state.turn.clone()
-        && !flow.shutdown(TURN_DRAIN_TIMEOUT).await
-    {
+    let drain_timeout = drain_state.turn_drain_timeout();
+    let flow_state = drain_state.clone();
+    let site_state = drain_state.clone();
+    let adapter_state = drain_state.clone();
+    let (flow_ok, site_ok, adapter_ok) = tokio::join!(
+        async move {
+            match flow_state.turn.clone() {
+                Some(flow) => flow.shutdown(drain_timeout).await,
+                None => true,
+            }
+        },
+        site_chat::shutdown(&site_state, drain_timeout),
+        adapter_chat::shutdown(&adapter_state, drain_timeout),
+    );
+    let timeout_ms = u64::try_from(drain_timeout.as_millis()).unwrap_or(u64::MAX);
+    if !flow_ok {
         tracing::warn!(
             target: "poph_server::turno",
-            timeout_ms = u64::try_from(TURN_DRAIN_TIMEOUT.as_millis()).unwrap_or(u64::MAX),
-            "in-flight turns did not finish before shutdown"
+            timeout_ms,
+            "in-flight turns did not finish before shutdown; aborted and joined; pending work will be retried"
+        );
+    }
+    if !site_ok {
+        tracing::warn!(
+            target: "poph_server::site_chat",
+            timeout_ms,
+            "site turns did not finish before shutdown; aborted and joined"
+        );
+    }
+    if !adapter_ok {
+        tracing::warn!(
+            target: "poph_server::adapter_chat",
+            timeout_ms,
+            "adapter turns did not finish before shutdown; aborted and joined"
         );
     }
     drain_state.stop_output();
@@ -168,6 +227,27 @@ async fn join_aborted(handle: Option<tokio::task::JoinHandle<()>>) {
         handle.abort();
         let _ = handle.await;
     }
+}
+
+pub(crate) async fn drain_tasks(
+    handles: Vec<tokio::task::JoinHandle<()>>,
+    limit: Duration,
+) -> bool {
+    let deadline = tokio::time::Instant::now() + limit;
+    let mut graceful = true;
+    let mut remaining = Vec::new();
+    for mut handle in handles {
+        let wait = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if wait.is_zero() || tokio::time::timeout(wait, &mut handle).await.is_err() {
+            graceful = false;
+            handle.abort();
+            remaining.push(handle);
+        }
+    }
+    for handle in remaining {
+        let _ = handle.await;
+    }
+    graceful
 }
 
 pub async fn serve<F>(

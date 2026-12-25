@@ -1,15 +1,19 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use poph_agent::actors::{ActorOptions, Actors, BoxFuture, Processor, Task};
+use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
 use poph_agent::entry_output::{
     Backoff, Flow, FlowOptions, InputEvent, OutputTransport, ReceivedMessage, SendFailure,
     SendFuture,
 };
-use poph_agent::metrics::MetricsMemory;
+use poph_agent::limits::{LimitOptions, Limiter};
+use poph_agent::metrics::{MetricsMemory, MetricsTurn};
+use poph_agent::turn::{TurnEngine, TurnOptions, TurnProcessor};
+use poph_core::llm::FakeProvider;
 use poph_store::{
     Direction, NewAgent, NewConversation, NewInboxItem, NewMessage, NewOrg, NewOutboxItem,
     OutboxItem, OutboxState, Role, Store,
@@ -1178,5 +1182,173 @@ async fn measure_ingestion() {
             .expect("conta"),
         (THREADS * BY_THREAD) as u64,
         "all messages stayed in the queue, none duplicated or lost"
+    );
+}
+
+#[test]
+fn dropping_flow_releases_engine_through_weak_processor_link() {
+    let scenario = Scenario::new("weak-flow");
+    let hot = ConfigHot::new(
+        Arc::clone(&scenario.store),
+        HotConfigOptions::default(),
+        MetricsMemory::own(),
+    );
+    let limiter = Arc::new(Limiter::new(LimitOptions::default(), MetricsMemory::own()));
+    let provider = Arc::new(FakeProvider::with_scripts(Vec::new()));
+    let engine = Arc::new(TurnEngine::new(
+        Arc::clone(&scenario.store),
+        hot,
+        limiter,
+        provider,
+        TurnOptions::default(),
+        MetricsTurn::own(),
+    ));
+    let engine_weak = Arc::downgrade(&engine);
+    let processor = Arc::new(TurnProcessor::new(Arc::clone(&engine)));
+    let actors = Actors::new(
+        processor.clone(),
+        ActorOptions::default(),
+        MetricsMemory::own(),
+    );
+    let flow = Flow::new(Arc::clone(&scenario.store), actors, FlowOptions::default());
+    processor.attach_io(flow.clone());
+    let flow_weak = flow.downgrade();
+    drop(engine);
+    drop(processor);
+    drop(flow);
+    assert!(flow_weak.upgrade().is_none(), "flow must not be retained");
+    assert!(
+        engine_weak.upgrade().is_none(),
+        "engine must not be retained by a processor cycle"
+    );
+}
+
+struct DrainProcessor {
+    entered: Arc<tokio::sync::Notify>,
+    entered_flag: Arc<AtomicBool>,
+    release: Arc<tokio::sync::Notify>,
+    release_flag: Arc<AtomicBool>,
+    dropped: Arc<AtomicBool>,
+    calls: Arc<AtomicUsize>,
+}
+
+struct DropFlag(Arc<AtomicBool>);
+
+impl Drop for DropFlag {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+}
+
+impl Processor for DrainProcessor {
+    fn process(&self, _task: Task) -> BoxFuture {
+        let entered = Arc::clone(&self.entered);
+        let entered_flag = Arc::clone(&self.entered_flag);
+        let release = Arc::clone(&self.release);
+        let release_flag = Arc::clone(&self.release_flag);
+        let dropped = Arc::clone(&self.dropped);
+        let calls = Arc::clone(&self.calls);
+        Box::pin(async move {
+            calls.fetch_add(1, Ordering::SeqCst);
+            let _guard = DropFlag(dropped);
+            entered_flag.store(true, Ordering::Release);
+            entered.notify_waiters();
+            loop {
+                let notified = release.notified();
+                if release_flag.load(Ordering::Acquire) {
+                    break;
+                }
+                notified.await;
+            }
+            Ok(())
+        })
+    }
+}
+
+fn drain_processor() -> (Arc<DrainProcessor>, Actors) {
+    let processor = Arc::new(DrainProcessor {
+        entered: Arc::new(tokio::sync::Notify::new()),
+        entered_flag: Arc::new(AtomicBool::new(false)),
+        release: Arc::new(tokio::sync::Notify::new()),
+        release_flag: Arc::new(AtomicBool::new(false)),
+        dropped: Arc::new(AtomicBool::new(false)),
+        calls: Arc::new(AtomicUsize::new(0)),
+    });
+    let actors = Actors::new(
+        processor.clone(),
+        ActorOptions::default(),
+        MetricsMemory::own(),
+    );
+    (processor, actors)
+}
+
+fn task() -> Task {
+    Task::new(
+        OrgId::generate(),
+        ConversationId::generate(),
+        MessageId::generate(),
+    )
+}
+
+#[tokio::test]
+async fn shutdown_waits_for_the_running_task_to_finish() {
+    let (processor, actors) = drain_processor();
+    actors.send(task()).expect("sends task");
+    loop {
+        let notified = processor.entered.notified();
+        if processor.entered_flag.load(Ordering::Acquire) {
+            break;
+        }
+        notified.await;
+    }
+    let shutdown = tokio::spawn({
+        let actors = actors.clone();
+        async move { actors.shutdown(Duration::from_secs(5)).await }
+    });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    assert!(
+        !shutdown.is_finished(),
+        "shutdown must wait while the task is still running"
+    );
+    processor.release_flag.store(true, Ordering::Release);
+    processor.release.notify_waiters();
+    assert!(shutdown.await.expect("shutdown task"), "graceful drain");
+    assert_eq!(processor.calls.load(Ordering::SeqCst), 1);
+    assert!(
+        processor.dropped.load(Ordering::SeqCst),
+        "the task future finished before shutdown returned"
+    );
+    assert_eq!(actors.actors_live(), 0);
+}
+
+#[tokio::test]
+async fn shutdown_timeout_aborts_and_joins_stuck_workers() {
+    let (processor, actors) = drain_processor();
+    actors.send(task()).expect("sends task");
+    loop {
+        let notified = processor.entered.notified();
+        if processor.entered_flag.load(Ordering::Acquire) {
+            break;
+        }
+        notified.await;
+    }
+    let started = Instant::now();
+    let graceful = actors.shutdown(Duration::from_millis(60)).await;
+    assert!(!graceful, "a stuck task must report a timed-out drain");
+    assert!(
+        processor.dropped.load(Ordering::SeqCst),
+        "the stuck worker must be aborted and joined before shutdown returns"
+    );
+    assert_eq!(actors.actors_live(), 0);
+    assert!(started.elapsed() >= Duration::from_millis(50));
+    assert!(
+        started.elapsed() < Duration::from_secs(3),
+        "shutdown must not detach the stuck worker"
+    );
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    assert_eq!(
+        processor.calls.load(Ordering::SeqCst),
+        1,
+        "no further task runs after shutdown returned"
     );
 }

@@ -227,6 +227,21 @@ pub fn resolve_file(
 }
 
 pub fn load(file: Option<&Path>, environment: &Environment) -> Result<HarnessConfig, ConfigError> {
+    load_with(file, environment, false)
+}
+
+pub fn load_managed_base(
+    file: Option<&Path>,
+    environment: &Environment,
+) -> Result<HarnessConfig, ConfigError> {
+    load_with(file, environment, true)
+}
+
+fn load_with(
+    file: Option<&Path>,
+    environment: &Environment,
+    allow_partial_llm_endpoint: bool,
+) -> Result<HarnessConfig, ConfigError> {
     let base = defaults_as_table()?;
     let mut sources = Vec::new();
     if let Some(path) = file {
@@ -242,7 +257,11 @@ pub fn load(file: Option<&Path>, environment: &Environment) -> Result<HarnessCon
         Ok(config) => config,
         Err(_) => return Err(find_invalid_source(&base, &sources)),
     };
-    config.validate()?;
+    if allow_partial_llm_endpoint {
+        config.validate_managed_base()?;
+    } else {
+        config.validate()?;
+    }
     Ok(config)
 }
 

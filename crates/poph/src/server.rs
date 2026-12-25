@@ -171,7 +171,13 @@ fn spawn_stop_watcher(stop_on_stdin_eof: bool) -> watch::Receiver<bool> {
 pub fn run(flag: Option<PathBuf>, environment: &config::Environment, args: ServeArgs) -> ExitCode {
     let folder = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
     let file = config::resolve_file(flag.as_deref(), environment, &folder);
-    let mut configuration = match config::load(file.as_deref(), environment) {
+    let managed_requested = args.managed;
+    let loaded = if managed_requested {
+        config::load_managed_base(file.as_deref(), environment)
+    } else {
+        config::load(file.as_deref(), environment)
+    };
+    let mut configuration = match loaded {
         Ok(configuration) => configuration,
         Err(error) => {
             eprintln!("{error}");
@@ -187,7 +193,7 @@ pub fn run(flag: Option<PathBuf>, environment: &config::Environment, args: Serve
         eprintln!("{error}");
         return ExitCode::from(1);
     }
-    let managed = if args.managed {
+    let managed = if managed_requested {
         match crate::managed::prepare(&mut configuration, environment) {
             Ok(managed) => Some(managed),
             Err(error) => {
@@ -368,7 +374,7 @@ async fn serve_managed(
     let mut current = Some(initial);
     let mut served_generation = 0u64;
     let stop_watch = spawn_stop_watcher(stop_on_stdin_eof);
-    if let Some((listener, _)) = &current {
+    if let Some((listener, _, _)) = &current {
         print_banner(
             listener.local_addr().unwrap_or_else(|_| {
                 std::net::SocketAddr::new(
@@ -383,7 +389,7 @@ async fn serve_managed(
         if *stop_watch.borrow() {
             return ExitCode::SUCCESS;
         }
-        let (listener, state) = current.take().expect("server instance ready");
+        let (listener, state, recovered) = current.take().expect("server instance ready");
         let address = listener.local_addr().unwrap_or_else(|_| {
             std::net::SocketAddr::new(
                 base_configuration.server.address,
@@ -412,7 +418,9 @@ async fn serve_managed(
                 }
             }
         };
-        if let Err(error) = poph_server::serve_at(listener, state, shutdown).await {
+        if let Err(error) =
+            poph_server::serve_at_recovered(listener, state, shutdown, recovered).await
+        {
             eprintln!("the server stopped with an error: {error}");
             return ExitCode::from(1);
         }
@@ -445,32 +453,52 @@ async fn serve_managed(
         )
         .await;
         match started {
-            Ok(ready) => {
-                settings.confirm_reload(pending.generation);
-                served_generation = pending.generation;
-                tracing::info!(
-                    target: "poph::server",
-                    generation = pending.generation,
-                    "instance settings applied; server restarted"
-                );
-                current = Some(ready);
-            }
-            Err(error) => {
-                settings.rollback_reload(pending.generation, &error);
-                let reason = settings
-                    .view()
-                    .last_reload
-                    .and_then(|status| status.reason)
-                    .unwrap_or_else(|| "unknown configuration error".to_owned());
-                tracing::warn!(
-                    target: "poph::server",
-                    generation = pending.generation,
-                    reason = %reason,
-                    "instance settings rejected; previous settings restored"
-                );
-                let previous = settings.saved_model();
-                match start_from_saved(&store, &cluster, &cipher_key, &settings, previous.as_ref())
+            Ok((listener, state, recovered)) => match settings.confirm_reload(pending.generation) {
+                Ok(()) => {
+                    served_generation = pending.generation;
+                    tracing::info!(
+                        target: "poph::server",
+                        generation = pending.generation,
+                        "instance settings applied; server restarted"
+                    );
+                    current = Some((listener, state, recovered));
+                }
+                Err(error) => {
+                    drop(listener);
+                    drop(state);
+                    drop(recovered);
+                    let reason = format!("could not save managed settings: {error}");
+                    match rollback_and_restart(
+                        &settings,
+                        &store,
+                        &cluster,
+                        &cipher_key,
+                        pending.generation,
+                        &reason,
+                    )
                     .await
+                    {
+                        Ok(ready) => {
+                            served_generation = pending.generation;
+                            current = Some(ready);
+                        }
+                        Err(fatal) => {
+                            eprintln!("could not restore the previous instance settings: {fatal}");
+                            return ExitCode::from(1);
+                        }
+                    }
+                }
+            },
+            Err(error) => {
+                match rollback_and_restart(
+                    &settings,
+                    &store,
+                    &cluster,
+                    &cipher_key,
+                    pending.generation,
+                    &error,
+                )
+                .await
                 {
                     Ok(ready) => {
                         served_generation = pending.generation;
@@ -492,9 +520,16 @@ async fn start_from_saved(
     cipher_key: &CipherKey,
     settings: &InstanceSettings,
     saved: Option<&poph_server::instance_settings::SavedModel>,
-) -> Result<(tokio::net::TcpListener, ServerState), String> {
+) -> Result<
+    (
+        tokio::net::TcpListener,
+        ServerState,
+        poph_server::RecoveredTurns,
+    ),
+    String,
+> {
     let resolved = settings.resolve(saved)?;
-    build_ready(BuildInputs {
+    let (listener, state) = build_ready(BuildInputs {
         configuration: &resolved.config,
         environment: &resolved.environment,
         store,
@@ -502,7 +537,41 @@ async fn start_from_saved(
         cipher_key: Some(cipher_key.clone()),
         settings: Some(settings.clone()),
     })
-    .await
+    .await?;
+    let recovered = poph_server::recover_before_serve(&state)
+        .map_err(|error| format!("startup recovery: {error}"))?;
+    Ok((listener, state, recovered))
+}
+
+async fn rollback_and_restart(
+    settings: &InstanceSettings,
+    store: &Arc<Store>,
+    cluster: &poph_server::cluster::LiveCluster,
+    cipher_key: &CipherKey,
+    generation: u64,
+    reason: &str,
+) -> Result<
+    (
+        tokio::net::TcpListener,
+        ServerState,
+        poph_server::RecoveredTurns,
+    ),
+    String,
+> {
+    settings.rollback_reload(generation, reason);
+    let safe_reason = settings
+        .view()
+        .last_reload
+        .and_then(|status| status.reason)
+        .unwrap_or_else(|| "unknown configuration error".to_owned());
+    tracing::warn!(
+        target: "poph::server",
+        generation,
+        reason = %safe_reason,
+        "instance settings rejected; previous settings restored"
+    );
+    let previous = settings.saved_model();
+    start_from_saved(store, cluster, cipher_key, settings, previous.as_ref()).await
 }
 
 fn print_banner(address: std::net::SocketAddr, address_only: bool) {

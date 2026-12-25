@@ -318,11 +318,22 @@ pub struct PendingReload {
     pub candidate: SavedModel,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct ResolvedInstance {
     pub config: HarnessConfig,
     pub environment: BTreeMap<String, String>,
     pub effective: EffectiveModel,
+}
+
+impl std::fmt::Debug for ResolvedInstance {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let names: Vec<&str> = self.environment.keys().map(String::as_str).collect();
+        f.debug_struct("ResolvedInstance")
+            .field("config", &self.config)
+            .field("environment_variables", &names)
+            .field("effective", &self.effective)
+            .finish()
+    }
 }
 
 struct State {
@@ -334,7 +345,6 @@ struct State {
 
 struct Pending {
     generation: u64,
-    previous: Option<SavedModel>,
     candidate: SavedModel,
 }
 
@@ -404,21 +414,38 @@ impl InstanceSettings {
         })
     }
 
-    pub fn confirm_reload(&self, generation: u64) {
+    pub fn confirm_reload(&self, generation: u64) -> Result<(), String> {
         let mut state = self.lock();
-        if state
-            .pending
-            .as_ref()
-            .is_some_and(|pending| pending.generation == generation)
-        {
-            let pending = state.pending.take().expect("pending checked");
-            state.applied = Some(pending.candidate);
-            state.last_reload = Some(ReloadStatus {
-                generation,
-                applied: true,
-                reason: None,
-            });
+        let Some(pending) = state.pending.as_ref() else {
+            return Err("there is no pending instance settings reload".to_owned());
+        };
+        if pending.generation != generation {
+            return Err(format!(
+                "pending instance settings reload is generation {}, not {generation}",
+                pending.generation
+            ));
         }
+        let candidate = pending.candidate.clone();
+        let _file_lock = lock_managed_write(&self.inner.directory)?;
+        let mut managed = read_managed(&self.inner.directory)?.unwrap_or_else(ManagedFile::empty);
+        managed.model = if candidate.is_empty() {
+            None
+        } else {
+            Some(candidate.clone())
+        };
+        write_managed(&self.inner.directory, &managed)?;
+        state.pending = None;
+        state.applied = if candidate.is_empty() {
+            None
+        } else {
+            Some(candidate)
+        };
+        state.last_reload = Some(ReloadStatus {
+            generation,
+            applied: true,
+            reason: None,
+        });
+        Ok(())
     }
 
     pub fn rollback_reload(&self, generation: u64, reason: &str) {
@@ -436,22 +463,13 @@ impl InstanceSettings {
         {
             secrets.push(key.expose().clone());
         }
-        if let Some(previous) = &pending.previous
+        if let Some(previous) = &state.applied
             && let Ok(plain) = decrypt_saved_key(&self.inner.cipher_key, previous)
             && let Some(key) = plain.api_key
         {
             secrets.push(key.expose().clone());
         }
         let reason = redact(reason, &secrets);
-        if let Err(error) =
-            self.restore_previous_model(&pending.candidate, pending.previous.as_ref())
-        {
-            tracing::warn!(
-                target: "poph_server::instance_settings",
-                reason = %redact(&error, &secrets),
-                "could not restore the previous saved model settings on disk"
-            );
-        }
         state.last_reload = Some(ReloadStatus {
             generation,
             applied: false,
@@ -513,6 +531,7 @@ impl InstanceSettings {
         if !environment_key && let Some(key) = &plain.api_key {
             environment.insert(config.llm.api_key_env.clone(), key.expose().clone());
         }
+        validate_provider_settings(&config, &environment)?;
         let effective = self.effective_model(saved)?;
         Ok(ResolvedInstance {
             config,
@@ -526,43 +545,32 @@ impl InstanceSettings {
         if state.pending.is_some() {
             return Err(SettingsError::ReloadInProgress);
         }
-        let _file_lock =
-            lock_managed_write(&self.inner.directory).map_err(SettingsError::Storage)?;
-        let mut managed = read_managed(&self.inner.directory)
-            .map_err(SettingsError::Storage)?
-            .unwrap_or_else(ManagedFile::empty);
-        let previous = state.applied.clone();
         let encrypted_key = match input.api_key {
-            Some(key) if key.expose().trim().is_empty() => None,
-            Some(key) => Some(
-                encrypt_saved_key(&self.inner.cipher_key, &key).map_err(SettingsError::Storage)?,
-            ),
-            None => managed
-                .model
+            Some(key) => {
+                let value = key.expose().trim();
+                if value.is_empty() {
+                    None
+                } else {
+                    Some(
+                        encrypt_saved_key(&self.inner.cipher_key, &Secret::new(value.to_owned()))
+                            .map_err(SettingsError::Storage)?,
+                    )
+                }
+            }
+            None => state
+                .applied
                 .as_ref()
-                .and_then(|model| model.encrypted_key.clone())
-                .or_else(|| {
-                    previous
-                        .as_ref()
-                        .and_then(|model| model.encrypted_key.clone())
-                }),
+                .and_then(|model| model.encrypted_key.clone()),
         };
         let candidate = SavedModel {
             url_base: input.url_base.trim().to_owned(),
             model: input.model.trim().to_owned(),
             encrypted_key,
         };
-        managed.model = if candidate.is_empty() {
-            None
-        } else {
-            Some(candidate.clone())
-        };
-        write_managed(&self.inner.directory, &managed).map_err(SettingsError::Storage)?;
         state.next_generation += 1;
         let generation = state.next_generation;
         state.pending = Some(Pending {
             generation,
-            previous,
             candidate,
         });
         self.inner.generation.send_replace(generation);
@@ -670,22 +678,31 @@ impl InstanceSettings {
             key_read_only: environment_key,
         }
     }
+}
 
-    fn restore_previous_model(
-        &self,
-        candidate: &SavedModel,
-        previous: Option<&SavedModel>,
-    ) -> Result<(), String> {
-        let _file_lock = lock_managed_write(&self.inner.directory)?;
-        let mut managed = read_managed(&self.inner.directory)?.unwrap_or_else(ManagedFile::empty);
-        if managed.model.as_ref() != Some(candidate)
-            && !(managed.model.is_none() && candidate.is_empty())
-        {
-            return Ok(());
+fn validate_provider_settings(
+    config: &HarnessConfig,
+    environment: &BTreeMap<String, String>,
+) -> Result<(), String> {
+    let url_base = config.llm.url_base.trim();
+    if !url_base.is_empty() {
+        let parsed = reqwest::Url::parse(url_base)
+            .map_err(|_| "the provider address is not a valid URL".to_owned())?;
+        if !matches!(parsed.scheme(), "http" | "https") || parsed.host_str().is_none() {
+            return Err(
+                "the provider address must be an http:// or https:// URL with a host".to_owned(),
+            );
         }
-        managed.model = previous.filter(|model| !model.is_empty()).cloned();
-        write_managed(&self.inner.directory, &managed)
     }
+    if let Some(key) = environment
+        .get(&config.llm.api_key_env)
+        .map(|value| value.trim())
+        .filter(|value| !value.is_empty())
+    {
+        reqwest::header::HeaderValue::from_str(&format!("Bearer {key}"))
+            .map_err(|_| "the provider API key is not a valid HTTP header value".to_owned())?;
+    }
+    Ok(())
 }
 
 struct SavedPlain {
@@ -844,6 +861,15 @@ mod tests {
             settings.pending_reload().map(|pending| pending.generation),
             Some(1)
         );
+        let before_confirm =
+            fs::read_to_string(managed_path(&directory)).expect("reads managed.json");
+        assert!(
+            !before_confirm.contains("model-a"),
+            "the candidate is not written before confirmation: {before_confirm}"
+        );
+        settings
+            .confirm_reload(1)
+            .expect("confirms the first reload");
         let raw = fs::read_to_string(managed_path(&directory)).expect("reads managed.json");
         assert!(
             !raw.contains(secret),
@@ -882,9 +908,6 @@ mod tests {
         assert!(!view.effective.url_base_read_only);
         assert_eq!(view.saved.url_base, "http://127.0.0.1:9000/v1");
         assert!(view.saved.has_key);
-        assert!(view.last_reload.is_none());
-
-        settings.confirm_reload(1);
         assert!(settings.pending_reload().is_none());
         let view = settings.view();
         assert_eq!(
@@ -898,6 +921,9 @@ mod tests {
         settings
             .save_model(input("http://127.0.0.1:9000/v1", "model-b", None))
             .expect("keeps the previous key");
+        settings
+            .confirm_reload(2)
+            .expect("confirms the second reload");
         let stored: ManagedFile =
             serde_json::from_str(&fs::read_to_string(managed_path(&directory)).expect("reads"))
                 .expect("valid managed.json");
@@ -909,10 +935,12 @@ mod tests {
             saved.encrypted_key,
             "saving without a key keeps the stored ciphertext"
         );
-        settings.confirm_reload(2);
         settings
             .save_model(input("http://127.0.0.1:9000/v1", "model-b", Some("   ")))
             .expect("clears the key");
+        settings
+            .confirm_reload(3)
+            .expect("confirms the cleared key");
         let view = settings.view();
         assert!(!view.saved.has_key);
         assert!(!view.effective.has_key);
@@ -1063,15 +1091,18 @@ mod tests {
                 Some("previous-secret-key"),
             ))
             .expect("saves the previous settings");
-        settings.confirm_reload(1);
+        settings
+            .confirm_reload(1)
+            .expect("confirms the good settings");
         let good = settings.saved_model().expect("applied settings");
+        let good_raw = fs::read_to_string(managed_path(&directory)).expect("reads managed.json");
         settings
             .save_model(input(
                 "ftp://bad.example/v1",
                 "bad-model",
                 Some("candidate-secret-key"),
             ))
-            .expect("persists the candidate before reloading");
+            .expect("keeps the candidate pending before reloading");
         settings.rollback_reload(
             2,
             "invalid llm.url_base with candidate-secret-key and previous-secret-key",
@@ -1079,6 +1110,10 @@ mod tests {
         assert!(settings.pending_reload().is_none());
         assert_eq!(settings.saved_model(), Some(good.clone()));
         let raw = fs::read_to_string(managed_path(&directory)).expect("reads managed.json");
+        assert_eq!(
+            raw, good_raw,
+            "rollback leaves the confirmed file untouched"
+        );
         let stored: ManagedFile = serde_json::from_str(&raw).expect("valid managed.json");
         assert_eq!(stored.model, Some(good.clone()));
         assert!(!raw.contains("candidate-secret-key"));
@@ -1119,7 +1154,9 @@ mod tests {
             .save_model(input("http://two.example/v1", "two", None))
             .expect_err("second save refused");
         assert!(matches!(error, SettingsError::ReloadInProgress));
-        settings.confirm_reload(1);
+        settings
+            .confirm_reload(1)
+            .expect("confirms the first reload");
         assert_eq!(
             settings
                 .save_model(input("http://two.example/v1", "two", None))
@@ -1141,6 +1178,7 @@ mod tests {
         settings
             .save_model(input("http://one.example/v1", "one", Some("saved-key")))
             .expect("saves");
+        settings.confirm_reload(1).expect("confirms the saved key");
         let error = InstanceSettings::new(
             directory.clone(),
             cipher("another-cipher-key"),
@@ -1154,5 +1192,235 @@ mod tests {
             "{error}"
         );
         assert!(!error.contains("saved-key"), "{error}");
+    }
+
+    #[test]
+    fn confirmation_preserves_concurrent_token_append() {
+        let directory = temp_dir("tokens");
+        let settings = settings_with(
+            &directory,
+            base_config(&directory),
+            LlmOverrides::default(),
+            environment(&[]),
+        );
+        settings
+            .save_model(input("http://one.example/v1", "one", Some("key-one")))
+            .expect("pending candidate");
+        let mut managed = read_managed(&directory)
+            .expect("reads managed")
+            .unwrap_or_else(ManagedFile::empty);
+        managed.tokens.push(ManagedToken {
+            label: "recovery".to_owned(),
+            hash: "second-hash".to_owned(),
+        });
+        write_managed(&directory, &managed).expect("simulates token append");
+        settings.confirm_reload(1).expect("persists the candidate");
+        let stored = read_managed(&directory)
+            .expect("reads managed")
+            .expect("managed file");
+        assert_eq!(stored.tokens.len(), 1);
+        assert_eq!(stored.tokens[0].label, "recovery");
+        let model = stored.model.expect("saved model");
+        assert_eq!(model.url_base, "http://one.example/v1");
+        assert_eq!(model.model, "one");
+    }
+
+    #[test]
+    fn confirmation_disk_failure_keeps_pending_and_disk_unchanged() {
+        let directory = temp_dir("disk-failure");
+        let settings = settings_with(
+            &directory,
+            base_config(&directory),
+            LlmOverrides::default(),
+            environment(&[]),
+        );
+        let original = ManagedFile {
+            version: MANAGED_VERSION,
+            tokens: vec![ManagedToken {
+                label: "first-admin".to_owned(),
+                hash: "hash".to_owned(),
+            }],
+            model: None,
+        };
+        write_managed(&directory, &original).expect("writes managed file");
+        settings
+            .save_model(input("http://one.example/v1", "one", Some("key-one")))
+            .expect("pending candidate");
+        let before = fs::read_to_string(managed_path(&directory)).expect("reads managed");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&directory, fs::Permissions::from_mode(0o500))
+                .expect("blocks writes");
+        }
+        let error = settings
+            .confirm_reload(1)
+            .expect_err("disk failure must propagate");
+        assert!(
+            error.contains("could not") && error.contains("Permission denied"),
+            "{error}"
+        );
+        assert!(
+            settings.pending_reload().is_some(),
+            "the pending candidate stays available for retry or rollback"
+        );
+        assert_eq!(
+            fs::read_to_string(managed_path(&directory)).expect("reads managed"),
+            before
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&directory, fs::Permissions::from_mode(0o700))
+                .expect("restores writes");
+        }
+        settings.confirm_reload(1).expect("retry succeeds");
+        let stored = read_managed(&directory)
+            .expect("reads managed")
+            .expect("managed file");
+        assert_eq!(stored.tokens, original.tokens);
+        assert_eq!(
+            stored.model.as_ref().map(|model| model.model.as_str()),
+            Some("one")
+        );
+    }
+
+    #[test]
+    fn partial_overrides_keep_saved_field_and_read_only_origin() {
+        let directory = temp_dir("partial");
+        let mut env_config = HarnessConfig::default();
+        env_config.data.directory = directory.join("data");
+        env_config.llm.model = "env-model".to_owned();
+        env_config
+            .validate_managed_base()
+            .expect("partial llm pair is valid as a managed base");
+        let env_settings = settings_with(
+            &directory,
+            env_config,
+            LlmOverrides {
+                url_base: None,
+                model: Some(OverrideSource::Environment),
+                key_env: None,
+            },
+            environment(&[]),
+        );
+        let saved = SavedModel {
+            url_base: "http://saved.example/v1".to_owned(),
+            model: "saved-model".to_owned(),
+            encrypted_key: Some(
+                encrypt_saved_key(
+                    &cipher("test-cipher-key"),
+                    &Secret::new("saved-key".to_owned()),
+                )
+                .expect("encrypts"),
+            ),
+        };
+        let resolved = env_settings
+            .resolve(Some(&saved))
+            .expect("saved url fills the environment model");
+        assert_eq!(resolved.config.llm.url_base, "http://saved.example/v1");
+        assert_eq!(resolved.config.llm.model, "env-model");
+        assert_eq!(resolved.effective.url_base_source, ModelSource::Saved);
+        assert_eq!(resolved.effective.model_source, ModelSource::Environment);
+        assert!(!resolved.effective.url_base_read_only);
+        assert!(resolved.effective.model_read_only);
+        assert_eq!(
+            resolved.environment.get("LLM_API_KEY").map(String::as_str),
+            Some("saved-key")
+        );
+
+        let mut file_config = HarnessConfig::default();
+        file_config.data.directory = directory.join("data");
+        file_config.llm.url_base = "http://file.example/v1".to_owned();
+        file_config
+            .validate_managed_base()
+            .expect("partial llm pair is valid as a managed base");
+        let file_settings = settings_with(
+            &directory,
+            file_config,
+            LlmOverrides {
+                url_base: Some(OverrideSource::File),
+                model: None,
+                key_env: None,
+            },
+            environment(&[]),
+        );
+        let resolved = file_settings
+            .resolve(Some(&saved))
+            .expect("saved model fills the file url");
+        assert_eq!(resolved.config.llm.url_base, "http://file.example/v1");
+        assert_eq!(resolved.config.llm.model, "saved-model");
+        assert_eq!(resolved.effective.url_base_source, ModelSource::File);
+        assert_eq!(resolved.effective.model_source, ModelSource::Saved);
+        assert!(resolved.effective.url_base_read_only);
+        assert!(!resolved.effective.model_read_only);
+    }
+
+    #[test]
+    fn malformed_url_and_header_are_refused_without_echoing_secrets() {
+        let directory = temp_dir("malformed");
+        let settings = settings_with(
+            &directory,
+            base_config(&directory),
+            LlmOverrides::default(),
+            environment(&[]),
+        );
+        let bad_url = SavedModel {
+            url_base: "http://bad host/v1".to_owned(),
+            model: "model".to_owned(),
+            encrypted_key: None,
+        };
+        let error = settings
+            .resolve(Some(&bad_url))
+            .expect_err("refuses a malformed URL");
+        assert!(error.contains("not a valid URL"), "{error}");
+        assert!(!error.contains("bad host"), "{error}");
+        let secret = "key-with-newline-sentinel-91f";
+        let encrypted_key = encrypt_saved_key(
+            &cipher("test-cipher-key"),
+            &Secret::new(format!("{secret}\nnext")),
+        )
+        .expect("encrypts");
+        let bad_key = SavedModel {
+            url_base: "https://example.test/v1".to_owned(),
+            model: "model".to_owned(),
+            encrypted_key: Some(encrypted_key),
+        };
+        let error = settings
+            .resolve(Some(&bad_key))
+            .expect_err("refuses a header-incompatible key");
+        assert!(error.contains("HTTP header value"), "{error}");
+        assert!(!error.contains(secret), "{error}");
+        assert!(!error.contains("next"), "{error}");
+    }
+
+    #[test]
+    fn resolved_debug_redacts_injected_key() {
+        let directory = temp_dir("debug");
+        let settings = settings_with(
+            &directory,
+            base_config(&directory),
+            LlmOverrides::default(),
+            environment(&[]),
+        );
+        let sentinel = "debug-secret-sentinel-55aa";
+        let saved = SavedModel {
+            url_base: "http://saved.example/v1".to_owned(),
+            model: "saved-model".to_owned(),
+            encrypted_key: Some(
+                encrypt_saved_key(
+                    &cipher("test-cipher-key"),
+                    &Secret::new(sentinel.to_owned()),
+                )
+                .expect("encrypts"),
+            ),
+        };
+        let resolved = settings.resolve(Some(&saved)).expect("resolves");
+        let text = format!("{resolved:?}");
+        assert!(!text.contains(sentinel), "debug leaked the key: {text}");
+        assert!(
+            text.contains("LLM_API_KEY"),
+            "the variable name is shown: {text}"
+        );
     }
 }

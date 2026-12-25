@@ -227,6 +227,17 @@ pub struct Flow {
     internal: Arc<Internal>,
 }
 
+#[derive(Clone)]
+pub struct WeakFlow {
+    internal: std::sync::Weak<Internal>,
+}
+
+impl WeakFlow {
+    pub fn upgrade(&self) -> Option<Flow> {
+        self.internal.upgrade().map(|internal| Flow { internal })
+    }
+}
+
 impl Flow {
     pub fn new(store: Arc<Store>, actors: Actors, options: FlowOptions) -> Self {
         Self::with_metrics(store, actors, options, MetricsFlow::own())
@@ -250,6 +261,12 @@ impl Flow {
                 schedule_entry: Mutex::new(HashMap::new()),
                 schedule_output: Mutex::new(HashMap::new()),
             }),
+        }
+    }
+
+    pub fn downgrade(&self) -> WeakFlow {
+        WeakFlow {
+            internal: Arc::downgrade(&self.internal),
         }
     }
 
@@ -347,8 +364,7 @@ impl Flow {
     }
 
     pub async fn shutdown(&self, limit: Duration) -> bool {
-        self.internal.actors.shutdown();
-        self.internal.actors.wait_despejo(limit).await
+        self.internal.actors.shutdown(limit).await
     }
 
     pub fn dispatch(&self, org: OrgId) -> TransitionOutcome<DispatchReport> {
