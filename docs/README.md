@@ -11,6 +11,9 @@ the conversation to a person when needed.
 - **Evaluate it** — [Getting started](getting-started/README.md) and the
   [desktop install guide](getting-started/desktop.md): the desktop app, the quick start, a Console tour and the
   first-flow tutorial.
+- **Install it on a server** — [Install and run the server](getting-started/server.md): Docker Compose or the
+  Linux systemd package, first access, model configuration, first answer, updates, full-server backup,
+  SSH tunnel and HTTPS.
 - **Run it in production** — [Operations](guides/operations/README.md) and [Configuration](reference/configuration.md).
 - **Integrate with it** — [API](reference/api.md), [Channel contract](reference/channel-contract.md) and
   [WhatsApp through EvolutionAPI](guides/whatsapp-evolution.md).
@@ -21,11 +24,14 @@ the conversation to a person when needed.
 
 ### Getting started
 
-The evaluator path: install the desktop app or run it from the terminal, look around the Console, and work
-one flow end to end.
+The evaluator path: install the server on Linux, install the desktop app or run it from the terminal, look around
+the Console, and work one flow end to end.
 
-- [Getting started](getting-started/README.md) — the path: desktop app or terminal quick start, Console tour,
-  first flow, where next.
+- [Getting started](getting-started/README.md) — the path: server install, desktop app or terminal quick start,
+  Console tour, first flow, where next.
+- [Install and run the server](getting-started/server.md) — requirements with measured numbers, Docker Compose
+  and Linux systemd package, first access, model in `.env`/`poph.toml`, first answer, updates, full-server
+  backup, SSH tunnel and HTTPS with Caddy.
 - [Desktop app install and local server](getting-started/desktop.md) — install on Linux x64, macOS
   arm64 or Windows x64, upgrade from 0.3, the first-run choice, the local setup wizard, data and log
   folders, backup, switching servers, troubleshooting and uninstall.
@@ -60,8 +66,11 @@ How-to pages for operators and integrators.
 
 - [Operations](guides/operations/README.md) — operational runbooks for an installed app.
   - [Start and stop](guides/operations/start-and-stop.md) — first start and restarting the server.
-  - [Upgrade the version](guides/operations/upgrade.md) — replacing the binary with a new version.
-  - [Backup and restore an org](guides/operations/backup-and-restore.md) — exporting and rebuilding an org.
+  - [Upgrade the version](guides/operations/upgrade.md) — upgrading a Docker or Linux package installation,
+    with the automatic backup before migration and the way back.
+  - [Back up and restore an org](guides/operations/backup-and-restore.md) — exporting and rebuilding an org.
+  - [Back up and restore the whole server](guides/operations/server-backup.md) — data folder, cipher key,
+    managed tokens, PostgreSQL and Evolution volumes.
   - [Add a plugin](guides/operations/add-a-plugin.md) — connecting an integration in an external process.
   - [Calibrate a Jev gate](guides/operations/calibrate-a-jev-gate.md) — deciding a gate's default and
     measuring its effect.
