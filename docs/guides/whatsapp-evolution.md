@@ -3,6 +3,33 @@
 First piece of native WhatsApp (HR-26a). It talks to EvolutionAPI through the same routes and bodies
 that POP Atende uses (`core/integrations/evolution_api.py`, `core/integrations/evolution.py`).
 
+For installation, connecting a number and running beside n8n, see
+[WhatsApp and n8n](../getting-started/whatsapp.md). This page is the technical reference for the client and
+its operations.
+
+## Deployment, version and coexistence
+
+The two deployment paths, the steps in the Console and the full coexistence table are in
+[WhatsApp and n8n](../getting-started/whatsapp.md). The facts the client depends on:
+
+- **Version.** The Compose package pins `evoapicloud/evolution-api:v2.3.8` by digest, with PostgreSQL
+  17.12. The `latest` line is 2.4.0: without an activated license its routes answer `503 LICENSE_REQUIRED`,
+  and POP Harness has not been tested with 2.4.0.
+- **License and telemetry.** Evolution API is an independent project under the Apache License 2.0 with
+  additional conditions; its license asks for a clear notice that Evolution API is used, visible to
+  administrators and from the documentation or settings page. The package sets `TELEMETRY_ENABLED=false`.
+  Evolution's default (`TELEMETRY_ENABLED` unset or `true`) sends the route called, the version and the time
+  to `log.evolution-api.com/telemetry` (or `TELEMETRY_URL`); a self-hosted Evolution may have it on.
+- **Own instance and n8n.** Pairing creates or reuses the channel's own instance (`poph-<id>` by default) and
+  registers a webhook only on it; the Console has no field for an existing instance. Do not set
+  `evolution_instance_name` to an instance owned by n8n: the channel can take over its webhook, and pairing
+  by code or deleting the channel deletes or recreates that instance. Keep the global webhook off
+  (`WEBHOOK_GLOBAL_ENABLED=false`) and never link the same number in both systems.
+- **Delivery window.** In `webhook` mode Evolution retries a failed delivery 10 times with growing waits,
+  about 20 minutes by default; if POP Harness stays down longer, the message can be lost. `websocket` mode
+  recovers up to 6 hours from Evolution's store (`catchup_max_lookback_secs = 21600`) but its global socket
+  sees events from every instance.
+
 ## Operations covered
 
 | Operation | Route | Retries? |
@@ -232,10 +259,10 @@ it shows the returned code with a copy button, and a refresh that returns no cod
 was not hidden, because the API path now returns the code from Evolution's create and connect responses.
 
 **Webhook registration.** Every pairing (`qrcode` for a not-yet-connected device) registers the
-per-instance webhook — URL, secret header and the three events `MESSAGES_UPSERT`, `CONNECTION_UPDATE`
-and `QRCODE_UPDATED` — before asking for the QR. At startup, `reconcile_webhooks` re-registers every
-resolved channel, so a changed `webhook_base_url` or a rotated `POPH_CIPHER_KEY` is healed without
-re-pairing. A registration failure is never silent: at pairing time the route answers
+per-instance webhook — URL, secret header and the events `MESSAGES_UPSERT`, `CONNECTION_UPDATE`,
+`QRCODE_UPDATED` and `CONTACTS_UPSERT` — before asking for the QR. At startup, `reconcile_webhooks`
+re-registers every resolved channel, so a changed `webhook_base_url` or a rotated `POPH_CIPHER_KEY` is
+healed without re-pairing. A registration failure is never silent: at pairing time the route answers
 `502 webhook_registration_failed` (with `evolution_status` in `details` when Evolution gave one), and at
 startup it is logged as a warning with the registered, not-configured and failed counts. When registration
 is not configured (no `webhook_base_url`, no client or no secret), pairing continues and the response
@@ -646,8 +673,9 @@ maintainer, not a silent change in the client.
   old binary refuses unknown configuration sections.
 - `getBase64FromMediaMessage` requires the `data` object from the webhook, not just the id: with the id alone,
   Evolution looks in its own database and answers "Message not found" for media it did not keep.
-- `webhook/set` is per instance, with `byEvents: false` and the events `MESSAGES_UPSERT`, `CONNECTION_UPDATE`
-  and `QRCODE_UPDATED`. The global webhook stays off: the configuration is always per instance, never global.
+- `webhook/set` is per instance, with `byEvents: false` and the events `MESSAGES_UPSERT`, `CONNECTION_UPDATE`,
+  `QRCODE_UPDATED` and `CONTACTS_UPSERT`. The global webhook stays off: the configuration is always per
+  instance, never global.
 - The webhook secret travels in the `webhook/set` call itself (`headers`). `EvolutionClient::set_webhook`
   builds that call; the server invokes it through `register_webhook` when pairing starts and through
   `reconcile_webhooks` at startup, never only "when the channel starts".

@@ -325,6 +325,7 @@ name	audit_log	published table: audit_log
 name	auth	published column: auth
 name	auth_mode	published json field: auth_mode
 name	auth_time	published json field: auth_time
+name	AUTHENTICATION_API_KEY	published environment variable: AUTHENTICATION_API_KEY
 name	author_id	published column: author_id
 name	author_name	published column: author_name
 name	authoring	published route: authoring
@@ -1270,6 +1271,7 @@ name	poph_harness_db_bytes	published metric: poph_harness_db_bytes
 name	POPH_HTTP_EFFECT_	published environment variable: POPH_HTTP_EFFECT_
 name	POPH_HTTP_EFFECT_CALENDAR_AUTHORIZATION	published environment variable: POPH_HTTP_EFFECT_CALENDAR_AUTHORIZATION
 name	POPH_HTTP_TOOL_SITE_LEADS_AUTHORIZATION	published environment variable: POPH_HTTP_TOOL_SITE_LEADS_AUTHORIZATION
+name	POPH_IMAGE	published environment variable: POPH_IMAGE
 name	POPH_JEV_ACTIVE	published environment variable: POPH_JEV_ACTIVE
 name	POPH_JEV_URL_BASE	published environment variable: POPH_JEV_URL_BASE
 name	poph_latency_step_seconds	published metric: poph_latency_step_seconds
@@ -1308,7 +1310,9 @@ name	POPH_MEDIA_S3_SECRET_KEY	published environment variable: POPH_MEDIA_S3_SECR
 name	POPH_MEDIA_SIGNING_KEY	published environment variable: POPH_MEDIA_SIGNING_KEY
 name	poph_media_store_ops_total	published metric: poph_media_store_ops_total
 name	poph_media_uploads_total	published metric: poph_media_uploads_total
+name	POPH_NETWORK	published environment variable: POPH_NETWORK
 name	poph_output_queue	published metric: poph_output_queue
+name	POPH_PORT	published environment variable: POPH_PORT
 name	poph_process_memory_bytes	published metric: poph_process_memory_bytes
 name	poph_rag_db_bytes	published metric: poph_rag_db_bytes
 name	POPH_RAM_CAP_MB	published environment variable: POPH_RAM_CAP_MB
