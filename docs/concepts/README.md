@@ -18,3 +18,4 @@ subject, start at the [overview](overview.md); for contracts, see [Reference](..
 - [Matrix](matrix.md) — the Matrix module's runtime rules.
 - [Cluster](cluster.md) — static routing of orgs between instances.
 - [Retention](retention.md) — deleting history older than each org's retention period.
+- [Data egress](data-egress.md) — every destination the server can contact, what goes there and how to turn it off.

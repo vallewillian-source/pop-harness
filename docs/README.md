@@ -50,6 +50,7 @@ Explanation pages: how the system is designed and why it behaves the way it does
 - [Matrix](concepts/matrix.md) — the Matrix module's runtime rules.
 - [Cluster](concepts/cluster.md) — static routing of orgs between instances.
 - [Retention](concepts/retention.md) — deleting history older than each org's retention period.
+- [Data egress](concepts/data-egress.md) — every destination the server can contact, what goes there and how to turn it off.
 
 ### Guides
 
