@@ -83,9 +83,16 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install the pinned toolchain
         run: rustup show active-toolchain || rustup toolchain install
+      - name: ONNX Runtime cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ort.pyke.io
+          key: ort-pyke-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            ort-pyke-${{ runner.os }}-${{ runner.arch }}-
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: rust
+          shared-key: clippy-${{ hashFiles('Cargo.toml') }}
           cache-on-failure: true
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
@@ -107,9 +114,16 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: nextest
+      - name: ONNX Runtime cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ort.pyke.io
+          key: ort-pyke-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            ort-pyke-${{ runner.os }}-${{ runner.arch }}-
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: rust
+          shared-key: rust-${{ hashFiles('Cargo.toml') }}
           cache-on-failure: true
       - name: Install ffmpeg
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
@@ -129,9 +143,16 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install the pinned toolchain
         run: rustup show active-toolchain || rustup toolchain install
+      - name: ONNX Runtime cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ort.pyke.io
+          key: ort-pyke-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            ort-pyke-${{ runner.os }}-${{ runner.arch }}-
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: rust
+          shared-key: rust-${{ hashFiles('Cargo.toml') }}
           cache-on-failure: true
       - name: Doc tests
         run: cargo test --workspace --locked --doc
@@ -149,9 +170,16 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: nextest
+      - name: ONNX Runtime cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ort.pyke.io
+          key: ort-pyke-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            ort-pyke-${{ runner.os }}-${{ runner.arch }}-
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: rust
+          shared-key: rust-${{ hashFiles('Cargo.toml') }}
           cache-on-failure: true
       - name: Org isolation over every published operation
         run: cargo nextest run --workspace --locked -E 'test(=org_isolation_generated_from_openapi)'
@@ -166,9 +194,16 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install the pinned toolchain
         run: rustup show active-toolchain || rustup toolchain install
+      - name: ONNX Runtime cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ort.pyke.io
+          key: ort-pyke-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            ort-pyke-${{ runner.os }}-${{ runner.arch }}-
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: rust
+          shared-key: rust-${{ hashFiles('Cargo.toml') }}
           cache-on-failure: true
       - uses: pnpm/action-setup@v4
         with:

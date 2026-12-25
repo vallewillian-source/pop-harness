@@ -202,9 +202,10 @@ step(
 
 def slow(data):
     total = 0
-    for index in range(200000):
-        total = total + index
-    return total > 0
+    for _ in range(20):
+        for index in range(100000):
+            total = (total + index) % 1000
+    return total >= 0
 "#;
 
 const CONTEXT: &str = r#"flow(
@@ -569,7 +570,7 @@ fn an_effect_over_the_output_budget_is_a_typed_error() {
 fn the_total_time_budget_is_a_typed_error() {
     let options = SimulationOptions {
         rule_limits: poph_flows::RuleLimits {
-            deadline: Duration::from_secs(1),
+            deadline: Duration::from_secs(5),
             max_ticks: 50_000_000,
             ..poph_flows::RuleLimits::default()
         },

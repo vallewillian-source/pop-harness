@@ -276,7 +276,9 @@ Since Cargo 1.100, each different command shape (`clippy --all-targets`, `check`
 a new set of artifacts in `target/`, and Cargo never deletes the old ones, so the directory grows.
 `scripts/ci.sh` starts by pruning the cache, and the `dev` profile reduces `debuginfo` to
 `debug = "line-tables-only"`: it keeps the file and the line in a backtrace and drops the tables of variables
-and types that made every test binary grow by hundreds of megabytes.
+and types that made every test binary grow by hundreds of megabytes. External dependencies are built with
+`[profile.dev.package."*"]` (`opt-level = 2`, `debug = false`) so dev and test runs spend less CPU in
+third-party crates without slowing down workspace recompilation.
 
 ```bash
 bash scripts/clean-cache.sh --dry-run     # shows what it would delete
