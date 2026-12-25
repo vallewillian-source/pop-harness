@@ -1,0 +1,62 @@
+title = "POP Harness secrets"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "cpf-brazil"
+description = "Brazilian CPF in formatted form"
+regex = '''\b\d{3}\.\d{3}\.\d{3}-\d{2}\b'''
+tags = ["pii"]
+
+[rules.allowlist]
+description = "Repeated-digit and sequential fixtures in tests/jev, checksum-invalid by construction"
+regexes = [
+  '''^(000|111|222|333|444|555|666|777|888|999)\.''',
+  '''^123\.456\.789-\d{2}$''',
+]
+
+[[rules]]
+id = "br-phone-formatted"
+description = "Brazilian phone in international or display format"
+regex = '''(\+\d{2} \d{2} \d{4,5}-\d{4}|\(\d{2}\) \d{4,5}-\d{4})'''
+tags = ["pii"]
+
+[rules.allowlist]
+description = "Synthetic test subscribers: repeated-digit groups, sequential runs, or a digit repeated across the hyphen in UI and store fixtures"
+regexes = [
+  '''(9999|0000|1111|2222|3333|4444|5555|6666|7777|8888)''',
+  '''(^|[- ])(000|111|222|333|444|555|666|777|888|999)[0-9]''',
+  '''(000|111|222|333|444|555|666|777|888|999)-''',
+  '''(0-00|1-11|2-22|3-33|4-44|5-55|6-66|7-77|8-88|9-99)''',
+  '''(0123|1234|2345|3456|4567|5678|6789|9876|8765|7654|6543|5432|4321)''',
+]
+
+[[rules]]
+id = "email-address"
+description = "Email address"
+regex = '''[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}'''
+tags = ["pii"]
+
+[rules.allowlist]
+description = "Test, example and reserved domains, WhatsApp JID identifiers, GitHub noreply addresses and third-party lockfile maintainer metadata"
+regexes = [
+  '''(?i)@([A-Za-z0-9-]+\.)*(example|company|empresa|exemplo)(\.(com|org|net|test|invalid|br))?$''',
+  '''(?i)@([A-Za-z0-9-]+\.)*(whatsapp\.net|g\.us|users\.noreply\.github\.com|isaacs\.me|test|invalid|localhost|local)$''',
+]
+
+[allowlist]
+description = "Synthetic fixtures triaged in the LHN-10 secret scan: canary values, local sim keys, env var names, short-signature test JWTs, short-body test private keys, lowercase hyphenated-word canary signatures, and the commits carrying the CDN-signature fixtures or the deleted design-assets demo token"
+regexes = [
+  '''(?i)canary|fake|placeholder|dummy''',
+  '''^[a-z]+[0-9]{2}-(evolution|llm)-key$''',
+  '''^[A-Z][A-Z0-9_]{10,}$''',
+  '''^eyJ[^.\s]+\.eyJ[^.\s]+\.[^.\s]{1,20}$''',
+  '''(?s)BEGIN (RSA )?PRIVATE KEY-----.{0,20}?END (RSA )?PRIVATE KEY''',
+  '''^[a-z]+-[a-z]+-[a-z]+-[a-z]{3}[0-9]{2}$''',
+]
+commits = [
+  "035b06e7144303edc53918bc470fe8c130a2e433",
+  "a13ec9b04e172f4eacdd1ea4e539fd2af9a2f679",
+  "62787f97c042423f58aba4546f3345b495fcc53f",
+]
