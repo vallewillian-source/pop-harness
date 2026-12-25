@@ -65,7 +65,9 @@ jobs:
         run: pnpm --dir console build
       - name: Build the server package
         shell: bash
-        run: bash scripts/build-dist.sh --server
+        run: |
+          rm -rf target/dist
+          bash scripts/build-dist.sh --server
       - name: Resolve the package folder
         id: pkg
         shell: bash
