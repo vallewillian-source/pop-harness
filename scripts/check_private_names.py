@@ -28,6 +28,11 @@ Commands:
 
 `scripts/tests/test-private-names.py` proves the parsing, the two sources and the matching with made-up
 patterns, so the real list never enters the repository through the test either.
+
+One generated file is out of scope: `THIRD_PARTY_NOTICES.md`, the output of
+`scripts/third-party-notices.sh`. A license inventory must cite every direct dependency by its
+published name, including names already present at the base in the manifests it is generated from,
+so those lines are not new mentions introduced by the change.
 """
 
 import argparse
@@ -42,6 +47,7 @@ BASE_SCRIPT = ROOT / "scripts" / "ci-base.sh"
 ENVIRONMENT = "PRIVATE_NAMES"
 FILE = Path(".config", "pop-harness", "private-names.txt")
 SKIPPED = "private-name guard skipped: no list configured"
+EXCLUDED_PATHS = {"THIRD_PARTY_NOTICES.md"}
 
 HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 
@@ -151,6 +157,8 @@ def main():
     hits = []
     counted = 0
     for path, number, text in added_lines(base):
+        if path in EXCLUDED_PATHS:
+            continue
         counted += 1
         if matches(text, patterns):
             hits.append((path, number))
