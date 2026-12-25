@@ -354,7 +354,9 @@ buffers), so a customer GIF arrives as `videoMessage` with `gifPlayback: true` a
 The inbound parser marks a `videoMessage` as a GIF when `gifPlayback` is truthy or its `mimetype` is
 `image/gif`, never treating ordinary videos or round videos as GIFs. Its descriptor travels in
 `event.metadata.media.gif`; when the download completes, the worker calls `poph-extractor prepare-image
-gif` (isolated process, host `ffmpeg`) to extract the first frame and stores it as a single-frame
+gif` (isolated process under the configured memory cap, host `ffmpeg` started with a cleared environment
+and `MALLOC_ARENA_MAX=1` so its four internal threads do not reserve four 64 MiB glibc arenas inside the
+512 MB default cap) to extract the first frame and stores it as a single-frame
 `image/gif`, which the assistant reads as an image with the localized "originally a GIF, first frame
 only" context. `ffmpeg` is not bundled: install it at `/usr/bin`, `/usr/local/bin` or
 `/opt/homebrew/bin` on the server (and in production images built from `infra/prod/images/poph.Dockerfile`,
