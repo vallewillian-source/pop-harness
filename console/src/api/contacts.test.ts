@@ -26,8 +26,8 @@ describe("listContactsPath", () => {
     });
 
     it("carries integration, search term and paging", () => {
-        expect(listContactsPath("org_1", { integrationId: "int_9", q: " Ágata ", offset: 200, limit: 100 })).toBe(
-            "/admin/v1/orgs/org_1/contacts?integration_id=int_9&q=%C3%81gata&offset=200&limit=100",
+        expect(listContactsPath("org_1", { integrationId: "int_9", q: " Novak ", offset: 200, limit: 100 })).toBe(
+            "/admin/v1/orgs/org_1/contacts?integration_id=int_9&q=Novak&offset=200&limit=100",
         );
     });
 
@@ -51,11 +51,11 @@ describe("contacts client", () => {
                     items: [
                         {
                             id: "ct_1",
-                            name: "Ágata Prado",
+                            name: "Alice Novak",
                             letter: "A",
                             phone: "5511912345678",
                             avatar_version: null,
-                            origins: [{ integration_id: "int_1", label: "Loja", kind: "whatsapp" }],
+                            origins: [{ integration_id: "int_1", label: "Store", kind: "whatsapp" }],
                             last_contact_at: 1700000000000,
                         },
                     ],
@@ -68,7 +68,7 @@ describe("contacts client", () => {
 
         const result = await listContacts("org_1");
         expect(result.total).toBe(1);
-        expect(result.items[0]?.name).toBe("Ágata Prado");
+        expect(result.items[0]?.name).toBe("Alice Novak");
         expect(result.letters).toEqual([{ letter: "A", count: 1, offset: 0 }]);
         expect(result.sync ?? null).toBeNull();
     });
@@ -81,7 +81,7 @@ describe("contacts client", () => {
                     items: [
                         {
                             integration_id: "int_1",
-                            label: "Loja",
+                            label: "Store",
                             kind: "whatsapp",
                             personal: false,
                             status: "active",
@@ -92,7 +92,7 @@ describe("contacts client", () => {
             })
             .install();
 
-        expect((await listContactSources("org_1"))[0]?.label).toBe("Loja");
+        expect((await listContactSources("org_1"))[0]?.label).toBe("Store");
     });
 
     it("loads one contact detail", async () => {
@@ -101,7 +101,7 @@ describe("contacts client", () => {
                 status: 200,
                 body: {
                     id: "ct_1",
-                    name: "Ágata Prado",
+                    name: "Alice Novak",
                     letter: "A",
                     phone: "5511912345678",
                     details: { version: 1 },
@@ -115,7 +115,7 @@ describe("contacts client", () => {
             })
             .install();
 
-        expect((await getContact("org_1", "ct_1")).name).toBe("Ágata Prado");
+        expect((await getContact("org_1", "ct_1")).name).toBe("Alice Novak");
     });
 
     it("lists channels that can receive a new conversation", async () => {
@@ -126,7 +126,7 @@ describe("contacts client", () => {
                     items: [
                         {
                             integration_id: "int_1",
-                            label: "Loja",
+                            label: "Store",
                             kind: "whatsapp",
                             personal: false,
                             status: "active",
@@ -167,13 +167,13 @@ describe("contacts client", () => {
 
         const started = await startContactConversation("org_1", "ct_1", {
             integration_id: "int_1",
-            text: "Olá, tudo bem?",
+            text: "Hello, how are you?",
             client_message_id: "cm_1",
         });
         expect(started).toEqual({ conversation_id: "cv_1", message_id: "msg_1" });
         expect(seenBody).toEqual({
             integration_id: "int_1",
-            text: "Olá, tudo bem?",
+            text: "Hello, how are you?",
             client_message_id: "cm_1",
         });
     });
@@ -187,10 +187,10 @@ describe("contacts client", () => {
                     status: 200,
                     body: {
                         id: "ct_1",
-                        name: "Ágata Prado",
+                        name: "Alice Novak",
                         letter: "A",
                         phone: "5511912345678",
-                        details: { version: 1, about: "Loja nova" },
+                        details: { version: 1, about: "New store" },
                         details_at: 1700000000001,
                         first_contact_at: 1690000000000,
                         last_contact_at: 1700000000000,

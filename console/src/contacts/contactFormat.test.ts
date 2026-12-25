@@ -17,7 +17,7 @@ describe("formatContactPhone", () => {
     });
 
     it("keeps values that are not phone numbers untouched", () => {
-        expect(formatContactPhone("contato@exemplo.com")).toBe("contato@exemplo.com");
+        expect(formatContactPhone("contact@example.com")).toBe("contact@example.com");
         expect(formatContactPhone("123")).toBe("123");
         expect(formatContactPhone(null)).toBe("");
         expect(formatContactPhone(undefined)).toBe("");
@@ -46,6 +46,6 @@ describe("contact dates", () => {
 
     it("returns empty for an invalid date", () => {
         expect(formatContactDate("not-a-date", "pt-BR")).toBe("");
-        expect(formatContactDateTime(Number.NaN, "en-US")).toBe("");
+        expect(formatContactDateTime("not-a-date", "en-US")).toBe("");
     });
 });

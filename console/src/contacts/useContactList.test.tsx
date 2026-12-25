@@ -14,7 +14,7 @@ function contact(id: string, name: string): ContactItem {
         letter: name.charAt(0).toUpperCase(),
         phone: "5511900000000",
         avatar_version: null,
-        origins: [{ integration_id: "int_1", label: "Loja", kind: "whatsapp" }],
+        origins: [{ integration_id: "int_1", label: "Store", kind: "whatsapp" }],
         last_contact_at: 1700000000000,
     };
 }
@@ -43,11 +43,11 @@ describe("useContactList", () => {
         const fetcher: ContactListFetcher = vi.fn(async (params) => {
             expect(params.limit).toBe(100);
             expect(params.offset).toBe(0);
-            return pageOf([contact("ct_1", "Ágata Prado")], 1);
+            return pageOf([contact("ct_1", "Alice Novak")], 1);
         });
         const { result } = renderHook(() => useContactList("org_1", { fetcher }));
         await waitFor(() => expect(result.current.status).toBe("ready"));
-        expect(result.current.items[0]?.name).toBe("Ágata Prado");
+        expect(result.current.items[0]?.name).toBe("Alice Novak");
         expect(result.current.total).toBe(1);
         expect(result.current.letters).toEqual([{ letter: "A", count: 1, offset: 0 }]);
         expect(result.current.loadedOffsets).toEqual([0]);
@@ -57,7 +57,7 @@ describe("useContactList", () => {
         const calls: string[] = [];
         const fetcher: ContactListFetcher = async (params) => {
             calls.push(params.q);
-            return pageOf([contact("ct_1", `Nome ${params.q}`)], 1);
+            return pageOf([contact("ct_1", `Name ${params.q}`)], 1);
         };
         const { result, rerender } = renderHook(
             ({ query }: { query: string }) => useContactList("org_1", { fetcher, query }),
@@ -66,11 +66,11 @@ describe("useContactList", () => {
         await waitFor(() => expect(result.current.status).toBe("ready"));
         expect(calls).toEqual([""]);
 
-        rerender({ query: "ága" });
+        rerender({ query: "ali" });
         expect(calls).toEqual([""]);
-        await waitFor(() => expect(result.current.query).toBe("ága"), { timeout: 2_000 });
-        expect(calls).toEqual(["", "ága"]);
-        expect(result.current.items[0]?.name).toBe("Nome ága");
+        await waitFor(() => expect(result.current.query).toBe("ali"), { timeout: 2_000 });
+        expect(calls).toEqual(["", "ali"]);
+        expect(result.current.items[0]?.name).toBe("Name ali");
     });
 
     it("ignores a late response from a superseded search", async () => {
@@ -78,26 +78,26 @@ describe("useContactList", () => {
         const fetcher: ContactListFetcher = vi.fn((params) =>
             params.q === "velho"
                 ? stale.promise
-                : Promise.resolve(pageOf([contact("ct_2", "Novo Nome")], 1)),
+                : Promise.resolve(pageOf([contact("ct_2", "New Name")], 1)),
         );
         const { result, rerender } = renderHook(
             ({ query }: { query: string }) => useContactList("org_1", { fetcher, query, debounceMs: 0 }),
             { initialProps: { query: "velho" } },
         );
         rerender({ query: "novo" });
-        await waitFor(() => expect(result.current.items[0]?.name).toBe("Novo Nome"));
+        await waitFor(() => expect(result.current.items[0]?.name).toBe("New Name"));
 
         await act(async () => {
-            stale.resolve(pageOf([contact("ct_1", "Velho Nome")], 1));
+            stale.resolve(pageOf([contact("ct_1", "Old Name")], 1));
         });
-        expect(result.current.items[0]?.name).toBe("Novo Nome");
+        expect(result.current.items[0]?.name).toBe("New Name");
     });
 
     it("loads more pages on demand and keeps them by offset when responses arrive out of order", async () => {
         const pending = new Map<number, ReturnType<typeof deferred<ContactsList>>>();
         const fetcher: ContactListFetcher = (params) => {
             if (params.offset === 0) {
-                return Promise.resolve(pageOf([contact("ct_0", "Primeiro")], 250));
+                return Promise.resolve(pageOf([contact("ct_0", "First")], 250));
             }
             const box = deferred<ContactsList>();
             pending.set(params.offset, box);
@@ -110,15 +110,15 @@ describe("useContactList", () => {
             result.current.ensureRange(0, 250);
         });
         await act(async () => {
-            pending.get(200)?.resolve(pageOf([contact("ct_200", "Último")], 250));
+            pending.get(200)?.resolve(pageOf([contact("ct_200", "Last")], 250));
         });
-        expect(result.current.items[200]?.name).toBe("Último");
+        expect(result.current.items[200]?.name).toBe("Last");
         expect(result.current.items[100]).toBeNull();
 
         await act(async () => {
-            pending.get(100)?.resolve(pageOf([contact("ct_100", "Meio")], 250));
+            pending.get(100)?.resolve(pageOf([contact("ct_100", "Middle")], 250));
         });
-        expect(result.current.items[100]?.name).toBe("Meio");
+        expect(result.current.items[100]?.name).toBe("Middle");
         expect(result.current.loadedOffsets).toEqual([0, 100, 200]);
     });
 
@@ -126,8 +126,8 @@ describe("useContactList", () => {
         let total = 250;
         let renamed = false;
         const fetcher: ContactListFetcher = async (params) => {
-            if (!renamed) return pageOf([contact(`ct_${params.offset}`, `Nome ${params.offset}`)], total);
-            return pageOf([contact(`ct_${params.offset}`, `Novo ${params.offset}`)], total);
+            if (!renamed) return pageOf([contact(`ct_${params.offset}`, `Name ${params.offset}`)], total);
+            return pageOf([contact(`ct_${params.offset}`, `New ${params.offset}`)], total);
         };
         const event: ContactChangeEventLike = {
             id: 7,
@@ -148,7 +148,7 @@ describe("useContactList", () => {
         renamed = true;
         total = 120;
         rerender({ events: [event] });
-        await waitFor(() => expect(result.current.items[100]?.name).toBe("Novo 100"));
+        await waitFor(() => expect(result.current.items[100]?.name).toBe("New 100"));
         expect(result.current.total).toBe(120);
         expect(result.current.loadedOffsets).toEqual([0, 100]);
         expect(result.current.items[119]).toBeNull();
@@ -156,7 +156,7 @@ describe("useContactList", () => {
     });
 
     it("ignores contacts.changed for another channel", async () => {
-        const fetcher: ContactListFetcher = vi.fn(async () => pageOf([contact("ct_1", "Ágata Prado")], 1));
+        const fetcher: ContactListFetcher = vi.fn(async () => pageOf([contact("ct_1", "Alice Novak")], 1));
         const { result, rerender } = renderHook(
             ({ events }: { events: ContactChangeEventLike[] }) =>
                 useContactList("org_1", { fetcher, integrationId: "int_1", events }),
@@ -177,7 +177,7 @@ describe("useContactList", () => {
     it("shrinks the items when the list changes during scrolling", async () => {
         let total = 300;
         const fetcher: ContactListFetcher = async (params) =>
-            pageOf([contact(`ct_${params.offset}`, `Nome ${params.offset}`)], total);
+            pageOf([contact(`ct_${params.offset}`, `Name ${params.offset}`)], total);
         const { result } = renderHook(() => useContactList("org_1", { fetcher }));
         await waitFor(() => expect(result.current.status).toBe("ready"));
         act(() => {
@@ -198,7 +198,7 @@ describe("useContactList", () => {
     it("reports an error when the first page fails and recovers on reload", async () => {
         let fail = true;
         const fetcher: ContactListFetcher = async () =>
-            fail ? Promise.reject(new Error("offline")) : pageOf([contact("ct_1", "Ágata Prado")], 1);
+            fail ? Promise.reject(new Error("offline")) : pageOf([contact("ct_1", "Alice Novak")], 1);
         const { result } = renderHook(() => useContactList("org_1", { fetcher }));
         await waitFor(() => expect(result.current.status).toBe("error"));
 
@@ -207,7 +207,7 @@ describe("useContactList", () => {
             result.current.reload();
         });
         await waitFor(() => expect(result.current.status).toBe("ready"));
-        expect(result.current.items[0]?.name).toBe("Ágata Prado");
+        expect(result.current.items[0]?.name).toBe("Alice Novak");
     });
 
     it("does not fetch while disabled or without an org", async () => {

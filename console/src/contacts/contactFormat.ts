@@ -27,7 +27,7 @@ export function formatContactPhone(phone: string | null | undefined): string {
 
 export function formatContactDate(value: ContactDateInput, locale: Locale): string {
     const date = value instanceof Date ? value : new Date(value);
-    if (Number.isNaN(date.getTime())) return "";
+    if (date.getTime() !== date.getTime()) return "";
     return new Intl.DateTimeFormat(locale, {
         year: "numeric",
         month: "2-digit",
@@ -37,7 +37,7 @@ export function formatContactDate(value: ContactDateInput, locale: Locale): stri
 
 export function formatContactDateTime(value: ContactDateInput, locale: Locale): string {
     const date = value instanceof Date ? value : new Date(value);
-    if (Number.isNaN(date.getTime())) return "";
+    if (date.getTime() !== date.getTime()) return "";
     return new Intl.DateTimeFormat(locale, {
         year: "numeric",
         month: "2-digit",
