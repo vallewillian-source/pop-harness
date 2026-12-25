@@ -295,6 +295,8 @@ The Console and the scripts match by `code`, never by `message`.
 | GET | `/admin/v1/orgs/{org_id}/manifests/{kind}` | scope of the org | manifest of the plugin declared in `[plugins].integrations`: capabilities, limits and JSON Schema of configuration and secrets |
 | GET | `/admin/v1/orgs/{org_id}/capabilities` | scope of the org | capabilities of the instance without any secret or address: `llm.configured` and `llm.default_model` (the instance `[llm]`), `search.ready` (the turn engine has the knowledge base), `handoff.native_tool` (the turn engine is built) and `contacts.available` (the instance serves the contacts read and synchronization API) |
 | POST | `/admin/v1/cluster/reload` | **global** | rereads the `cluster.toml` in the live process and swaps the map; an invalid file keeps the previous map (`400 invalid_cluster`) |
+| GET/PUT | `/admin/v1/instance/model` | **global** | managed instance model settings: effective address, model, source and read-only per field, `has_key` boolean (never the key) and reload state; `PUT` saves encrypted in `managed.json` and requests the in-process reload (`409 read_only_field`, `409 reload_in_progress`, `409 managed_mode_required`) |
+| POST | `/admin/v1/instance/model/test` | **global** | short OpenAI-compatible request with one tool against the candidate or effective settings; stable states (`ok_with_tool`, `ok_without_tool`, `no_connection`, `key_refused`, `model_not_found`, ...); internal addresses allowed, no redirects, 10 s timeout, provider body never returned |
 | GET | `/healthz` | — | `{status, version, uptime_seconds, databases}` and, in cluster mode, `instance_id` and `cluster_map_fingerprint`; 503 if the database does not answer |
 | GET | `/metrics` | — | Prometheus text |
 | GET | `/v1/internal/calendars/context/{case_id}?effect_id=…` | service scope `poph:calendar-context` of the org | read-only context of one Case effect: owning agent, human assignee and the effect sequence; `404` for another case or organization |
@@ -558,6 +560,9 @@ Columns:
 | Contacts | GET | `/admin/v1/orgs/{org_id}/contacts/{contact_id}` | exception: the CLI has no contacts read command | n/a | n/a | yes |
 | Contacts | POST | `/admin/v1/orgs/{org_id}/contacts/sync` | exception: the CLI has no contacts sync command | n/a | n/a | yes |
 | Cluster | POST | `/admin/v1/cluster/reload` | exception: the CLI reads and validates the map (`poph cluster show/check`), but the reload of the live process is HTTP only | n/a | n/a | n/a |
+| Instance model | GET | `/admin/v1/instance/model` | exception: the CLI has no instance model command | n/a | n/a | n/a |
+| Instance model | PUT | `/admin/v1/instance/model` | exception: the CLI has no instance model command | n/a | yes | n/a |
+| Instance model | POST | `/admin/v1/instance/model/test` | exception: the CLI has no instance model command | n/a | yes | n/a |
 | Integrations | GET | `/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations` | exception: the CLI has no integration command | n/a | n/a | yes |
 | Integrations | POST | `/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations` | exception: the CLI has no integration command | n/a | yes | yes |
 | Integrations | GET | `/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}` | exception: the CLI has no integration command | n/a | n/a | yes |
@@ -1937,6 +1942,129 @@ org token → `403 forbidden`; without a token → `401 unauthorized`. It has no
 - The reload is **not** audited: it writes no org or customer data; the record is the start-up log and the response
   with before/after.
 
+## Instance model settings and provider test (managed mode)
+
+`GET` and `PUT /admin/v1/instance/model` and `POST /admin/v1/instance/model/test` are configuration of the
+installation, not of an org: they **require a platform identity** (global token, or external identity with
+`platform: true`). An org token answers `403 forbidden`; without a token the answer is `401 unauthorized`;
+outside managed mode (`poph serve --managed`) all three answer `409 managed_mode_required`.
+
+The effective model of the default `[llm]` endpoint is resolved per field as
+**default < saved < poph.toml < environment variable** (`docs/reference/configuration.md`, managed mode).
+A field coming from the file or the environment is **read-only** (`*_read_only: true`); the key is read-only
+when the variable named by `llm.key_env` has a value. The key value is **never returned**: the responses only
+carry `has_key` booleans, never the value, a prefix or a mask; it is also never logged, audited or written in
+plaintext (saved only encrypted in `managed.json`).
+
+### `GET /admin/v1/instance/model`
+
+Response `200`:
+
+```json
+{
+  "effective": {
+    "url_base": "http://127.0.0.1:11434/v1",
+    "model": "qwen3.5",
+    "has_key": true,
+    "url_base_source": "saved",
+    "model_source": "saved",
+    "key_source": "saved",
+    "url_base_read_only": false,
+    "model_read_only": false,
+    "key_read_only": false
+  },
+  "saved": { "url_base": "http://127.0.0.1:11434/v1", "model": "qwen3.5", "has_key": true },
+  "reload": { "state": "idle", "generation": 0, "reason": null }
+}
+```
+
+- `effective` — value in effect, origin (`default`, `saved`, `file`, `environment`) and read-only flag for each
+  field (`url_base_source`/`url_base_read_only`, `model_source`/`model_read_only`,
+  `key_source`/`key_read_only`). `has_key` is true when an environment key or a saved key exists.
+- `saved` — the saved settings from `managed.json`, or the pending candidate while a reload is applying
+  (`has_key` is a boolean only).
+- `reload.state` — `idle` (no reload yet), `applying` (candidate saved, server reloading; `generation` is the
+  pending generation), `applied` (candidate confirmed and written) or `reverted` (candidate rejected; the
+  previous settings remain and `reason` carries the sanitized cause). After `PUT`, the Console polls this route
+  until `applied` or `reverted`; if the server does not answer within its own deadline, the screen shows the
+  "server did not come back" state. `generation` increases on every accepted save; `0` when idle.
+
+### `PUT /admin/v1/instance/model`
+
+Body (JSON, cap 16 KiB): `{"url_base": "...", "model": "...", "api_key": "..."}`.
+
+- `url_base` (required): `http://` or `https://` with a host. `model` (required): non-empty. Both are validated
+  and compared with the effective value before anything is saved; the value must equal the effective value
+  when the field is read-only.
+- `api_key` (optional): **omitted or `null` keeps the saved key**; an **empty or blank string clears** the saved
+  key; any other value replaces it. The key must be a valid HTTP header value (no newline or control
+  characters). The key is never returned, logged or audited.
+- **Read-only field:** changing a field that comes from `poph.toml` or an environment variable answers
+  `409 read_only_field` with `details.field` (`url_base`, `model` or `api_key`) and `details.source`
+  (`file` or `environment`), and saves nothing.
+- **Invalid value:** `400 validation_error` with `details.field` and `details.reason` (URL parsing, pair,
+  empty field or key header compatibility); nothing is saved or audited.
+- **Reload in progress:** a second `PUT` while a candidate is still applying answers
+  `409 reload_in_progress`.
+- Accepted save: the candidate is validated and handed to the managed settings layer; the key is encrypted;
+  the response `200` is the same shape as `GET` with `reload.state: "applying"` (the request answers before
+  the shutdown that applies the candidate; the Console polls `GET`). The candidate is written to
+  `managed.json` only when the restarted server confirms it, and the configured reload runs in the same
+  process. If the layer rejects or cannot apply it, the previous settings stay and `reload.state` becomes
+  `reverted` with the sanitized `reason`.
+- Body errors (`400 invalid_request`, `413`) never echo the body. The write records a global audit row with
+  action `update`, entity `instance_model`, entity id equal to the generation and empty details (no secret).
+
+### `POST /admin/v1/instance/model/test`
+
+Body (JSON, optional, cap 16 KiB; an empty body or `{}` tests the effective settings): every field is optional.
+`url_base` and `model` absent use the effective values; `api_key` absent uses the effective key, an empty or
+blank string sends no key, and any other value is sent as the candidate key. The candidate is **not** saved.
+A non-JSON body answers `400 invalid_request` without echoing the body.
+
+The route sends one short OpenAI-compatible `POST {url_base}/chat/completions` (`stream: false`, one user
+message, one tool definition `ping`, small token limit). Rules:
+
+- **Internal addresses are allowed** (loopback, private network, Ollama); there is no IP filtering, because a
+  container reaches an Ollama on its own loopback.
+- **Redirects are never followed:** a `3xx` answer becomes `state: "provider_error"` with `http_status` `3xx`
+  and the target is not called.
+- **Timeout:** the whole request (connect, answer and body) has a 10 s limit; expiry becomes `no_connection`.
+- **The provider error body is never returned, logged or included in any field.** Only the stable state,
+  the message, `tool_called`, `http_status` and a short safe `detail` come back.
+
+Response `200`:
+
+```json
+{
+  "state": "ok_with_tool",
+  "message": "The model answered and can use tools.",
+  "tool_called": true,
+  "http_status": 200,
+  "detail": null
+}
+```
+
+Stable states:
+
+| State | Meaning | `http_status` |
+| --- | --- | --- |
+| `ok_with_tool` | the model answered and called the tool | 2xx |
+| `ok_without_tool` | the model answered without calling the tool | 2xx |
+| `no_connection` | no answer: connection refused, DNS/TLS/network failure or the 10 s timeout | `null` |
+| `key_refused` | the provider refused the key (HTTP 401 or 403) | 401/403 |
+| `model_not_found` | the provider did not find or accept the model (HTTP 400 or 404) | 400/404 |
+| `invalid_configuration` | invalid URL, empty model, invalid key header or no model settings to test | `null` |
+| `provider_error` | any other status, including a `3xx` redirect | status |
+| `invalid_response` | 2xx answer that is not JSON, has no choices or exceeded the response cap | status |
+
+Messages follow the PRD R3 texts: `ok_with_tool` — "The model answered and can use tools.";
+`ok_without_tool` — "The model answered but did not call the tool. Lookups in the knowledge base may fail.
+Try another model."; `no_connection` — "No answer from this address. From a container, 127.0.0.1 is the
+container itself." The other states carry their own English message; the Console maps the state code to its
+i18n catalogue. The call records a global audit row with action `test`, entity `instance_model`, entity id
+equal to the state and empty details (no secret).
+
 ## Routing between instances: forwarding
 
 With the map of `cluster.toml` in force (HR-50a), a request for an org that lives on **another** instance is forwarded
@@ -1945,7 +2073,8 @@ to the owner, signed. From HR-50b on the map stopped being only a projection: an
 
 **What is forwarded:** `POST /webhook/evolution/{org_id}/{instance}` and every route
 `/admin/v1/orgs/{org_id}/…`. **What always stays local:** `/healthz`, `/metrics`, `/openapi.json`,
-`/admin/v1/cluster/reload`, `/admin/v1/orgs` (without an org in the path, like creating/listing orgs) and the Console
+`/admin/v1/cluster/reload`, `/admin/v1/instance/model`, `/admin/v1/instance/model/test`,
+`/admin/v1/orgs` (without an org in the path, like creating/listing orgs) and the Console
 — none of them has an org in the path.
 
 **Peer headers** (never present in a common client request):

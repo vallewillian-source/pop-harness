@@ -1,6 +1,6 @@
 pub type Exclusion = (&'static str, &'static str, &'static str);
 
-pub const EXCLUSIONS: [Exclusion; 53] = [
+pub const EXCLUSIONS: [Exclusion; 56] = [
     (
         "GET",
         "/admin/v1/orgs/{org_id}/mcp",
@@ -261,6 +261,21 @@ pub const EXCLUSIONS: [Exclusion; 53] = [
         "POST",
         "/admin/v1/orgs/{org_id}/contacts/sync",
         "personal data",
+    ),
+    (
+        "GET",
+        "/admin/v1/instance/model",
+        "Instance model settings carry a provider key and are managed in the Console, not exposed as a tool",
+    ),
+    (
+        "PUT",
+        "/admin/v1/instance/model",
+        "Instance model settings carry a provider key and are managed in the Console, not exposed as a tool",
+    ),
+    (
+        "POST",
+        "/admin/v1/instance/model/test",
+        "The provider test sends the provider key and is managed in the Console, not exposed as a tool",
     ),
 ];
 

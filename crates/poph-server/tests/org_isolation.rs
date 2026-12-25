@@ -51,6 +51,9 @@ const NON_TENANT: &[(&str, &str)] = &[
     ("get", "/metrics"),
     ("get", "/admin/v1/ui-config"),
     ("post", "/admin/v1/cluster/reload"),
+    ("get", "/admin/v1/instance/model"),
+    ("put", "/admin/v1/instance/model"),
+    ("post", "/admin/v1/instance/model/test"),
 ];
 
 fn hash_argon2(value: &str) -> String {
@@ -2010,7 +2013,9 @@ fn missing_case_fails_coverage() {
             "/healthz": {"get": {}},
             "/metrics": {"get": {}},
             "/admin/v1/ui-config": {"get": {}},
-            "/admin/v1/cluster/reload": {"post": {}}
+            "/admin/v1/cluster/reload": {"post": {}},
+            "/admin/v1/instance/model": {"get": {}, "put": {}},
+            "/admin/v1/instance/model/test": {"post": {}}
         }
     });
     let published = published(&doc);

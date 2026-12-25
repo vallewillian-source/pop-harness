@@ -28,6 +28,7 @@ mod flow_publication;
 mod flow_runs;
 mod flows;
 mod health;
+mod instance_model;
 mod instructions;
 mod integrations;
 mod internal_chat;
@@ -492,6 +493,7 @@ pub(crate) fn rest_router(state: ServerState) -> Router {
         .merge(attachments::routes())
         .merge(avatars::routes())
         .merge(contacts::routes())
+        .merge(instance_model::routes())
         .merge(files::routes(state.media_limit()))
         .merge(internal_chat::routes())
         .merge(members::routes())
@@ -757,6 +759,9 @@ pub fn document() -> utoipa::openapi::OpenApi {
         contacts::sources,
         contacts::detail,
         contacts::request_sync,
+        instance_model::show,
+        instance_model::update,
+        instance_model::test_connection,
     ),
     components(schemas(
         integrations::IntegrationData,
@@ -890,6 +895,14 @@ pub fn document() -> utoipa::openapi::OpenApi {
         contacts::ContactConversationJson,
         contacts::ContactSyncRequest,
         contacts::ContactSyncAcceptedJson,
+        instance_model::InstanceModelJson,
+        instance_model::EffectiveModelJson,
+        instance_model::SavedModelJson,
+        instance_model::InstanceReloadJson,
+        instance_model::ModelSourceJson,
+        instance_model::ModelSettingsBody,
+        instance_model::ModelTestBody,
+        instance_model::ModelTestJson,
     )),
     tags(
         (name = "orgs", description = "Orgs (tenants)"),
@@ -905,6 +918,7 @@ pub fn document() -> utoipa::openapi::OpenApi {
         (name = "backup", description = "Export and import the organization in a single file"),
         (name = "contacts", description = "Contacts of the organization and of each channel"),
         (name = "cluster", description = "Static routing between instances (cluster.toml)"),
+        (name = "instance", description = "Instance model settings and provider test (managed mode)"),
         (name = "matrix", description = "Matrix module: state per org and spaces per department"),
         (name = "flows", description = "Flows: script, validation, publishing, revisions, diff and preview"),
         (name = "cases", description = "Interaction Cases, flow executions and human actions"),

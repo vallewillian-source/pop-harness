@@ -41,10 +41,10 @@ fn json_catalogue_lists_every_section() {
     assert_eq!(document["counts"]["resources"], 2);
     assert_eq!(document["counts"]["resource_templates"], 9);
     assert_eq!(document["counts"]["prompts"], 7);
-    assert_eq!(document["counts"]["exclusions"], 53);
+    assert_eq!(document["counts"]["exclusions"], 56);
     assert_eq!(document["tools"].as_array().map(Vec::len), Some(142));
     assert_eq!(document["toolsets"].as_array().map(Vec::len), Some(15));
-    assert_eq!(document["exclusions"].as_array().map(Vec::len), Some(53));
+    assert_eq!(document["exclusions"].as_array().map(Vec::len), Some(56));
     for tool in document["tools"].as_array().expect("tools array") {
         assert!(tool["name"].is_string());
         assert!(tool["title"].is_string());
