@@ -201,7 +201,10 @@ impl FakeEvolution {
             .lock()
             .unwrap()
             .iter()
-            .filter(|call| call.path.starts_with("/chat/findContacts/"))
+            .filter(|call| {
+                call.path.starts_with("/chat/findContacts/")
+                    && call.body["where"]["remoteJid"].is_string()
+            })
             .map(|call| {
                 call.body["where"]["remoteJid"]
                     .as_str()
