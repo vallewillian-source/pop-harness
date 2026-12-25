@@ -84,7 +84,13 @@ does not know the composer (which is still in `poph-core`).
 - **`ffmpeg` (external binary, optional):** decodes the first frame of a WhatsApp GIF committed as an MP4 video.
   No video-decoding crate is added to `Cargo.lock`; the binary is executed only inside `poph-extractor`
   (`prepare-image gif`), with the same isolated process, memory cap and time limit as reading, and single-threaded
-  decoding to fit the cap. It is looked up at `/usr/bin/ffmpeg`, `/usr/local/bin/ffmpeg` and
+  decoding to fit the cap. It is started with an empty environment plus `MALLOC_ARENA_MAX=1`: `ffmpeg` runs one
+  thread per component (demuxer, decoder, filter and output) even with `-threads 1`, and glibc otherwise reserves
+  a 64 MiB malloc arena for each thread, adding about 256 MiB of virtual address space that counts against the
+  inherited `RLIMIT_AS` (measured `VmPeak` ~602 MiB without the variable; under the default 512 MiB cap the peak
+  came within ~14 MiB of the limit, and caps at 416 or 480 MiB failed with `pthread_create() failed`; with one
+  arena `VmPeak` is ~291 MiB under the same 512 MiB cap). It is looked up at
+  `/usr/bin/ffmpeg`, `/usr/local/bin/ffmpeg` and
   `/opt/homebrew/bin/ffmpeg` (and in `PATH` when the extractor runs directly, as in tests). It is not bundled in the
   binary, the release package (`scripts/build-dist.sh`) or the `poph` server image in the pop-atende repository
   (`infra/prod/images/poph.Dockerfile`, which installs only `ca-certificates` and `curl`): a deployment must add
@@ -125,7 +131,8 @@ under the same memory ceiling as document reading:
   come out as JPEG. `white` does the same reduction and additionally composites the image over white and encodes
   JPEG, which is what sending a transparent PNG or WebP needs (WhatsApp shows transparency over black). `gif`
   extracts the first frame of a video file (a WhatsApp GIF arrives as an MP4 `videoMessage` with `gifPlayback`)
-  and encodes that frame as a single-frame GIF (`image/gif`), under the same memory cap and process isolation;
+  and encodes that frame as a single-frame GIF (`image/gif`), under the same memory cap and process isolation
+  (the host `ffmpeg` runs with a cleared environment plus `MALLOC_ARENA_MAX=1`, described above);
   it uses the host `ffmpeg` binary, and returns `unsupported` without crashing when the tool is absent or the
   input cannot be decoded. The download worker stores that GIF as an image; when the conversion fails, the
   original video is stored with kind `video` and the assistant keeps the ordinary video notice.

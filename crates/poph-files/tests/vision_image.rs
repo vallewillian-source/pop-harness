@@ -354,3 +354,78 @@ fn extractor_gif_preparation_reports_corrupted_video() {
     );
     assert!(!output_path.exists());
 }
+
+#[cfg(unix)]
+#[test]
+fn extractor_runs_the_gif_decoder_with_one_malloc_arena_and_no_inherited_environment() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let directory = tempfile::tempdir().expect("tempdir");
+    let input_path = directory.path().join("gif.mp4");
+    let output_path = directory.path().join("frame.gif");
+    let frame_path = directory.path().join("frame.png");
+    let environment_path = directory.path().join("environment.txt");
+    let arguments_path = directory.path().join("arguments.txt");
+    let bin_directory = directory.path().join("bin");
+    std::fs::create_dir(&bin_directory).expect("bin directory");
+    std::fs::write(&input_path, fixture("gif-playback.mp4")).expect("write video");
+    let frame = ImageBuffer::from_pixel(32, 32, Rgba([230, 20, 20, 255]));
+    std::fs::write(&frame_path, png_bytes(&DynamicImage::ImageRgba8(frame))).expect("write frame");
+    let script = format!(
+        "#!/bin/sh\n/usr/bin/env > '{}'\nprintf '%s\\n' \"$@\" > '{}'\n/bin/cat '{}'\n",
+        environment_path.display(),
+        arguments_path.display(),
+        frame_path.display()
+    );
+    let decoder = bin_directory.join("ffmpeg");
+    std::fs::write(&decoder, script).expect("write decoder");
+    std::fs::set_permissions(&decoder, std::fs::Permissions::from_mode(0o755))
+        .expect("make decoder executable");
+    let path = format!(
+        "{}:{}",
+        bin_directory.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+
+    let output = Command::new(env!("CARGO_BIN_EXE_poph-extractor"))
+        .env("PATH", path)
+        .arg("prepare-image")
+        .arg("gif")
+        .arg((512 * 1024 * 1024).to_string())
+        .arg(&input_path)
+        .arg(&output_path)
+        .output()
+        .expect("run extractor");
+    assert!(
+        output.status.success(),
+        "extractor failed: {:?}",
+        output.status
+    );
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout).expect("extractor json");
+    assert_eq!(value["ok"], true, "extractor output: {value}");
+    let environment = std::fs::read_to_string(&environment_path).expect("decoder environment");
+    let entries: Vec<&str> = environment.lines().collect();
+    assert!(
+        entries.contains(&"MALLOC_ARENA_MAX=1"),
+        "decoder must use one malloc arena: {entries:?}"
+    );
+    assert!(
+        !entries
+            .iter()
+            .any(|entry| entry.starts_with("PATH=") || entry.starts_with("HOME=")),
+        "decoder must not inherit the test environment: {entries:?}"
+    );
+    let arguments = std::fs::read_to_string(&arguments_path).expect("decoder arguments");
+    let arguments: Vec<&str> = arguments.lines().collect();
+    assert!(
+        arguments.windows(2).any(|pair| pair == ["-threads", "1"]),
+        "decoder arguments: {arguments:?}"
+    );
+    assert_eq!(
+        arguments.last().copied(),
+        Some("-"),
+        "decoder arguments: {arguments:?}"
+    );
+    let prepared = std::fs::read(&output_path).expect("prepared gif");
+    assert!(prepared.starts_with(b"GIF89a") || prepared.starts_with(b"GIF87a"));
+}
