@@ -44,6 +44,10 @@ describe("limit and names", () => {
     it("a known table gets the operator name; an unknown one keeps the technical name", () => {
         expect(tableName("agents")).toBe("Assistants");
         expect(tableName("cart_items")).toBe("Cart items");
+        expect(tableName("org_contacts")).toBe("Organization contacts");
+        expect(tableName("org_contact_origins")).toBe("Organization contact origins");
+        expect(tableName("channel_contacts")).toBe("Channel contacts");
+        expect(tableName("channel_contact_sync")).toBe("Channel contact sync");
         expect(tableName("new_table")).toBe("new_table");
     });
 });

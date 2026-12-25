@@ -34,6 +34,10 @@ export const orgs: Record<keyof typeof ptBR_orgs, string> = {
     tableInbox: "Inbox",
     tableCarts: "Carts",
     tableCartItems: "Cart items",
+    tableOrgContacts: "Organization contacts",
+    tableOrgContactOrigins: "Organization contact origins",
+    tableChannelContacts: "Channel contacts",
+    tableChannelContactSync: "Channel contact sync",
     backupExportFailed: "Could not export",
     backupImportFailed: "Could not import",
     backupGeneric: "Something went wrong. Try again.",
@@ -155,7 +159,7 @@ export const orgs: Record<keyof typeof ptBR_orgs, string> = {
     backupExportHeading: "Export",
     backupIncludeConversations: "Include conversations",
     backupIncludeConversationsDescription:
-        "Carries messages, turns, attachments and the inbound and outbound queues. Without it, the file brings only the configuration, the catalog, the base and the library.",
+        "Also includes contacts. Contacts from personal lines are not included in this file.",
     backupDownload: "Download organization file",
     backupGenerating:
         "Generating the organization file… this can take a while in organizations with a large library.",

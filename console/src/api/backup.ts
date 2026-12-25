@@ -140,6 +140,10 @@ export const TABLE_NAMES: Record<string, TranslationKey> = {
     inbox: "orgs.tableInbox",
     carts: "orgs.tableCarts",
     cart_items: "orgs.tableCartItems",
+    org_contacts: "orgs.tableOrgContacts",
+    org_contact_origins: "orgs.tableOrgContactOrigins",
+    channel_contacts: "orgs.tableChannelContacts",
+    channel_contact_sync: "orgs.tableChannelContactSync",
 };
 
 export function tableName(table: string): string {

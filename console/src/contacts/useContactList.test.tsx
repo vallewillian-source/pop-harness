@@ -19,7 +19,7 @@ function contact(id: string, name: string): ContactItem {
     };
 }
 
-function pageOf(items: ContactItem[], total: number, offset = 0): ContactsList {
+function pageOf(items: ContactItem[], total: number): ContactsList {
     return {
         items,
         total,
@@ -97,7 +97,7 @@ describe("useContactList", () => {
         const pending = new Map<number, ReturnType<typeof deferred<ContactsList>>>();
         const fetcher: ContactListFetcher = (params) => {
             if (params.offset === 0) {
-                return Promise.resolve(pageOf([contact("ct_0", "Primeiro")], 250, 0));
+                return Promise.resolve(pageOf([contact("ct_0", "Primeiro")], 250));
             }
             const box = deferred<ContactsList>();
             pending.set(params.offset, box);
@@ -110,13 +110,13 @@ describe("useContactList", () => {
             result.current.ensureRange(0, 250);
         });
         await act(async () => {
-            pending.get(200)?.resolve(pageOf([contact("ct_200", "Último")], 250, 200));
+            pending.get(200)?.resolve(pageOf([contact("ct_200", "Último")], 250));
         });
         expect(result.current.items[200]?.name).toBe("Último");
         expect(result.current.items[100]).toBeNull();
 
         await act(async () => {
-            pending.get(100)?.resolve(pageOf([contact("ct_100", "Meio")], 250, 100));
+            pending.get(100)?.resolve(pageOf([contact("ct_100", "Meio")], 250));
         });
         expect(result.current.items[100]?.name).toBe("Meio");
         expect(result.current.loadedOffsets).toEqual([0, 100, 200]);
@@ -126,8 +126,8 @@ describe("useContactList", () => {
         let total = 250;
         let renamed = false;
         const fetcher: ContactListFetcher = async (params) => {
-            if (!renamed) return pageOf([contact(`ct_${params.offset}`, `Nome ${params.offset}`)], total, params.offset);
-            return pageOf([contact(`ct_${params.offset}`, `Novo ${params.offset}`)], total, params.offset);
+            if (!renamed) return pageOf([contact(`ct_${params.offset}`, `Nome ${params.offset}`)], total);
+            return pageOf([contact(`ct_${params.offset}`, `Novo ${params.offset}`)], total);
         };
         const event: ContactChangeEventLike = {
             id: 7,
@@ -177,7 +177,7 @@ describe("useContactList", () => {
     it("shrinks the items when the list changes during scrolling", async () => {
         let total = 300;
         const fetcher: ContactListFetcher = async (params) =>
-            pageOf([contact(`ct_${params.offset}`, `Nome ${params.offset}`)], total, params.offset);
+            pageOf([contact(`ct_${params.offset}`, `Nome ${params.offset}`)], total);
         const { result } = renderHook(() => useContactList("org_1", { fetcher }));
         await waitFor(() => expect(result.current.status).toBe("ready"));
         act(() => {
