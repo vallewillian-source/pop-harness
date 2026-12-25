@@ -61,7 +61,7 @@ capture() {
 
     echo "contracts: api, database, metrics, flows and configuration" >&2
     POPH_CONTRACT_SNAPSHOT_DIR="$target" cargo test --locked -q -p poph-server \
-        --test contracts_baseline -- --ignored > "$target/.capture.log" 2>&1
+        --test integration contracts_baseline:: -- --ignored > "$target/.capture.log" 2>&1
     local status=$?
     if [ "$status" -ne 0 ]; then
         tail -40 "$target/.capture.log" >&2

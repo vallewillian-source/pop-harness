@@ -67,8 +67,8 @@ ENABLED=0
 
 SEED_START=$(date +%s%N)
 MX30_DIR="$DIR" MX30_ROOMS="$ROOMS" MX30_MESSAGES_PER_ROOM="$MESSAGES" MX30_ENABLED="$ENABLED" \
-    cargo test --locked -p poph-server --test matrix_memory_measurement -- --ignored --nocapture \
-    seeds_conversations_for_memory_measurement >"$ROOT/logs/seeding-$MODE-$ROOMS-$MESSAGES-$ROUND.log" 2>&1 \
+    cargo test --locked -p poph-server --test integration -- --ignored --nocapture \
+    matrix_memory_measurement::seeds_conversations_for_memory_measurement >"$ROOT/logs/seeding-$MODE-$ROOMS-$MESSAGES-$ROUND.log" 2>&1 \
     || fail "seeding failed; see $ROOT/logs/seeding-$MODE-$ROOMS-$MESSAGES-$ROUND.log"
 SEED_END=$(date +%s%N)
 SEED_MS=$(( (SEED_END - SEED_START) / 1000000 ))

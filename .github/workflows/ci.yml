@@ -130,7 +130,7 @@ jobs:
       - name: Tests (shard ${{ matrix.shard }} of 6)
         run: >-
           cargo nextest run --workspace --locked
-          -E 'not test(=org_isolation_generated_from_openapi)'
+          -E 'not test(=org_isolation::org_isolation_generated_from_openapi)'
           --partition count:${{ matrix.shard }}/6
 
   doctests:
@@ -182,7 +182,7 @@ jobs:
           shared-key: rust-${{ hashFiles('Cargo.toml') }}
           cache-on-failure: true
       - name: Org isolation over every published operation
-        run: cargo nextest run --workspace --locked -E 'test(=org_isolation_generated_from_openapi)'
+        run: cargo nextest run --workspace --locked -E 'test(=org_isolation::org_isolation_generated_from_openapi)'
 
   console:
     name: Console

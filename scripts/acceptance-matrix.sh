@@ -649,11 +649,11 @@ if [ "$ELEMENT_OK" = 1 ]; then
 fi
 
 echo "== 15. A3, A4, A5, A8, A9, A10, A13 =="
-note A3 "covered by cargo test -p poph-server --test matrix_resilience (MX-29)"
+note A3 "covered by cargo test -p poph-server --test integration matrix_resilience:: (MX-29)"
 note A4 "covered by MX-29 (docs/project/measurements/matrix-resilience.md)"
 note A5 "covered by MX-29 (docs/project/measurements/matrix-resilience.md)"
-note A8 "covered by cargo test -p poph-server --test matrix_beginning (MX-20)"
-note A9 "covered by cargo test -p poph-server --test matrix_isolation (MX-28)"
+note A8 "covered by cargo test -p poph-server --test integration matrix_beginning:: (MX-20)"
+note A9 "covered by cargo test -p poph-server --test integration matrix_isolation:: (MX-28)"
 note A10 "covered by MX-28 (canary value) and MX-26"
 if [ -f "$APP/docs/project/measurements/matrix-memory.md" ]; then
     note A13 "measured in docs/project/measurements/matrix-memory.md (MX-30)"
