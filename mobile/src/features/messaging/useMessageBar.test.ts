@@ -1,7 +1,7 @@
 import "../../ui/testMocks";
 import { useState } from "react";
 import { act, renderHook } from "@testing-library/react-native";
-import { Keyboard } from "react-native";
+import { Keyboard, Platform } from "react-native";
 import {
     MESSAGE_BAR_RESTING_HEIGHT,
     MESSAGE_FIELD_MAX_HEIGHT,
@@ -129,6 +129,95 @@ describe("useMessageBar", () => {
         await act(async () => result.current.deleteEmoji());
         expect(onChangeText).toHaveBeenLastCalledWith("heo");
         expect(result.current.inputSelection).toEqual({ start: 2, end: 2 });
+    });
+
+    it("reopens the keyboard when focus is requested while the field is already focused", async () => {
+        jest.useFakeTimers();
+        const platformOriginal = Platform.OS;
+        Object.defineProperty(Platform, "OS", { configurable: true, value: "android" });
+        const visible = jest.spyOn(Keyboard, "isVisible").mockReturnValue(false);
+        try {
+            const { result } = await renderHook(() =>
+                useMessageBar({
+                    value: "",
+                    onChangeText: jest.fn(),
+                }),
+            );
+            const focus = jest.fn();
+            const blur = jest.fn();
+            result.current.inputRef.current = { focus, blur } as never;
+            await act(async () => result.current.handleFocus());
+            await act(async () => result.current.focus());
+            expect(result.current.focused).toBe(true);
+            expect(blur).toHaveBeenCalledTimes(1);
+            expect(focus).not.toHaveBeenCalled();
+            await act(async () => {
+                jest.advanceTimersByTime(50);
+            });
+            expect(focus).toHaveBeenCalledTimes(1);
+        } finally {
+            visible.mockRestore();
+            Object.defineProperty(Platform, "OS", { configurable: true, value: platformOriginal });
+            jest.useRealTimers();
+        }
+    });
+
+    it("focuses directly when the field is unfocused or the keyboard is visible", async () => {
+        const platformOriginal = Platform.OS;
+        Object.defineProperty(Platform, "OS", { configurable: true, value: "android" });
+        const visible = jest.spyOn(Keyboard, "isVisible").mockReturnValue(true);
+        try {
+            const { result } = await renderHook(() =>
+                useMessageBar({
+                    value: "",
+                    onChangeText: jest.fn(),
+                }),
+            );
+            const focus = jest.fn();
+            const blur = jest.fn();
+            result.current.inputRef.current = { focus, blur } as never;
+            await act(async () => result.current.focus());
+            expect(blur).not.toHaveBeenCalled();
+            expect(focus).toHaveBeenCalledTimes(1);
+            await act(async () => result.current.handleFocus());
+            focus.mockClear();
+            await act(async () => result.current.focus());
+            expect(blur).not.toHaveBeenCalled();
+            expect(focus).toHaveBeenCalledTimes(1);
+        } finally {
+            visible.mockRestore();
+            Object.defineProperty(Platform, "OS", { configurable: true, value: platformOriginal });
+        }
+    });
+
+    it("ignores the intermediate blur while a refocus is pending", async () => {
+        jest.useFakeTimers();
+        const platformOriginal = Platform.OS;
+        Object.defineProperty(Platform, "OS", { configurable: true, value: "android" });
+        const visible = jest.spyOn(Keyboard, "isVisible").mockReturnValue(false);
+        try {
+            const { result } = await renderHook(() =>
+                useMessageBar({
+                    value: "",
+                    onChangeText: jest.fn(),
+                }),
+            );
+            const focus = jest.fn();
+            const blur = jest.fn();
+            result.current.inputRef.current = { focus, blur } as never;
+            await act(async () => result.current.handleFocus());
+            await act(async () => result.current.focus());
+            await act(async () => result.current.handleBlur());
+            expect(result.current.focused).toBe(true);
+            await act(async () => {
+                jest.advanceTimersByTime(50);
+            });
+            expect(focus).toHaveBeenCalledTimes(1);
+        } finally {
+            visible.mockRestore();
+            Object.defineProperty(Platform, "OS", { configurable: true, value: platformOriginal });
+            jest.useRealTimers();
+        }
     });
 
     it("dismisses the keyboard on blur and restores focus and caret", async () => {

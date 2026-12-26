@@ -104,6 +104,119 @@ test("[INT-01] internal list shows unread badges, previews and search", async ({
     await expect(page.getByTestId("internal-search-input")).toHaveValue("");
 });
 
+test("[RPLFIX-01] internal composer hint fits one line at 320 px in both locales with a long name", async ({
+    page,
+    harness,
+    api,
+    identity,
+    installAuth,
+    openMobile,
+}, testInfo) => {
+    const run = readRunJson(e2eOutDir());
+    if (run.bridgeUrl === undefined || run.sink === undefined) {
+        throw new Error("the e2e run record has no bridge or evolution sink");
+    }
+    const world = await createReactivityWorld({
+        baseUrl: harness.baseUrl,
+        globalToken: harness.globalToken,
+        api,
+        mint: (user, extra) => identity.mint(user, extra),
+        bridgeUrl: run.bridgeUrl,
+        sinkUrl: run.sink.url,
+    });
+    const org = world.orgs.x;
+    const viewer = world.actors.b;
+    const sender = world.actors.a;
+    await installAuth(page.context(), {
+        sub: viewer.sub,
+        name: viewer.name,
+        email: viewer.email,
+        organizations: [{ org_id: org.tenant, name: org.name, roles: ["operator"] }],
+    });
+    const longTitle = `Atendimento Regional Norte e Sudeste ${world.suffix}`;
+    const group = await world.actions.internalCreate("a", ["b", "c"], { title: longTitle });
+    await world.actions.internalPost("a", group.id, `RPLFIX-01 hint ${world.suffix}`);
+    await applyProjectTheme(page, testInfo.project.name);
+    await page.setViewportSize({ width: 320, height: 844 });
+    await openMobile("/");
+    await expect(page).toHaveURL(new RegExp(`/orgs/${org.id}/inbox`), {
+        timeout: LOAD_TIMEOUT,
+    });
+    await page.getByTestId("tab-internal").click();
+    await expect(page).toHaveURL(new RegExp(`/orgs/${org.id}/internal$`));
+    const row = page.getByTestId(`internal-conversation-${group.id}`);
+    await expect(row).toBeVisible({ timeout: LOAD_TIMEOUT });
+    await row.click();
+    await expect(page).toHaveURL(
+        new RegExp(`/orgs/${org.id}/internal/${group.id}$`),
+        { timeout: LOAD_TIMEOUT },
+    );
+    await expect(page.getByTestId("internal-thread-screen")).toBeVisible({
+        timeout: LOAD_TIMEOUT,
+    });
+    await expect(page.getByTestId("internal-thread-title")).toHaveText(longTitle, {
+        timeout: LOAD_TIMEOUT,
+    });
+    await page.evaluate(() => document.fonts?.ready);
+
+    const measureHint = async () => {
+        const input = page.getByTestId("internal-composer-input");
+        const placeholder = (await input.getAttribute("placeholder")) ?? "";
+        const metrics = await input.evaluate((element, text) => {
+            const style = getComputedStyle(element);
+            const probe = document.createElement("span");
+            probe.style.position = "absolute";
+            probe.style.left = "-9999px";
+            probe.style.top = "0";
+            probe.style.visibility = "hidden";
+            probe.style.whiteSpace = "pre";
+            probe.style.fontFamily = style.fontFamily;
+            probe.style.fontSize = style.fontSize;
+            probe.style.fontWeight = style.fontWeight;
+            probe.style.fontStyle = style.fontStyle;
+            probe.style.letterSpacing = style.letterSpacing;
+            probe.textContent = text;
+            document.body.appendChild(probe);
+            const textWidth = probe.getBoundingClientRect().width;
+            probe.remove();
+            const rect = element.getBoundingClientRect();
+            const availableWidth =
+                rect.width -
+                parseFloat(style.paddingLeft) -
+                parseFloat(style.paddingRight) -
+                parseFloat(style.borderLeftWidth) -
+                parseFloat(style.borderRightWidth);
+            return { textWidth, availableWidth };
+        }, placeholder);
+        const fieldBox = await page.getByTestId("internal-composer-field").boundingBox();
+        return { placeholder, ...metrics, fieldHeight: fieldBox?.height ?? 0 };
+    };
+
+    const english = await measureHint();
+    expect(english.textWidth).toBeLessThanOrEqual(english.availableWidth);
+    expect(Math.round(english.fieldHeight)).toBe(44);
+    expect(english.placeholder).not.toContain(longTitle);
+
+    await page.evaluate(() => window.localStorage.setItem("poph-console.locale", "pt-BR"));
+    await page.reload();
+    await expect(page.getByTestId("internal-thread-screen")).toBeVisible({
+        timeout: LOAD_TIMEOUT,
+    });
+    await expect(page.getByTestId("internal-thread-title")).toHaveText(longTitle, {
+        timeout: LOAD_TIMEOUT,
+    });
+    await page.evaluate(() => document.fonts?.ready);
+    const portuguese = await measureHint();
+    expect(portuguese.textWidth).toBeLessThanOrEqual(portuguese.availableWidth);
+    expect(Math.round(portuguese.fieldHeight)).toBe(44);
+    expect(portuguese.placeholder).not.toBe(english.placeholder);
+    expect(portuguese.placeholder).not.toContain(longTitle);
+    await testInfo.attach("placeholder-measurements.json", {
+        body: JSON.stringify({ "en-US": english, "pt-BR": portuguese }, null, 2),
+        contentType: "application/json",
+    });
+});
+
 test("[INT-02] opens the thread, marks read, sends and receives a live message", async ({
     page,
     harness,

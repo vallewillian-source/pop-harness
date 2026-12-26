@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import {
     Keyboard,
+    Platform,
     type LayoutChangeEvent,
     type TextInputInstance,
     type TextInputSelectionChangeEvent,
@@ -152,6 +153,7 @@ export function useMessageBar(options: UseMessageBarOptions): UseMessageBarResul
     const [focused, setFocused] = useState(false);
     const [fieldWidth, setFieldWidth] = useState(DEFAULT_MESSAGE_FIELD_WIDTH);
     const focusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const focusedRef = useRef(false);
 
     useEffect(() => {
         if (controlledSelection !== undefined && controlledSelection !== null) {
@@ -185,10 +187,13 @@ export function useMessageBar(options: UseMessageBarOptions): UseMessageBarResul
     }, []);
 
     const handleFocus = useCallback(() => {
+        focusedRef.current = true;
         setFocused(true);
     }, []);
 
     const handleBlur = useCallback(() => {
+        if (focusTimerRef.current !== null) return;
+        focusedRef.current = false;
         setFocused(false);
     }, []);
 
@@ -227,7 +232,32 @@ export function useMessageBar(options: UseMessageBarOptions): UseMessageBarResul
         if (result !== null) applyEdit(result);
     }, [applyEdit, currentSelection]);
 
+    const runFocus = useCallback(() => {
+        try {
+            inputRef.current?.focus();
+        } catch {
+            focusedRef.current = false;
+            setFocused(false);
+        }
+    }, []);
+
+    const scheduleFocus = useCallback(
+        (delay: number) => {
+            if (focusTimerRef.current !== null) clearTimeout(focusTimerRef.current);
+            focusTimerRef.current = setTimeout(() => {
+                focusTimerRef.current = null;
+                runFocus();
+            }, delay);
+        },
+        [runFocus],
+    );
+
     const blur = useCallback(() => {
+        if (focusTimerRef.current !== null) {
+            clearTimeout(focusTimerRef.current);
+            focusTimerRef.current = null;
+        }
+        focusedRef.current = false;
         setFocused(false);
         try {
             inputRef.current?.blur();
@@ -242,30 +272,35 @@ export function useMessageBar(options: UseMessageBarOptions): UseMessageBarResul
     }, []);
 
     const focus = useCallback(() => {
+        const wasFocused = focusedRef.current;
+        focusedRef.current = true;
         setFocused(true);
+        const input = inputRef.current;
+        if (input === null) return;
+        const keyboardHidden =
+            typeof Keyboard.isVisible !== "function" || !Keyboard.isVisible();
         try {
-            inputRef.current?.focus();
+            if (wasFocused && Platform.OS !== "web" && keyboardHidden) {
+                input.blur();
+                scheduleFocus(50);
+                return;
+            }
+            input.focus();
         } catch {
+            focusedRef.current = false;
             setFocused(false);
         }
-    }, []);
+    }, [scheduleFocus]);
 
     const restoreFocus = useCallback(() => {
         const target = currentSelection();
         selectionRef.current = target;
         setOverrideSelection(target);
+        focusedRef.current = true;
         setFocused(true);
-        if (focusTimerRef.current !== null) clearTimeout(focusTimerRef.current);
-        focusTimerRef.current = setTimeout(() => {
-            focusTimerRef.current = null;
-            try {
-                inputRef.current?.focus();
-            } catch {
-                setFocused(false);
-            }
-        }, 0);
+        scheduleFocus(0);
         onSelectionChangeRef.current?.(target);
-    }, [currentSelection]);
+    }, [currentSelection, scheduleFocus]);
 
     const inputSelection = overrideSelection ?? controlledSelection ?? undefined;
     const fieldHeight = messageFieldHeight({ text: value, focused, width: fieldWidth });

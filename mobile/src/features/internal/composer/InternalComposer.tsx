@@ -26,6 +26,7 @@ export type InternalComposerProps = {
     conversationId?: string;
     onUploadFile?: AttachmentUploadHandler;
     replyTarget?: ReplyTarget | null;
+    replyFocusRequest?: number;
     onCancelReply?: () => void;
     onReplyConsumed?: (messageId: string) => void;
     currentMemberId?: string | null;
@@ -43,6 +44,7 @@ export function InternalComposer({
     conversationId,
     onUploadFile,
     replyTarget = null,
+    replyFocusRequest,
     onCancelReply,
     onReplyConsumed,
     currentMemberId = null,
@@ -156,7 +158,11 @@ export function InternalComposer({
                 error={error}
                 readOnly={readOnly}
                 readOnlyNotice={translate("internal.readOnly")}
-                focusRequest={replyTarget?.message_id ?? null}
+                focusRequest={
+                    replyTarget === null
+                        ? null
+                        : (replyFocusRequest ?? replyTarget.message_id)
+                }
             />
         </View>
     );

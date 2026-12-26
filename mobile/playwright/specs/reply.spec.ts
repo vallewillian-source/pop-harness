@@ -164,6 +164,122 @@ test("[RPL18-01] touch swipe full, short and vertical, long press sheet and canc
     await captureScreenshot(page, testInfo, `rpl18-01-banner-${testInfo.project.name}.png`);
 });
 
+test("[RPLFIX-01] swipe reply keeps working at the current message position after the composer closes", async ({
+    page,
+    harness,
+    api,
+    identity,
+    openMobile,
+}, testInfo) => {
+    const { world, org } = await setupReplyWorld(
+        page,
+        harness,
+        api,
+        identity,
+        testInfo.project.name,
+    );
+    const contact = world.addContact(`RPLFIX Position ${world.suffix}`);
+    const originalText = `RPLFIX-01 position ${world.suffix}`;
+    await world.inbound("w2", contact, { text: originalText, id: `rplfix-pos-${world.suffix}` });
+    const conversation = await waitForConversation(world, contact);
+    await openConversation(page, openMobile, org.id, conversation.id);
+    await expect(page.getByText(originalText, { exact: true })).toBeVisible({
+        timeout: LOAD_TIMEOUT,
+    });
+    const original = await waitForMessageByText(world, conversation.id, originalText);
+    const bubbleTestId = `conversation-message-bubble-${original.id}`;
+    const banner = page.getByTestId("conversation-composer-reply-banner");
+
+    await fullSwipe(page, bubbleTestId);
+    await expect(banner).toBeVisible({ timeout: LOAD_TIMEOUT });
+    const openPosition = await bubbleCenter(page, bubbleTestId);
+    await page.getByTestId("conversation-composer-reply-banner-cancel").click();
+    await expect(banner).toHaveCount(0);
+    const closedPosition = await bubbleCenter(page, bubbleTestId);
+    expect(closedPosition.point.y).toBeGreaterThan(openPosition.point.y + 20);
+    expect(
+        openPosition.point.y < closedPosition.box.y ||
+            openPosition.point.y > closedPosition.box.y + closedPosition.box.height,
+    ).toBe(true);
+
+    await page.waitForTimeout(350);
+    await touchDrag(page, openPosition.point, {
+        x: openPosition.point.x + 120,
+        y: openPosition.point.y,
+    });
+    await page.waitForTimeout(350);
+    await expect(banner).toHaveCount(0);
+
+    await touchDrag(page, closedPosition.point, {
+        x: closedPosition.point.x + 120,
+        y: closedPosition.point.y,
+    });
+    await expect(banner).toBeVisible({ timeout: LOAD_TIMEOUT });
+});
+
+test("[RPLFIX-01] replying again to the same message focuses the composer after cancel, with the banner open and after sending", async ({
+    page,
+    harness,
+    api,
+    identity,
+    openMobile,
+}, testInfo) => {
+    const { world, org } = await setupReplyWorld(
+        page,
+        harness,
+        api,
+        identity,
+        testInfo.project.name,
+    );
+    const contact = world.addContact(`RPLFIX Focus ${world.suffix}`);
+    const originalText = `RPLFIX-01 focus ${world.suffix}`;
+    await world.inbound("w2", contact, { text: originalText, id: `rplfix-focus-${world.suffix}` });
+    const conversation = await waitForConversation(world, contact);
+    await openConversation(page, openMobile, org.id, conversation.id);
+    await expect(page.getByText(originalText, { exact: true })).toBeVisible({
+        timeout: LOAD_TIMEOUT,
+    });
+    const original = await waitForMessageByText(world, conversation.id, originalText);
+    const bubbleTestId = `conversation-message-bubble-${original.id}`;
+    const banner = page.getByTestId("conversation-composer-reply-banner");
+    const input = page.getByTestId("conversation-composer-input");
+    const inputFocused = () => input.evaluate((element) => document.activeElement === element);
+
+    await fullSwipe(page, bubbleTestId);
+    await expect(banner).toBeVisible({ timeout: LOAD_TIMEOUT });
+    expect(await inputFocused()).toBe(true);
+
+    await page.getByTestId("conversation-composer-reply-banner-cancel").click();
+    await expect(banner).toHaveCount(0);
+    await input.evaluate((element) => (element as HTMLTextAreaElement).blur());
+    expect(await inputFocused()).toBe(false);
+    await fullSwipe(page, bubbleTestId);
+    await expect(banner).toBeVisible({ timeout: LOAD_TIMEOUT });
+    expect(await inputFocused()).toBe(true);
+
+    await input.evaluate((element) => (element as HTMLTextAreaElement).blur());
+    expect(await inputFocused()).toBe(false);
+    const { point } = await bubbleCenter(page, bubbleTestId);
+    await touchLongPress(page, point, 560);
+    await expect(page.getByTestId("message-sheet-reply")).toBeVisible({ timeout: LOAD_TIMEOUT });
+    await page.getByTestId("message-sheet-reply").click();
+    await expect(banner).toBeVisible({ timeout: LOAD_TIMEOUT });
+    expect(await inputFocused()).toBe(true);
+
+    const replyText = `RPLFIX-01 answer ${world.suffix}`;
+    await input.fill(replyText);
+    await page.getByTestId("conversation-composer-send").click();
+    await expect(page.getByText(replyText, { exact: true })).toBeVisible({
+        timeout: LOAD_TIMEOUT,
+    });
+    await expect(banner).toHaveCount(0);
+    await input.evaluate((element) => (element as HTMLTextAreaElement).blur());
+    expect(await inputFocused()).toBe(false);
+    await fullSwipe(page, bubbleTestId);
+    await expect(banner).toBeVisible({ timeout: LOAD_TIMEOUT });
+    expect(await inputFocused()).toBe(true);
+});
+
 test("[RPL18-02] quote tap jumps to the original with a highlight and shows the state notices", async ({
     page,
     harness,

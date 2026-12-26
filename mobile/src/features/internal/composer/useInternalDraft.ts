@@ -17,6 +17,7 @@ const EMPTY_DRAFT: ComposerDraft = { text: "", reply: null };
 export type InternalDraftState = {
     text: string;
     reply: ReplyTarget | null;
+    replyFocusRequest: number;
     setText: (value: string) => void;
     setReply: (target: ReplyTarget | null) => void;
     clearReply: () => void;
@@ -31,14 +32,21 @@ export function useInternalDraft(conversationId: string | null): InternalDraftSt
         const stored = composerDraftForKey(key);
         return { text: stored.text, reply: stored.reply };
     });
+    const [replyFocusRequest, setReplyFocusRequest] = useState(0);
     const keyRef = useRef(key);
     keyRef.current = key;
+    const loadedKeyRef = useRef(key);
     const draftRef = useRef(draft);
     draftRef.current = draft;
 
     useEffect(() => {
+        const switched = loadedKeyRef.current !== key;
+        loadedKeyRef.current = key;
         const stored = composerDraftForKey(key);
         setDraft({ text: stored.text, reply: stored.reply });
+        if (switched && stored.reply !== null) {
+            setReplyFocusRequest((current) => current + 1);
+        }
     }, [key]);
 
     const update = useCallback((updater: (current: ComposerDraft) => ComposerDraft) => {
@@ -59,6 +67,7 @@ export function useInternalDraft(conversationId: string | null): InternalDraftSt
 
     const setReply = useCallback(
         (target: ReplyTarget | null) => {
+            if (target !== null) setReplyFocusRequest((current) => current + 1);
             update((current) => ({ ...current, reply: target }));
         },
         [update],
@@ -99,6 +108,7 @@ export function useInternalDraft(conversationId: string | null): InternalDraftSt
     return {
         text: draft.text,
         reply: draft.reply,
+        replyFocusRequest,
         setText,
         setReply,
         clearReply,

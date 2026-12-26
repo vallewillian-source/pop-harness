@@ -45,6 +45,7 @@ export type ConversationComposerProps = {
     conversationId?: string;
     onUploadFile?: AttachmentUploadHandler;
     replyTarget?: ReplyTarget | null;
+    replyFocusRequest?: number;
     onCancelReply?: () => void;
     onReplyConsumed?: (replyToMessageId: string) => void;
     currentMemberId?: string | null;
@@ -71,6 +72,7 @@ export function ConversationComposer({
     conversationId,
     onUploadFile,
     replyTarget = null,
+    replyFocusRequest,
     onCancelReply,
     onReplyConsumed,
     currentMemberId = null,
@@ -265,7 +267,11 @@ export function ConversationComposer({
                 attachTestID={`${testID}-attach`}
                 readOnly={readOnly}
                 readOnlyNotice={resolvedHint}
-                focusRequest={replyTarget?.message_id ?? null}
+                focusRequest={
+                    replyTarget === null
+                        ? null
+                        : (replyFocusRequest ?? replyTarget.message_id)
+                }
             />
         </View>
     );
