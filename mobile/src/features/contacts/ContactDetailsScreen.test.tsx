@@ -75,6 +75,8 @@ jest.mock(
 
 const ORG = "org_screen";
 const CONTACT_ID = "ct_1";
+const CHANNELS_PATH = `/admin/v1/orgs/${ORG}/contacts/${CONTACT_ID}/channels`;
+const CONVERSATIONS_PATH = `/admin/v1/orgs/${ORG}/contacts/${CONTACT_ID}/conversations`;
 const NOW = new Date(2026, 10, 24, 15, 30, 0).getTime();
 const FIRST = new Date(2025, 0, 10, 9, 0, 0).getTime();
 const LAST = new Date(2026, 10, 20, 18, 15, 0).getTime();
@@ -149,6 +151,40 @@ function installServer() {
         .install();
 }
 
+function conversationChannel(overrides: Record<string, unknown> = {}) {
+    return {
+        integration_id: "int_shop",
+        label: "Fictional Shop",
+        kind: "whatsapp",
+        personal: false,
+        status: "active",
+        connection_state: "connected",
+        available: true,
+        open_conversation_id: null,
+        reason: null,
+        ...overrides,
+    };
+}
+
+function installConversationServer(options: {
+    channels?: Array<ReturnType<typeof conversationChannel>>;
+    conversationId?: string;
+} = {}) {
+    const channels = options.channels ?? [conversationChannel()];
+    const conversationId = options.conversationId ?? "cv_new";
+    return new FakeServer()
+        .respond("GET", CHANNELS_PATH, () => ({ status: 200, body: { items: channels } }))
+        .respond("GET", `/admin/v1/orgs/${ORG}/contacts/${CONTACT_ID}`, () => ({
+            status: 200,
+            body: serverState.detail,
+        }))
+        .respond("POST", CONVERSATIONS_PATH, () => ({
+            status: 201,
+            body: { conversation_id: conversationId, message_id: "msg_new" },
+        }))
+        .install();
+}
+
 function defaultFetch(input: string | URL | Request, init?: RequestInit) {
     return globalThis.fetch(input, init);
 }
@@ -200,7 +236,12 @@ describe("ContactDetailsScreen", () => {
             contactId: CONTACT_ID,
             version: "v1",
         });
-        expect(screen.queryByText(translate("contacts.newConversation"))).toBeNull();
+        const newConversation = screen.getByTestId("contact-new-conversation");
+        expect(newConversation.props.accessibilityLabel).toBe(
+            translate("contacts.newConversation"),
+        );
+        expect(flattenedStyle(newConversation.props.style).minHeight).toBeGreaterThanOrEqual(44);
+        expect(positiveBorderWidths(newConversation.props.style)).toEqual([]);
         expect(screen.queryByText(translate("contacts.openConversation"))).toBeNull();
 
         await fireEvent.press(screen.getByTestId("contact-copy-phone"));
@@ -371,6 +412,77 @@ describe("ContactDetailsScreen", () => {
         await waitFor(() => expect(screen.getByTestId("contact-detail-name")).toBeTruthy());
         await fireEvent.press(screen.getByTestId("contact-details-back"));
         expect(mockReplace).toHaveBeenCalledWith(`/orgs/${ORG}/contacts`);
+    });
+
+    it("opens the new conversation sheet from the details button without sending anything", async () => {
+        const server = installConversationServer();
+        await renderWithTheme(
+            <ContactDetailsScreen orgId={ORG} contactId={CONTACT_ID} onBack={jest.fn()} />,
+        );
+        await waitFor(() => expect(screen.getByTestId("contact-new-conversation")).toBeTruthy());
+        expect(screen.queryByTestId("contact-start-conversation")).toBeNull();
+        expect(server.callsFor("POST", "")).toHaveLength(0);
+
+        await fireEvent.press(screen.getByTestId("contact-new-conversation"));
+        expect(await screen.findByTestId("contact-start-conversation")).toBeTruthy();
+        expect(await screen.findByTestId("start-conversation-channel-int_shop")).toBeTruthy();
+        expect(server.callsFor("POST", "")).toHaveLength(0);
+    });
+
+    it("opens the conversation after sending and leaves the sheet closed when Back returns to the details", async () => {
+        installConversationServer({ conversationId: "cv_new" });
+        const view = await renderWithTheme(
+            <ContactDetailsScreen orgId={ORG} contactId={CONTACT_ID} onBack={jest.fn()} />,
+        );
+        await waitFor(() => expect(screen.getByTestId("contact-new-conversation")).toBeTruthy());
+        await fireEvent.press(screen.getByTestId("contact-new-conversation"));
+        await screen.findByTestId("start-conversation-channel-int_shop");
+        await fireEvent.changeText(
+            screen.getByTestId("start-conversation-text-input"),
+            "Hello there",
+        );
+        await fireEvent.press(screen.getByTestId("start-conversation-send"));
+
+        await waitFor(() =>
+            expect(mockPush).toHaveBeenCalledWith(`/orgs/${ORG}/inbox/cv_new`),
+        );
+        await waitFor(() => expect(screen.queryByTestId("contact-start-conversation")).toBeNull());
+        expect(screen.getByTestId("contact-detail-name")).toBeTruthy();
+        await view.unmount();
+
+        installConversationServer();
+        await renderWithTheme(
+            <ContactDetailsScreen orgId={ORG} contactId={CONTACT_ID} onBack={jest.fn()} />,
+        );
+        await waitFor(() => expect(screen.getByTestId("contact-detail-name")).toBeTruthy());
+        expect(screen.queryByTestId("contact-start-conversation")).toBeNull();
+    });
+
+    it("uses the personal line route for a personal channel of the owner", async () => {
+        installConversationServer({
+            channels: [
+                conversationChannel({
+                    personal: true,
+                    label: "My WhatsApp",
+                }),
+            ],
+            conversationId: "cv_personal",
+        });
+        await renderWithTheme(
+            <ContactDetailsScreen orgId={ORG} contactId={CONTACT_ID} onBack={jest.fn()} />,
+        );
+        await waitFor(() => expect(screen.getByTestId("contact-new-conversation")).toBeTruthy());
+        await fireEvent.press(screen.getByTestId("contact-new-conversation"));
+        await screen.findByTestId("start-conversation-channel-int_shop");
+        await fireEvent.changeText(
+            screen.getByTestId("start-conversation-text-input"),
+            "Hello personal line",
+        );
+        await fireEvent.press(screen.getByTestId("start-conversation-send"));
+        await waitFor(() =>
+            expect(mockPush).toHaveBeenCalledWith(`/orgs/${ORG}/internal/line/cv_personal`),
+        );
+        await waitFor(() => expect(screen.queryByTestId("contact-start-conversation")).toBeNull());
     });
 
     it("shows the Portuguese texts from the catalog", async () => {
