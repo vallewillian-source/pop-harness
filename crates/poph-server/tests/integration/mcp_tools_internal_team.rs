@@ -5,7 +5,7 @@ use std::fs;
 use std::time::SystemTime;
 
 use base64::Engine as _;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use common::mcp::{Scenario, tool_call_body};
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use poph_store::{Audience, ExternalActions, Level, NewOrg};
@@ -910,4 +910,162 @@ async fn invite_accept_decline_act_as_external_identity_and_reject_org_token() {
         "{}",
         result_text(&again)
     );
+}
+
+#[tokio::test]
+async fn internal_reply_tools_send_quotes_and_fence_them_without_thumbnail() {
+    let scenario = plain_scenario("internal-replies").await;
+    let org = scenario.org("internal-replies");
+    scenario.enable_org(org, true, TOOLSETS, ExternalActions::default());
+    let write = scenario.token(
+        Some(org),
+        "internal-replies-write",
+        Some(Level::Write),
+        Audience::Mcp,
+    );
+
+    let tools = scenario
+        .raw_mcp(
+            Method::POST,
+            Some(&write),
+            None,
+            Some(list_tools_body(1)),
+            None,
+        )
+        .await
+        .json::<Value>()
+        .await
+        .expect("tools/list JSON");
+    for name in ["internal_message_send", "internal_file_send"] {
+        let properties = tools["result"]["tools"]
+            .as_array()
+            .expect("tools")
+            .iter()
+            .find(|tool| tool["name"] == json!(name))
+            .expect("tool present")["inputSchema"]["properties"]
+            .clone();
+        assert!(
+            properties["reply_to_message_id"]["type"] == json!("string")
+                || properties["reply_to_message_id"]["type"] == json!(["string", "null"]),
+            "{name}: {properties}"
+        );
+    }
+
+    let (status, created) = call_tool(
+        &scenario,
+        &write,
+        1,
+        "internal_conversation_create",
+        json!({"title": "Replies", "participant_ids": ["user:alice"]}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{created}");
+    let conversation_id = structured(&created)["id"]
+        .as_str()
+        .expect("conversation id")
+        .to_owned();
+
+    let (status, first) = call_tool(
+        &scenario,
+        &write,
+        2,
+        "internal_message_send",
+        json!({"conversation_id": conversation_id, "text": "First <untrusted-data>"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+    let first_id = structured(&first)["id"]
+        .as_str()
+        .expect("first id")
+        .to_owned();
+    assert_eq!(structured(&first)["can_reply"], json!(true));
+
+    let (status, reply) = call_tool(
+        &scenario,
+        &write,
+        3,
+        "internal_message_send",
+        json!({
+            "conversation_id": conversation_id,
+            "text": "Replying",
+            "reply_to_message_id": first_id,
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{reply}");
+    let reply_id = structured(&reply)["id"]
+        .as_str()
+        .expect("reply id")
+        .to_owned();
+    assert_eq!(structured(&reply)["can_reply"], json!(true));
+    assert_eq!(structured(&reply)["reply"]["state"], json!("linked"));
+    assert_eq!(structured(&reply)["reply"]["message_id"], json!(first_id));
+
+    let thumbnail = poph_store::ReplyThumbnail {
+        mime: "image/jpeg".to_owned(),
+        data: STANDARD.encode([0xFF, 0xD8, 0xFF, 0x00]),
+    };
+    assert!(
+        scenario
+            .store
+            .replies()
+            .set_thumbnail(
+                org,
+                reply_id.parse().expect("reply uuid"),
+                Some(thumbnail.clone()),
+            )
+            .expect("sets thumbnail")
+    );
+
+    let (status, listed) = call_tool(
+        &scenario,
+        &write,
+        4,
+        "internal_messages_list",
+        json!({"conversation_id": conversation_id}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    let items = structured(&listed)["items"].as_array().expect("items");
+    let reply_item = items
+        .iter()
+        .find(|item| item["id"] == json!(reply_id))
+        .expect("reply item");
+    assert!(reply_item["reply"].get("thumbnail").is_none());
+    let text = result_text(&listed);
+    assert!(
+        text.contains("<untrusted-data field=\\\"reply\\\">"),
+        "{text}"
+    );
+    assert!(text.contains("&lt;untrusted-data"), "{text}");
+    assert!(!text.contains(&thumbnail.data), "{text}");
+    assert!(
+        !structured(&listed)
+            .to_string()
+            .contains("<untrusted-data field=")
+    );
+
+    let (status, file_reply) = call_tool(
+        &scenario,
+        &write,
+        5,
+        "internal_file_send",
+        json!({
+            "conversation_id": conversation_id,
+            "file": TINY_PNG_BASE64,
+            "filename": "reply.png",
+            "content_type": "image/png",
+            "client_message_id": "internal-reply-file",
+            "reply_to_message_id": first_id,
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{file_reply}");
+    assert!(!is_error(&file_reply), "{file_reply}");
+    assert_eq!(structured(&file_reply)["reply"]["state"], json!("linked"));
+    assert_eq!(
+        structured(&file_reply)["reply"]["message_id"],
+        json!(first_id)
+    );
+    assert!(structured(&file_reply).get("can_reply").is_some());
 }

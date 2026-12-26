@@ -172,11 +172,19 @@
       {
         "nome": "0044_attachment_declared_size",
         "versao": 44
+      },
+      {
+        "nome": "0045_contacts",
+        "versao": 45
+      },
+      {
+        "nome": "0046_message_replies",
+        "versao": 46
       }
     ],
     "banco": "harness.db",
     "caminho": "data/harness.db",
-    "version_after": 44,
+    "version_after": 46,
     "version_before": 0
   },
   "ja_estava_em_dia": false,

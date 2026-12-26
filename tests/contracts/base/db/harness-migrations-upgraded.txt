@@ -41,3 +41,5 @@
 42|0042_mcp_access
 43|0043_media_processing
 44|0044_attachment_declared_size
+45|0045_contacts
+46|0046_message_replies

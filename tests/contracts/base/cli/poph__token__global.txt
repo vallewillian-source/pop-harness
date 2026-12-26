@@ -8,4 +8,5 @@ Options:
       --json           JSON output (stable format)
       --org <ORG>      Context org (UUID v7 id or slug). Required by the commands that touch org data
       --offline        Works directly on the database, without a server. Required by `org`, `token`, `category`, `department`, `kb` and `file` while server mode does not exist
+      --save           Stores the token hash in managed.json (managed mode) instead of printing a TOML block
   -h, --help           Print help

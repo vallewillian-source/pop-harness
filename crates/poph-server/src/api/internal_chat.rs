@@ -96,6 +96,9 @@ pub struct BodyNewInternalConversation {
 pub struct BodyInternalMessage {
     #[schema(min_length = 1, max_length = 16384)]
     text: String,
+    #[doc = " Message id of the same internal conversation that this message replies to."]
+    #[schema(max_length = 64)]
+    reply_to_message_id: Option<String>,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -408,6 +411,25 @@ pub(super) fn message_json_for(
     })
 }
 
+pub(super) fn message_value_with_replies(
+    e: &ServerState,
+    org: OrgId,
+    message: &InternalMessage,
+    names: &HashMap<String, String>,
+    caller_write: bool,
+) -> Result<Value, ApiError> {
+    let mut value = message_json_for(e, org, message, names);
+    let fields = super::replies::internal_fields(
+        e,
+        org,
+        message.conversation_id,
+        std::slice::from_ref(message),
+        caller_write,
+    )?;
+    super::replies::attach_reply_fields(&mut value, fields.get(&message.id));
+    Ok(value)
+}
+
 #[utoipa::path(post, path="/admin/v1/orgs/{org_id}/internal-conversations", tag="internal-chat", operation_id="internal_conversations_create", security(("bearer"=[])), params(("org_id"=String, Path)), request_body=BodyNewInternalConversation, responses((status=201, description="Internal conversation created with the creator and the participants", body=Value), (status=400, description="Invalid body, title or participant id", body=crate::error::ErrorResponse), (status=403, description="Identity of another org", body=crate::error::ErrorResponse)))]
 pub async fn create(
     State(e): State<ServerState>,
@@ -508,9 +530,20 @@ pub async fn messages(
         .filter_map(|message| message.author_id.clone())
         .collect();
     let names = display_names(&e, org, &author_ids)?;
+    let reply_fields = super::replies::internal_fields(
+        &e,
+        org,
+        conversation_id,
+        &messages,
+        super::reactions::caller_can_write(&e, &ident),
+    )?;
     let items: Vec<Value> = messages
         .iter()
-        .map(|message| message_json_for(&e, org, message, &names))
+        .map(|message| {
+            let mut value = message_json_for(&e, org, message, &names);
+            super::replies::attach_reply_fields(&mut value, reply_fields.get(&message.id));
+            value
+        })
         .collect();
     let next = next_cursor(&items, page.limit, |value| {
         value["id"].as_str().unwrap_or_default().to_owned()
@@ -521,7 +554,7 @@ pub async fn messages(
     }))
 }
 
-#[utoipa::path(post, path="/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/messages", tag="internal-chat", operation_id="internal_conversations_message_create", security(("bearer"=[])), params(("org_id"=String, Path), ("conversation_id"=String, Path)), request_body=BodyInternalMessage, responses((status=201, description="Message stored: no outbox item, no status change and a `message.created` event", body=Value), (status=400, description="Invalid body or empty text", body=crate::error::ErrorResponse), (status=404, description="Conversation outside the org or of another actor", body=crate::error::ErrorResponse)))]
+#[utoipa::path(post, path="/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/messages", tag="internal-chat", operation_id="internal_conversations_message_create", security(("bearer"=[])), params(("org_id"=String, Path), ("conversation_id"=String, Path)), request_body=BodyInternalMessage, responses((status=201, description="Message stored: no outbox item, no status change and a `message.created` event", body=Value), (status=400, description="Invalid body, empty text or malformed `reply_to_message_id`", body=crate::error::ErrorResponse), (status=404, description="Conversation outside the org or of another actor, or reply target not in this conversation (`reply_target_not_found`)", body=crate::error::ErrorResponse), (status=409, description="Reply not supported (`reply_not_supported`)", body=crate::error::ErrorResponse)))]
 pub async fn send_message(
     State(e): State<ServerState>,
     ident: Identity,
@@ -543,12 +576,27 @@ pub async fn send_message(
             format!("provide at most {LIMIT_INTERNAL_TEXT_BYTES} bytes"),
         ));
     }
+    let reply_id = super::replies::parse_reply_parameter(data.reply_to_message_id.as_deref())?;
+    e.store
+        .internal_chat()
+        .conversation_for(org, conversation_id, &ident.actor_id())?;
+    let reply_target =
+        super::replies::validate_internal_target(&e, org, conversation_id, reply_id)?;
     remember_own_name(&e, org, &ident)?;
     let name = author_name(&e, org, &ident)?;
-    let message =
-        e.store
-            .internal_chat()
-            .post(org, conversation_id, &ident.actor_id(), &name, text, None)?;
+    let message = e
+        .store
+        .internal_chat()
+        .post(
+            org,
+            conversation_id,
+            &ident.actor_id(),
+            &name,
+            text,
+            reply_id,
+        )
+        .map_err(super::replies::map_reply_store_error)?;
+    super::replies::apply_created_thumbnail(&e, org, message.id, reply_target.as_ref()).await?;
     super::audit::register(
         &e,
         &ident,
@@ -558,11 +606,14 @@ pub async fn send_message(
         conversation_id.to_string(),
     )?;
     let names = HashMap::from([(ident.actor_id(), name)]);
-    Ok((
-        StatusCode::CREATED,
-        Json(message_json_for(&e, org, &message, &names)),
-    )
-        .into_response())
+    let payload = message_value_with_replies(
+        &e,
+        org,
+        &message,
+        &names,
+        super::reactions::caller_can_write(&e, &ident),
+    )?;
+    Ok((StatusCode::CREATED, Json(payload)).into_response())
 }
 
 #[utoipa::path(post, path="/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/read", tag="internal-chat", operation_id="internal_conversations_read", security(("bearer"=[])), params(("org_id"=String, Path), ("conversation_id"=String, Path)), request_body=BodyInternalRead, responses((status=200, description="Personal read marker stored (an empty body marks the whole conversation)", body=Value), (status=400, description="Malformed message id", body=crate::error::ErrorResponse), (status=404, description="Conversation or message outside the org or of another actor", body=crate::error::ErrorResponse)))]

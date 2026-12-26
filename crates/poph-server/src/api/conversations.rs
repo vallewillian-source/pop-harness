@@ -1093,6 +1093,9 @@ pub async fn messages(
     let actor_names = display_names(&e, org, &author_ids)?;
     let reactions = e.store.reactions().reactions_for(org, id, &ids)?;
     let caller_write = super::reactions::caller_can_write(&e, &ident);
+    let reply_fields =
+        super::replies::conversation_fields(&e, org, &conversation, &messages, caller_write)
+            .await?;
     let media = e.media_signing_key.as_deref();
     let mut items = Vec::with_capacity(messages.len());
     for message in &messages {
@@ -1122,6 +1125,7 @@ pub async fn messages(
                 value["can_react"] = json!(false);
             }
         }
+        super::replies::attach_reply_fields(&mut value, reply_fields.get(&message.id));
         items.push(value);
     }
     let next_cursor = next_cursor(&items, p.limit, |v| {
@@ -1303,6 +1307,9 @@ pub struct BodyHumanMessage {
     client_message_id: String,
     #[schema(max_length = 100)]
     author_name: Option<String>,
+    #[doc = " Message id of the same conversation that this message replies to."]
+    #[schema(max_length = 64)]
+    reply_to_message_id: Option<String>,
 }
 
 #[derive(Debug, Default, Deserialize, ToSchema)]
@@ -1366,11 +1373,12 @@ fn clean_display_name(raw: &str) -> String {
     trimmed.chars().take(LIMIT_AUTHOR_NAME).collect()
 }
 
-pub(super) fn human_json(
+pub(super) async fn human_json(
     e: &ServerState,
     org: OrgId,
     human: &HumanMessage,
     repeated: bool,
+    caller_write: bool,
 ) -> Result<Value, ApiError> {
     let conversation = e
         .store
@@ -1395,8 +1403,23 @@ pub(super) fn human_json(
         Some(human.author_id.as_str()),
         &actor_names,
     );
+    let mut message = message_json(
+        &human.message,
+        Some(&human.author_id),
+        author_name,
+        &attachments,
+    );
+    let reply_fields = super::replies::conversation_fields(
+        e,
+        org,
+        &conversation,
+        std::slice::from_ref(&human.message),
+        caller_write,
+    )
+    .await?;
+    super::replies::attach_reply_fields(&mut message, reply_fields.get(&human.message.id));
     Ok(json!({
-        "message": message_json(&human.message, Some(&human.author_id), author_name, &attachments),
+        "message": message,
         "outbox": {
             "id": human.outbox.id.to_string(),
             "turn_id": human.outbox.turn_id.to_string(),
@@ -1411,7 +1434,7 @@ pub(super) fn human_json(
     }))
 }
 
-#[utoipa::path(post, path="/admin/v1/orgs/{org_id}/conversations/{conversation_id}/messages", tag="conversations", operation_id="conversations_message_human", security(("bearer"=[])), params(("org_id"=String, Path), ("conversation_id"=String, Path)), request_body = BodyHumanMessage, responses((status=201, description="Human message stored and the agent paused; a closed conversation on an eligible channel reopens to the sender (`reopened: true`)", body=Value), (status=200, description="Identical repetition of `client_message_id`", body=Value), (status=400, description="Invalid body, empty text or malformed attachment id", body=crate::error::ErrorResponse), (status=404, description="Conversation not found in the org", body=crate::error::ErrorResponse), (status=409, description="Conversation closed and not reopenable (internal, assistant or a non-eligible channel) (`conversation_closed`) or repeated key with another content (`idempotency_conflict`)", body=crate::error::ErrorResponse)))]
+#[utoipa::path(post, path="/admin/v1/orgs/{org_id}/conversations/{conversation_id}/messages", tag="conversations", operation_id="conversations_message_human", security(("bearer"=[])), params(("org_id"=String, Path), ("conversation_id"=String, Path)), request_body = BodyHumanMessage, responses((status=201, description="Human message stored and the agent paused; a closed conversation on an eligible channel reopens to the sender (`reopened: true`)", body=Value), (status=200, description="Identical repetition of `client_message_id`", body=Value), (status=400, description="Invalid body, empty text, malformed attachment id or malformed `reply_to_message_id`", body=crate::error::ErrorResponse), (status=404, description="Conversation not found in the org or reply target not in this conversation (`reply_target_not_found`)", body=crate::error::ErrorResponse), (status=409, description="Conversation closed and not reopenable (`conversation_closed`), repeated key with another content (`idempotency_conflict`), or reply not supported (`reply_not_supported`)", body=crate::error::ErrorResponse)))]
 pub async fn post_message(
     State(e): State<ServerState>,
     ident: Identity,
@@ -1460,6 +1483,9 @@ pub async fn post_message(
                 .map_err(|_| ApiError::validation("attachment_ids", "provide attachment ids"))
         })
         .collect::<Result<Vec<_>, _>>()?;
+    let reply_id = super::replies::parse_reply_parameter(data.reply_to_message_id.as_deref())?;
+    let reply_target =
+        super::replies::validate_conversation_target(&e, org, &conversation, reply_id).await?;
     remember_own_name(&e, org, &ident)?;
     let name = match data.author_name.as_deref().map(str::trim) {
         Some(name) if !name.is_empty() => clean_display_name(name),
@@ -1477,19 +1503,23 @@ pub async fn post_message(
     } else {
         crate::matrix_response::queued_text(&name, &text)
     };
-    let outcome = e.store.messages().register_response_human_message(
-        org,
-        id,
-        NewHumanMessage {
-            client_message_id: &client_message_id,
-            raw_text: &text,
-            sent_text: &sent_text,
-            author_id: &ident.actor_id(),
-            author_name: &name,
-            attachment_ids: &attachment_ids,
-        },
-        None,
-    )?;
+    let outcome = e
+        .store
+        .messages()
+        .register_response_human_message(
+            org,
+            id,
+            NewHumanMessage {
+                client_message_id: &client_message_id,
+                raw_text: &text,
+                sent_text: &sent_text,
+                author_id: &ident.actor_id(),
+                author_name: &name,
+                attachment_ids: &attachment_ids,
+            },
+            reply_id,
+        )
+        .map_err(super::replies::map_reply_store_error)?;
     let (status, human, repeated) = match outcome {
         HumanMessageOutcome::Stored(human) => (StatusCode::CREATED, human, false),
         HumanMessageOutcome::Repeated(human) => (StatusCode::OK, human, true),
@@ -1511,7 +1541,12 @@ pub async fn post_message(
             return Err(ApiError::not_found("conversation", &id.to_string()));
         }
     };
-    let payload = human_json(&e, org, &human, repeated)?;
+    if !repeated {
+        super::replies::apply_created_thumbnail(&e, org, human.message.id, reply_target.as_ref())
+            .await?;
+    }
+    let caller_write = super::reactions::caller_can_write(&e, &ident);
+    let payload = human_json(&e, org, &human, repeated, caller_write).await?;
     Ok((status, Json(payload)).into_response())
 }
 

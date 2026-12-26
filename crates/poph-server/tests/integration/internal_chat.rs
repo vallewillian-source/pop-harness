@@ -2544,3 +2544,223 @@ async fn internal_read_updated_carries_the_internal_channel_for_the_inbox() {
     );
     let _ = disable.send(());
 }
+
+#[tokio::test]
+async fn internal_messages_and_files_carry_reply_fields_and_contract_errors() {
+    let c = Scenario::new("internal-replies");
+    let org = c.org("a", TENANT_A);
+    let alice = c.signer.token("alice", TENANT_A, &["operator"]);
+    let bob = c.signer.token("bob", TENANT_A, &["operator"]);
+    let (base, disable) = serve(c.state()).await;
+
+    let created = request(
+        &base,
+        Method::POST,
+        &conversations_path(org.id),
+        &alice,
+        Some(json!({"title": "Shift", "participant_ids": ["user:bob"]})),
+    )
+    .await;
+    assert_eq!(
+        created.status,
+        reqwest::StatusCode::CREATED,
+        "{}",
+        created.text
+    );
+    let conversation = created.json["id"]
+        .as_str()
+        .expect("conversation id")
+        .to_owned();
+    let other = request(
+        &base,
+        Method::POST,
+        &conversations_path(org.id),
+        &alice,
+        Some(json!({"title": "Other", "participant_ids": []})),
+    )
+    .await;
+    let other_id = other.json["id"].as_str().expect("other id").to_owned();
+
+    let first = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, &conversation, "messages"),
+        &alice,
+        Some(json!({"text": "first"})),
+    )
+    .await;
+    assert_eq!(first.status, reqwest::StatusCode::CREATED, "{}", first.text);
+    assert_eq!(first.json["can_reply"], true);
+    assert_eq!(first.json["reply"], Value::Null);
+    let first_id = first.json["id"].as_str().expect("first id").to_owned();
+
+    let reply = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, &conversation, "messages"),
+        &bob,
+        Some(json!({"text": "replying", "reply_to_message_id": first_id})),
+    )
+    .await;
+    assert_eq!(reply.status, reqwest::StatusCode::CREATED, "{}", reply.text);
+    assert_eq!(reply.json["can_reply"], true);
+    assert_eq!(reply.json["reply"]["state"], "linked");
+    assert_eq!(reply.json["reply"]["message_id"], first_id);
+    assert_eq!(reply.json["reply"]["author"]["kind"], "member");
+    assert_eq!(reply.json["reply"]["author"]["id"], "user:alice");
+    assert_eq!(reply.json["reply"]["delivery"], Value::Null);
+
+    let boundary = "internal-reply-boundary";
+    let png = fs::read(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../poph-files/tests/fixtures/avatar-clean.png"),
+    )
+    .expect("png fixture");
+    let mut file_body = Vec::new();
+    file_body.extend_from_slice(
+        format!("--{boundary}\r\nContent-Disposition: form-data; name=\"client_message_id\"\r\n\r\nfile-target\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"photo.png\"\r\nContent-Type: image/png\r\n\r\n").as_bytes(),
+    );
+    file_body.extend_from_slice(&png);
+    file_body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    let file_target = Client::builder()
+        .timeout(Duration::from_secs(20))
+        .build()
+        .expect("HTTP client")
+        .post(format!(
+            "{base}/admin/v1/orgs/{}/internal-conversations/{conversation}/files",
+            org.id
+        ))
+        .bearer_auth(&alice)
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(file_body)
+        .send()
+        .await
+        .expect("HTTP request");
+    assert_eq!(file_target.status(), reqwest::StatusCode::CREATED);
+    let file_target_body: Value =
+        serde_json::from_str(&file_target.text().await.expect("body")).expect("json");
+    assert_eq!(file_target_body["can_reply"], true);
+    let file_target_id = file_target_body["id"]
+        .as_str()
+        .expect("file target id")
+        .to_owned();
+
+    let mut file_reply_body = Vec::new();
+    file_reply_body.extend_from_slice(
+        format!("--{boundary}\r\nContent-Disposition: form-data; name=\"client_message_id\"\r\n\r\nfile-reply\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"reply_to_message_id\"\r\n\r\n{file_target_id}\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"reply.png\"\r\nContent-Type: image/png\r\n\r\n").as_bytes(),
+    );
+    file_reply_body.extend_from_slice(&png);
+    file_reply_body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    let file_reply = Client::builder()
+        .timeout(Duration::from_secs(20))
+        .build()
+        .expect("HTTP client")
+        .post(format!(
+            "{base}/admin/v1/orgs/{}/internal-conversations/{conversation}/files",
+            org.id
+        ))
+        .bearer_auth(&bob)
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(file_reply_body)
+        .send()
+        .await
+        .expect("HTTP request");
+    assert_eq!(file_reply.status(), reqwest::StatusCode::CREATED);
+    let file_reply_json: Value =
+        serde_json::from_str(&file_reply.text().await.expect("body")).expect("json");
+    assert_eq!(file_reply_json["can_reply"], true);
+    assert_eq!(file_reply_json["reply"]["state"], "linked");
+    assert_eq!(file_reply_json["reply"]["message_id"], file_target_id);
+    assert_eq!(file_reply_json["reply"]["author"]["id"], "user:alice");
+
+    let other_message = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, &other_id, "messages"),
+        &alice,
+        Some(json!({"text": "other"})),
+    )
+    .await;
+    let other_message_id = other_message.json["id"]
+        .as_str()
+        .expect("other message id")
+        .to_owned();
+    let not_found = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, &conversation, "messages"),
+        &alice,
+        Some(json!({"text": "x", "reply_to_message_id": other_message_id})),
+    )
+    .await;
+    assert_eq!(
+        not_found.status,
+        reqwest::StatusCode::NOT_FOUND,
+        "{}",
+        not_found.text
+    );
+    assert_eq!(not_found.json["code"], "reply_target_not_found");
+
+    let system_id = c
+        .store
+        .messages()
+        .write(
+            org.id,
+            poph_store::NewMessage {
+                conversation_id: conversation.parse().expect("conversation uuid"),
+                direction: poph_store::Direction::Outbound,
+                role: poph_store::Role::System,
+                origin: poph_store::Origin::Agent,
+                author_name: None,
+                text: "event".to_owned(),
+                attachments_json: "[]".to_owned(),
+                external_id: None,
+                turn_id: None,
+            },
+        )
+        .expect("system message")
+        .id;
+    let not_supported = request(
+        &base,
+        Method::POST,
+        &action_path(org.id, &conversation, "messages"),
+        &alice,
+        Some(json!({"text": "x", "reply_to_message_id": system_id.to_string()})),
+    )
+    .await;
+    assert_eq!(
+        not_supported.status,
+        reqwest::StatusCode::CONFLICT,
+        "{}",
+        not_supported.text
+    );
+    assert_eq!(not_supported.json["code"], "reply_not_supported");
+
+    let listed = request(
+        &base,
+        Method::GET,
+        &action_path(org.id, &conversation, "messages"),
+        &alice,
+        None,
+    )
+    .await;
+    let items = listed.json["items"].as_array().expect("items");
+    let system_item = items
+        .iter()
+        .find(|item| item["id"] == system_id.to_string())
+        .expect("system item");
+    assert_eq!(system_item["can_reply"], false);
+    let reply_item = items
+        .iter()
+        .find(|item| item["id"] == reply.json["id"])
+        .expect("reply item");
+    assert_eq!(reply_item["can_reply"], true);
+    assert_eq!(reply_item["reply"]["state"], "linked");
+    let _ = disable.send(());
+}

@@ -20,7 +20,7 @@ const CONVERSATION_UNTRUSTED: [&str; 7] = [
     "transcription",
 ];
 
-const CONVERSATION_RESPONSE_UNTRUSTED: [&str; 7] = [
+const CONVERSATION_RESPONSE_UNTRUSTED: [&str; 8] = [
     "client_name",
     "external_peer",
     "text",
@@ -28,14 +28,16 @@ const CONVERSATION_RESPONSE_UNTRUSTED: [&str; 7] = [
     "summary",
     "name",
     "transcription",
+    "reply",
 ];
 
-const MESSAGE_UNTRUSTED: [&str; 5] = [
+const MESSAGE_UNTRUSTED: [&str; 6] = [
     "text",
     "author_name",
     "name",
     "operator_name",
     "transcription_text",
+    "reply",
 ];
 
 const REACTION_UNTRUSTED: [&str; 2] = ["name", "operator_name"];
@@ -136,6 +138,7 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
             "org_id",
             "conversation_id",
         ])
+        .without_fields(["thumbnail"])
         .with_untrusted_fields(MESSAGE_UNTRUSTED),
         ToolSpec::new(
             "conversation_turns_list",
@@ -185,6 +188,7 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
                     "client_message_id",
                     "attachment_ids",
                     "author_name",
+                    "reply_to_message_id",
                 ]),
         )
         .with_confirmation(
@@ -193,6 +197,7 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
                 .with_preview_label("Message"),
         )
         .with_concise_fields(CONVERSATION_CONCISE)
+        .without_fields(["thumbnail"])
         .with_untrusted_fields(CONVERSATION_RESPONSE_UNTRUSTED),
         ToolSpec::new(
             "conversation_send_file",
@@ -209,7 +214,7 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
                 .with_upload([UploadArg::new("file", "file")
                     .with_filename_argument("filename")
                     .with_content_type_argument("content_type")])
-                .with_body(["client_message_id", "caption"]),
+                .with_body(["client_message_id", "caption", "reply_to_message_id"]),
         )
         .with_confirmation(
             ConfirmationSpec::new("Send this file to")
@@ -218,6 +223,7 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
                 .with_preview_label("Details"),
         )
         .with_concise_fields(CONVERSATION_CONCISE)
+        .without_fields(["thumbnail"])
         .with_untrusted_fields(CONVERSATION_RESPONSE_UNTRUSTED),
         ToolSpec::new(
             "conversation_reaction_set",

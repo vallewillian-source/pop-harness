@@ -1,0 +1,12 @@
+Deletes contacts by org, integration or org contact (dry run by default)
+
+Usage: poph contacts purge [OPTIONS]
+
+Options:
+      --config <FILE>     TOML configuration file. Without it, uses POPH_CONFIG or ./poph.toml, if it exists
+      --integration <ID>  Integration id to purge. Without it and without --contact, every integration of the org
+      --contact <ID>      Org contact id to purge, with its origins
+      --org <ORG>         Context org (UUID v7 id or slug). Required by the commands that touch org data
+      --apply             Deletes the contacts. Without it, only counts what would go
+      --offline           Works directly on the database, without a server. Required by `org`, `token`, `category`, `department`, `kb` and `file` while server mode does not exist
+  -h, --help              Print help

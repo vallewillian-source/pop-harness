@@ -31,6 +31,7 @@ mod conversation_avatars;
 mod conversation_files;
 mod conversation_media;
 mod conversation_reactions;
+mod conversation_replies;
 mod conversations;
 mod conversations_element;
 mod conversations_filters;

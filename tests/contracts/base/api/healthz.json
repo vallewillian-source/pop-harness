@@ -5,7 +5,7 @@
     "version": "0.5.0",
     "uptime_seconds": 0,
     "databases": {
-      "harness": 45,
+      "harness": 46,
       "rag": 0
     }
   }

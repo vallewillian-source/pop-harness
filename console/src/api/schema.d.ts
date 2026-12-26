@@ -2933,6 +2933,8 @@ export interface components {
              * @description The file (image, PDF, Office, OpenDocument, text, audio or video; executables, scripts, SVG and archives are refused). Exactly one `file` field.
              */
             file: string;
+            /** @description Optional id of a message of the same conversation that this file replies to. */
+            reply_to_message_id?: string | null;
         };
         ConversationPage: {
             counts: components["schemas"]["ConversationCountsJson"];
@@ -3736,6 +3738,8 @@ export interface components {
             attachment_ids?: string[];
             author_name?: string | null;
             client_message_id: string;
+            /** @description Message id of the same conversation that this message replies to. */
+            reply_to_message_id?: string | null;
             text: string;
         };
         /** @description Effective instance model settings and reload state. The key value is never part of this response. */
@@ -3823,6 +3827,8 @@ export interface components {
             title?: string | null;
         };
         InternalMessageBody: {
+            /** @description Message id of the same internal conversation that this message replies to. */
+            reply_to_message_id?: string | null;
             text: string;
         };
         InternalParticipantsBody: {
@@ -9350,6 +9356,8 @@ export interface operations {
                      * @description The file (image, PDF, Office, OpenDocument, text, audio or video; executables, scripts, SVG and archives are refused). Exactly one `file` field.
                      */
                     file: string;
+                    /** @description Optional id of a message of the same conversation that this file replies to. */
+                    reply_to_message_id?: string | null;
                 };
             };
         };
@@ -9372,7 +9380,7 @@ export interface operations {
                     "application/json": unknown;
                 };
             };
-            /** @description Invalid multipart body, missing or empty `file`, or invalid `client_message_id` or `caption` */
+            /** @description Invalid multipart body, missing or empty `file`, or invalid `client_message_id`, `caption` or `reply_to_message_id` */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -9390,7 +9398,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Conversation not found in the org or not visible */
+            /** @description Conversation not found in the org or not visible, or reply target not in this conversation (`reply_target_not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -9399,7 +9407,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Conversation closed and not reopenable (internal, assistant or a non-eligible channel) (`conversation_closed`), channel without files (`files_not_supported`) or repeated key with another content (`idempotency_conflict`) */
+            /** @description Conversation closed and not reopenable (`conversation_closed`), channel without files (`files_not_supported`), repeated key with another content (`idempotency_conflict`) or reply not supported (`reply_not_supported`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -9538,7 +9546,7 @@ export interface operations {
                     "application/json": unknown;
                 };
             };
-            /** @description Invalid body, empty text or malformed attachment id */
+            /** @description Invalid body, empty text, malformed attachment id or malformed `reply_to_message_id` */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -9547,7 +9555,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Conversation not found in the org */
+            /** @description Conversation not found in the org or reply target not in this conversation (`reply_target_not_found`) */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -9556,7 +9564,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Conversation closed and not reopenable (internal, assistant or a non-eligible channel) (`conversation_closed`) or repeated key with another content (`idempotency_conflict`) */
+            /** @description Conversation closed and not reopenable (`conversation_closed`), repeated key with another content (`idempotency_conflict`), or reply not supported (`reply_not_supported`) */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -12117,6 +12125,8 @@ export interface operations {
                      * @description The file (image, PDF, Office, OpenDocument, text, audio or video; executables, scripts, SVG and archives are refused). Exactly one `file` field.
                      */
                     file: string;
+                    /** @description Optional id of a message of the same conversation that this file replies to. */
+                    reply_to_message_id?: string | null;
                 };
             };
         };
@@ -12130,7 +12140,7 @@ export interface operations {
                     "application/json": unknown;
                 };
             };
-            /** @description Invalid multipart body, missing or empty `file`, or invalid `client_message_id` or `caption` */
+            /** @description Invalid multipart body, missing or empty `file`, or invalid `client_message_id`, `caption` or `reply_to_message_id` */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -12148,8 +12158,17 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Conversation outside the org or of another actor */
+            /** @description Conversation outside the org or of another actor, or reply target not in this conversation (`reply_target_not_found`) */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Reply not supported (`reply_not_supported`) */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -12278,7 +12297,7 @@ export interface operations {
                     "application/json": unknown;
                 };
             };
-            /** @description Invalid body or empty text */
+            /** @description Invalid body, empty text or malformed `reply_to_message_id` */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -12287,8 +12306,17 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
-            /** @description Conversation outside the org or of another actor */
+            /** @description Conversation outside the org or of another actor, or reply target not in this conversation (`reply_target_not_found`) */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Reply not supported (`reply_not_supported`) */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
