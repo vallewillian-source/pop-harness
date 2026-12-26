@@ -249,6 +249,48 @@ pub struct InboundReply {
     pub protected: bool,
 }
 
+impl InboundReply {
+    pub fn from_wire(reply: &poph_types::InboundReply) -> Self {
+        let kind = match reply.kind {
+            poph_types::ReplyKind::Text => ReplyKind::Text,
+            poph_types::ReplyKind::Image => ReplyKind::Image,
+            poph_types::ReplyKind::Video => ReplyKind::Video,
+            poph_types::ReplyKind::Gif => ReplyKind::Gif,
+            poph_types::ReplyKind::Sticker => ReplyKind::Sticker,
+            poph_types::ReplyKind::Voice => ReplyKind::Voice,
+            poph_types::ReplyKind::Audio => ReplyKind::Audio,
+            poph_types::ReplyKind::Document => ReplyKind::Document,
+            poph_types::ReplyKind::Location => ReplyKind::Location,
+            poph_types::ReplyKind::Contact => ReplyKind::Contact,
+            poph_types::ReplyKind::Poll => ReplyKind::Poll,
+            poph_types::ReplyKind::Other => ReplyKind::Other,
+        };
+        Self {
+            external_id: reply.external_id.clone(),
+            peer: reply.peer.clone(),
+            from_account: reply.from_account,
+            author_address: reply.author_address.clone(),
+            author_name: reply.author_name.clone(),
+            kind,
+            text: reply.text.clone().unwrap_or_default(),
+            duration_ms: reply.duration_ms,
+            file_name: reply.file_name.clone(),
+            mime: reply.mime.clone(),
+            thumbnail: reply.thumbnail.as_ref().map(|thumbnail| ReplyThumbnail {
+                mime: thumbnail.mime.clone(),
+                data: thumbnail.data.clone(),
+            }),
+            protected: false,
+        }
+    }
+}
+
+impl From<&poph_types::InboundReply> for InboundReply {
+    fn from(reply: &poph_types::InboundReply) -> Self {
+        Self::from_wire(reply)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OutboundReference {
     pub quoted_message_id: MessageId,

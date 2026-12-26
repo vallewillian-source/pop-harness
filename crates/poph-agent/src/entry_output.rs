@@ -300,13 +300,22 @@ impl Flow {
         org: OrgId,
         received: ReceivedMessage,
     ) -> TransitionOutcome<ReceivedWithMessage> {
+        self.receive_message_with_reply(org, received, None)
+    }
+
+    pub fn receive_message_with_reply(
+        &self,
+        org: OrgId,
+        received: ReceivedMessage,
+        reply: Option<poph_store::InboundReply>,
+    ) -> TransitionOutcome<ReceivedWithMessage> {
         let message = MessageId::generate();
         let event = InputEvent {
             conversation: received.conversation,
             message,
         }
         .for_json()?;
-        let stored = self.internal.store.inbox().receive_with_message(
+        let stored = self.internal.store.inbox().receive_with_message_and_reply(
             org,
             NewInboxItemWithMessage {
                 integration_id: received.integration_id,
@@ -317,6 +326,7 @@ impl Flow {
                 text: received.text,
                 attachments_json: received.attachments_json,
             },
+            reply,
         )?;
         match stored.situation {
             Received::New => self.internal.metrics.entries_new.increment(1),

@@ -378,6 +378,16 @@ fn image_event(id: &str, caption: Option<&str>) -> Value {
     })
 }
 
+fn image_event_with_quote(id: &str, caption: Option<&str>, stanza_id: &str) -> Value {
+    let mut event = image_event(id, caption);
+    event["data"]["contextInfo"] = json!({
+        "stanzaId": stanza_id,
+        "participant": format!("{PHONE}@s.whatsapp.net"),
+        "quotedMessage": {"conversation": "Original message from the customer"}
+    });
+    event
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn captioned_media_echo_before_confirmation_is_discarded() {
     let mut h = harness("cap-echo", "EVO-MEDIA-SEND-1", Some("**hello**")).await;
@@ -571,4 +581,109 @@ async fn genuine_phone_media_is_stored_once_without_duplicating_console_send() {
         h.count("SELECT COUNT(*) FROM outbox WHERE state = 'sent'"),
         1
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn media_echo_with_reply_creates_no_citation() {
+    let mut h = harness("echo-reply", "EVO-MEDIA-SEND-RPL-1", Some("**hello**")).await;
+    let task = h.start_output();
+    h.gate.entered.notified().await;
+    for attempt in ["MSG-MEDIA-ECHO-RPL-1", "MSG-MEDIA-ECHO-RPL-1-DUP"] {
+        let (status, body) = h
+            .deliver(image_event_with_quote(
+                attempt,
+                Some("*hello*"),
+                "EXT-ECHO-QUOTED-1",
+            ))
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["effect"], "echo", "{body}");
+    }
+    h.gate.release.notify_one();
+    task.await.expect("output task").expect("cycle");
+    assert_eq!(h.count("SELECT COUNT(*) FROM messages"), 1);
+    assert_eq!(
+        h.count("SELECT COUNT(*) FROM message_replies"),
+        0,
+        "the echo of our own sending stores no citation"
+    );
+    assert_eq!(
+        h.refs(),
+        vec![("EVO-MEDIA-SEND-RPL-1".to_owned(), h.message.to_string())]
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn genuine_phone_media_with_reply_stores_citation() {
+    let mut h = harness("phone-reply", "EVO-MEDIA-SEND-RPL-2", None).await;
+    let task = h.start_output();
+    h.gate.entered.notified().await;
+    let client = h.client.clone();
+    let base = h.base.clone();
+    let org = h.org;
+    let webhook = tokio::spawn(async move {
+        let response = client
+            .post(format!("{base}/webhook/evolution/{org}/loja"))
+            .header(SECRET_HEADER, SECRET)
+            .json(&image_event_with_quote(
+                "MSG-PHONE-MEDIA-RPL-2",
+                None,
+                "EXT-MEDIA-QUOTED-2",
+            ))
+            .send()
+            .await
+            .expect("webhook response");
+        let status = response.status();
+        let value = response.json().await.unwrap_or(Value::Null);
+        (status, value)
+    });
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    assert_eq!(h.count("SELECT COUNT(*) FROM messages"), 1);
+    h.gate.release.notify_one();
+    task.await.expect("output task").expect("cycle");
+    let (status, body) = webhook.await.expect("webhook task");
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["effect"], "device", "{body}");
+    assert_eq!(body["situation"], "new", "{body}");
+    assert_eq!(h.count("SELECT COUNT(*) FROM messages"), 2);
+    assert_eq!(
+        h.count("SELECT COUNT(*) FROM message_replies"),
+        1,
+        "the genuine phone reply stores its citation"
+    );
+    let connection =
+        rusqlite::Connection::open(h.store.harness_path()).expect("opens the database");
+    let (quoted_external_id, scope, author_kind, author_id, kind, text): (
+        Option<String>,
+        String,
+        String,
+        Option<String>,
+        String,
+        String,
+    ) = connection
+        .query_row(
+            "SELECT r.quoted_external_id, r.scope, r.author_kind, r.author_id, r.kind, r.text
+               FROM message_replies r
+               JOIN messages m ON m.org_id = r.org_id AND m.id = r.message_id
+              WHERE m.external_id = 'MSG-PHONE-MEDIA-RPL-2'",
+            [],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                ))
+            },
+        )
+        .expect("reads the device media reply");
+    assert_eq!(quoted_external_id.as_deref(), Some("EXT-MEDIA-QUOTED-2"));
+    assert_eq!(scope, "conversation");
+    assert_eq!(author_kind, "contact");
+    assert_eq!(author_id.as_deref(), Some(PHONE));
+    assert_eq!(kind, "text");
+    assert_eq!(text, "Original message from the customer");
+    let _ = h.conversation;
 }

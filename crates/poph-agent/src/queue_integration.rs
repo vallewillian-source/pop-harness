@@ -387,7 +387,14 @@ impl InboxChannel {
             text: event.text.clone(),
             attachments_json: attachments_json(&event),
         };
-        match self.flow.receive_message(self.org, received) {
+        let reply = event
+            .reply
+            .as_ref()
+            .map(poph_store::InboundReply::from_wire);
+        match self
+            .flow
+            .receive_message_with_reply(self.org, received, reply)
+        {
             Ok(stored) => match stored.situation {
                 Received::New => {
                     self.counters.stored.fetch_add(1, Ordering::Relaxed);

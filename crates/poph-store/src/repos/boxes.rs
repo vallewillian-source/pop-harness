@@ -19,7 +19,10 @@ use crate::repos::org_events::{MessageEvent, publish_conversation, publish_messa
 use crate::repos::reactions::{
     NewChannelRef, channel_event_meta, conversation_chat, latest_chat_jid, write_channel_ref,
 };
-use crate::repos::{InboundContact, column_id, ensure_no_assistant_anchor, record_inbound};
+use crate::repos::replies::insert_inbound_conn;
+use crate::repos::{
+    InboundContact, InboundReply, column_id, ensure_no_assistant_anchor, record_inbound,
+};
 use poph_types::MessageId;
 
 const COLUMNS_ENTRY: &str = "id, org_id, integration_id, external_message_id, payload_json,
@@ -172,6 +175,15 @@ impl Inbox<'_> {
         org: OrgId,
         fresh: NewInboxItemWithMessage,
     ) -> TransitionOutcome<ReceivedWithMessage> {
+        self.receive_with_message_and_reply(org, fresh, None)
+    }
+
+    pub fn receive_with_message_and_reply(
+        &self,
+        org: OrgId,
+        fresh: NewInboxItemWithMessage,
+        reply: Option<InboundReply>,
+    ) -> TransitionOutcome<ReceivedWithMessage> {
         let id = InboxId::generate();
         let now = self.0.now();
         let text_org = org.to_string();
@@ -262,6 +274,15 @@ impl Inbox<'_> {
                     message,
                 });
             }
+
+            store_inbound_reply(
+                conn,
+                &text_org,
+                &text_conversation,
+                &message_id.to_string(),
+                reply.as_ref(),
+                now,
+            );
 
             publish_message(
                 conn,
@@ -1018,6 +1039,7 @@ impl Inbox<'_> {
             customer_name: name_client,
         } = fresh;
         let text_integration = integration_id.to_string();
+        let reply = reply_from_event_json(&event_json);
         self.0.write(move |conn| {
             let integration =
                 inbox_integration_in(conn, &text_org, &text_integration, integration_id)?;
@@ -1156,6 +1178,14 @@ impl Inbox<'_> {
                     },
                 )?;
             }
+            store_inbound_reply(
+                conn,
+                &text_org,
+                &conversation_id,
+                &message_id,
+                reply.as_ref(),
+                now,
+            );
             conn.execute(
                 "UPDATE conversations SET last_message_at = ?2, updated_at = ?2 WHERE id = ?1",
                 params![&conversation_id, now],
@@ -1243,6 +1273,16 @@ impl Inbox<'_> {
         org: OrgId,
         fresh: NewDeviceMessage,
         media_metadata: Option<PendingMediaMetadata>,
+    ) -> TransitionOutcome<ReceivedFromDevice> {
+        self.receive_from_device_with_media_and_reply(org, fresh, media_metadata, None)
+    }
+
+    pub fn receive_from_device_with_media_and_reply(
+        &self,
+        org: OrgId,
+        fresh: NewDeviceMessage,
+        media_metadata: Option<PendingMediaMetadata>,
+        reply: Option<InboundReply>,
     ) -> TransitionOutcome<ReceivedFromDevice> {
         if let Some(metadata) = media_metadata.as_ref() {
             validate_pending_metadata(metadata)?;
@@ -1434,6 +1474,14 @@ impl Inbox<'_> {
                         now,
                     )?;
                 }
+                store_inbound_reply(
+                    conn,
+                    &text_org,
+                    &conversation,
+                    &message_id,
+                    reply.as_ref(),
+                    now,
+                );
                 conn.execute(
                     "UPDATE conversations SET last_message_at = ?3, updated_at = ?3
                       WHERE org_id = ?1 AND id = ?2",
@@ -1692,6 +1740,14 @@ impl Inbox<'_> {
                 )?
             };
 
+            store_inbound_reply(
+                conn,
+                &text_org,
+                &conversation,
+                &message_id,
+                reply.as_ref(),
+                now,
+            );
             insert_audit(
                 conn,
                 &text_org,
@@ -2915,6 +2971,34 @@ fn write_name_without_dropping(
             let _ = conn.execute_batch("ROLLBACK TO client_name; RELEASE client_name");
             tracing::warn!(target: "poph_store", org, conversation, code, "could not record the client name; the message continues");
         }
+    }
+}
+
+fn reply_from_event_json(event_json: &str) -> Option<InboundReply> {
+    let event: poph_types::InboundEvent = serde_json::from_str(event_json).ok()?;
+    event.reply.as_ref().map(InboundReply::from_wire)
+}
+
+fn store_inbound_reply(
+    conn: &rusqlite::Connection,
+    org: &str,
+    conversation: &str,
+    message_id: &str,
+    reply: Option<&InboundReply>,
+    now: i64,
+) {
+    let Some(reply) = reply else {
+        return;
+    };
+    if let Err(error) = insert_inbound_conn(conn, org, conversation, message_id, reply, now) {
+        let code = error_code_name(&error);
+        tracing::warn!(
+            target: "poph_store",
+            org,
+            conversation,
+            code,
+            "could not record the inbound reply; the message continues"
+        );
     }
 }
 
