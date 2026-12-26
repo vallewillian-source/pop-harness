@@ -1068,15 +1068,6 @@ impl Messages<'_> {
             let Some((situation, channel)) = situation else {
                 return Ok(HumanWrite::ConversationMissing);
             };
-            let resolved_target = match reply {
-                Some(target) => Some(resolve_target_conn(
-                    conn,
-                    &text_org,
-                    &text_conversation,
-                    &target.to_string(),
-                )?),
-                None => None,
-            };
             let existing = conn
                 .query_row(
                     &format!(
@@ -1108,18 +1099,21 @@ impl Messages<'_> {
                     }
                     None => existing.text == raw && existing.attachments_json == attachments_json,
                 };
-                let existing_reply: Option<String> = conn
+                let existing_reply: Option<Option<String>> = conn
                     .query_row(
                         "SELECT quoted_message_id FROM message_replies
                           WHERE org_id = ?1 AND message_id = ?2",
                         params![&text_org, existing.id.to_string()],
-                        |row| row.get(0),
+                        |row| row.get::<_, Option<String>>(0),
                     )
                     .optional()
-                    .map_err(StoreError::from)?
-                    .flatten();
-                let requested_reply = reply.map(|value| value.to_string());
-                if !same_content || existing_reply != requested_reply {
+                    .map_err(StoreError::from)?;
+                let same_reply = match (existing_reply, reply) {
+                    (None, None) => true,
+                    (Some(Some(stored)), Some(requested)) => stored == requested.to_string(),
+                    _ => false,
+                };
+                if !same_content || !same_reply {
                     return Ok(HumanWrite::Conflict);
                 }
                 let stored_author: Option<String> = conn
@@ -1160,6 +1154,15 @@ impl Messages<'_> {
                     stored_author.unwrap_or_default(),
                 ));
             }
+            let resolved_target = match reply {
+                Some(target) => Some(resolve_target_conn(
+                    conn,
+                    &text_org,
+                    &text_conversation,
+                    &target.to_string(),
+                )?),
+                None => None,
+            };
             let situation = ConversationStatus::from_text(&situation)?;
             let mut reopened = false;
             if situation == ConversationStatus::Closed {

@@ -43,7 +43,7 @@ mod orgs;
 mod products;
 mod push;
 mod reactions;
-mod replies;
+pub(crate) mod replies;
 mod retention;
 mod revisions;
 mod site_chat;

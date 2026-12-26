@@ -22,6 +22,7 @@ const REPLY_COLUMNS: &str = "org_id, message_id, conversation_id, quoted_message
     duration_ms, file_name, mime, protected, thumb_mime, thumb_data, delivery, created_at";
 
 const INBOUND_SAVEPOINT: &str = "poph_reply_inbound";
+const PENDING_LINK_SAVEPOINT: &str = "poph_reply_link";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum ReplyScope {
@@ -266,6 +267,24 @@ struct LocalAttachment {
     kind: String,
     voice: bool,
     duration_ms: Option<i64>,
+    media_state: String,
+    extraction_reason: Option<String>,
+    dangerous: bool,
+}
+
+impl LocalAttachment {
+    fn protected(&self) -> bool {
+        self.extraction_reason.as_deref() == Some("password")
+    }
+
+    fn preview_allowed(&self) -> bool {
+        self.media_state == "ready"
+            && !self.dangerous
+            && !matches!(
+                self.extraction_reason.as_deref(),
+                Some("dangerous") | Some("password")
+            )
+    }
 }
 
 struct LocalMessage {
@@ -502,19 +521,11 @@ pub(crate) fn insert_outbound_conn(
         }));
     }
     let target_id = target.message_id.to_string();
-    let target_belongs: Option<i64> = conn
-        .query_row(
-            "SELECT 1 FROM messages
-              WHERE org_id = ?1 AND conversation_id = ?2 AND id = ?3",
-            params![org, conversation, target_id],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(StoreError::from)?;
-    if target_belongs.is_none() {
-        return Err(target_not_found(&target_id));
-    }
-    let summary = normalized_summary(&target.summary);
+    let local = load_local_message(conn, org, &target_id, Some(conversation))?
+        .ok_or_else(|| target_not_found(&target_id))?;
+    ensure_citable(conn, org, &local)?;
+    let summary = local_reply_summary(conn, org, &local, "", None)?;
+    let (integration_id, chat_key, quoted_external_id) = target_address(conn, org, &local)?;
     let (thumb_mime, thumb_data) = thumbnail_columns(&summary.thumbnail);
     conn.execute(
         "INSERT INTO message_replies
@@ -527,10 +538,10 @@ pub(crate) fn insert_outbound_conn(
             org,
             message_id,
             conversation,
-            target.message_id.to_string(),
-            target.integration_id.map(|value| value.to_string()),
-            target.chat_key.as_deref(),
-            target.quoted_external_id.as_deref(),
+            target_id,
+            integration_id.map(|value| value.to_string()),
+            chat_key.as_deref(),
+            quoted_external_id.as_deref(),
             ReplyScope::Conversation.as_text(),
             summary.author_kind.as_text(),
             summary.author_id.as_deref(),
@@ -759,6 +770,42 @@ fn insert_inbound_inner(
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn link_pending_conn(
+    conn: &Connection,
+    org: &str,
+    integration_id: &str,
+    chat_key: &str,
+    quoted_external_id: &str,
+    conversation_id: &str,
+    message_id: &str,
+    now: i64,
+) -> TransitionOutcome<Vec<MessageId>> {
+    conn.execute_batch(&format!("SAVEPOINT {PENDING_LINK_SAVEPOINT}"))?;
+    let outcome = link_pending_inner(
+        conn,
+        org,
+        integration_id,
+        chat_key,
+        quoted_external_id,
+        conversation_id,
+        message_id,
+        now,
+    );
+    match outcome {
+        Ok(linked) => {
+            conn.execute_batch(&format!("RELEASE {PENDING_LINK_SAVEPOINT}"))?;
+            Ok(linked)
+        }
+        Err(_) => {
+            conn.execute_batch(&format!(
+                "ROLLBACK TO {PENDING_LINK_SAVEPOINT}; RELEASE {PENDING_LINK_SAVEPOINT}"
+            ))?;
+            Ok(Vec::new())
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn link_pending_inner(
     conn: &Connection,
     org: &str,
     integration_id: &str,
@@ -1025,6 +1072,20 @@ pub(crate) fn set_thumbnail_conn(
     message_id: &str,
     thumbnail: Option<ReplyThumbnail>,
 ) -> TransitionOutcome<bool> {
+    let original: Option<Option<String>> = conn
+        .query_row(
+            "SELECT r.quoted_message_id
+               FROM message_replies r
+               JOIN messages m ON m.org_id = r.org_id AND m.id = r.quoted_message_id
+              WHERE r.org_id = ?1 AND r.message_id = ?2",
+            params![org, message_id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(StoreError::from)?;
+    let Some(Some(_)) = original else {
+        return Ok(false);
+    };
     let normalized = normalize_thumbnail(thumbnail);
     let accepted = normalized.is_some();
     let (mime, data) = match normalized {
@@ -1039,6 +1100,12 @@ pub(crate) fn set_thumbnail_conn(
         )
         .map_err(StoreError::from)?;
     Ok(accepted && updated > 0)
+}
+
+pub(crate) fn thumbnail_is_valid(thumbnail: &ReplyThumbnail) -> bool {
+    normalize_thumbnail(Some(thumbnail.clone())).is_some_and(|normalized| {
+        normalized.mime == thumbnail.mime && normalized.data == thumbnail.data
+    })
 }
 
 fn load_reply_conn(
@@ -1200,7 +1267,8 @@ fn load_local_message(
     let origin = Origin::from_text(&origin_text)?;
     let attachment = conn
         .query_row(
-            "SELECT name, mime, kind, voice, duration_ms
+            "SELECT name, mime, kind, voice, duration_ms, media_state, extraction_reason,
+                    dangerous
                FROM attachments
               WHERE org_id = ?1 AND message_id = ?2
               ORDER BY created_at, id
@@ -1213,6 +1281,9 @@ fn load_local_message(
                     kind: row.get(2)?,
                     voice: row.get::<_, i64>(3)? != 0,
                     duration_ms: row.get(4)?,
+                    media_state: row.get(5)?,
+                    extraction_reason: row.get(6)?,
+                    dangerous: row.get::<_, i64>(7)? != 0,
                 })
             },
         )
@@ -1319,7 +1390,8 @@ fn local_author(local: &LocalMessage) -> (ReplyAuthorKind, Option<String>, Optio
 
 fn local_kind(local: &LocalMessage) -> (ReplyKind, Option<String>, Option<String>, Option<i64>) {
     if let Some(attachment) = local.attachment.as_ref() {
-        let kind = match attachment.kind.as_str() {
+        let effective = crate::model::effective_media_kind(&attachment.kind, &attachment.mime);
+        let kind = match effective.as_str() {
             "image" => {
                 if attachment.mime.eq_ignore_ascii_case("image/gif") {
                     ReplyKind::Gif
@@ -1454,7 +1526,8 @@ fn local_reply_summary(
     } else {
         truncate_reply_text(&local.text)
     };
-    let thumbnail = if kind.is_media() {
+    let attachment = local.attachment.as_ref();
+    let thumbnail = if kind.is_media() && attachment.is_some_and(LocalAttachment::preview_allowed) {
         normalize_thumbnail(received_thumbnail)
     } else {
         None
@@ -1468,7 +1541,7 @@ fn local_reply_summary(
         duration_ms: duration_ms.filter(|value| *value >= 0),
         file_name,
         mime,
-        protected: false,
+        protected: attachment.is_some_and(LocalAttachment::protected),
         thumbnail,
     })
 }
@@ -1502,21 +1575,6 @@ fn received_summary(reply: &InboundReply, group: bool) -> ReplySummary {
         mime: non_empty_option(reply.mime.as_deref()),
         protected: reply.protected,
         thumbnail: normalize_thumbnail(reply.thumbnail.clone()),
-    }
-}
-
-fn normalized_summary(summary: &ReplySummary) -> ReplySummary {
-    ReplySummary {
-        author_kind: summary.author_kind,
-        author_id: non_empty_option(summary.author_id.as_deref()),
-        author_name: non_empty_option(summary.author_name.as_deref()),
-        kind: summary.kind,
-        text: truncate_reply_text(&summary.text),
-        duration_ms: summary.duration_ms.filter(|value| *value >= 0),
-        file_name: non_empty_option(summary.file_name.as_deref()),
-        mime: non_empty_option(summary.mime.as_deref()),
-        protected: summary.protected,
-        thumbnail: normalize_thumbnail(summary.thumbnail.clone()),
     }
 }
 

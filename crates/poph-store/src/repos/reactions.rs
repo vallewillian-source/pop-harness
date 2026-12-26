@@ -1390,7 +1390,7 @@ pub(crate) fn write_channel_ref(
         },
         fresh.now,
     )?;
-    link_pending_conn(
+    let _ = link_pending_conn(
         conn,
         fresh.org,
         fresh.integration_id,
@@ -1399,7 +1399,7 @@ pub(crate) fn write_channel_ref(
         fresh.conversation_id,
         fresh.message_id,
         fresh.now,
-    )?;
+    );
     Ok(revision)
 }
 

@@ -3053,7 +3053,113 @@ fn write_row(
             }));
         }
     }
+    if table.name == "message_replies" {
+        validate_message_reply_row(conn, org_id, &object)?;
+    }
     write_object(conn, table, &object, Some(org_id), columns)
+}
+
+fn validate_message_reply_row(
+    conn: &Connection,
+    org_id: OrgId,
+    object: &Map<String, Value>,
+) -> TransitionOutcome<()> {
+    const TABLE: &str = "message_replies";
+    let message_id = text_field(TABLE, "message_id", object, true)?.unwrap_or_default();
+    let conversation_id = text_field(TABLE, "conversation_id", object, true)?.unwrap_or_default();
+    let scope = text_field(TABLE, "scope", object, true)?.unwrap_or_default();
+    let author_kind = text_field(TABLE, "author_kind", object, true)?.unwrap_or_default();
+    let kind = text_field(TABLE, "kind", object, true)?.unwrap_or_default();
+    let text = text_field(TABLE, "text", object, true)?.unwrap_or_default();
+    if !matches!(scope.as_str(), "conversation" | "chat" | "elsewhere") {
+        return Err(backup_validation("the reply row carries an unknown scope"));
+    }
+    if crate::repos::replies::ReplyAuthorKind::from_text(&author_kind).is_err() {
+        return Err(backup_validation(
+            "the reply row carries an unknown author kind",
+        ));
+    }
+    if crate::repos::replies::ReplyKind::from_text(&kind).is_err() {
+        return Err(backup_validation("the reply row carries an unknown kind"));
+    }
+    if let Some(delivery) = text_field(TABLE, "delivery", object, false)?
+        && crate::repos::replies::ReplyDelivery::from_text(&delivery).is_err()
+    {
+        return Err(backup_validation(
+            "the reply row carries an unknown delivery state",
+        ));
+    }
+    if text.chars().count() > crate::repos::replies::LIMIT_REPLY_TEXT_CHARS {
+        return Err(backup_validation(
+            "the reply text is above the characters limit",
+        ));
+    }
+    if let Some(duration_ms) = int_field(TABLE, "duration_ms", object, false)?
+        && duration_ms < 0
+    {
+        return Err(backup_validation("the reply duration cannot be negative"));
+    }
+    if let Some(protected) = int_field(TABLE, "protected", object, true)?
+        && !matches!(protected, 0 | 1)
+    {
+        return Err(backup_validation("the reply protected flag must be 0 or 1"));
+    }
+    let belongs: bool = conn.query_row(
+        "SELECT EXISTS(
+            SELECT 1 FROM messages
+             WHERE org_id = ?1 AND id = ?2 AND conversation_id = ?3
+         )",
+        rusqlite::params![org_id.to_string(), message_id, conversation_id],
+        |row| row.get(0),
+    )?;
+    if !belongs {
+        return Err(backup_validation(
+            "the reply message does not belong to the target organization and conversation",
+        ));
+    }
+    let quoted_message_id = text_field(TABLE, "quoted_message_id", object, false)?;
+    match (scope.as_str(), quoted_message_id.as_deref()) {
+        ("conversation", Some(quoted_id)) => {
+            let quoted_belongs: bool = conn.query_row(
+                "SELECT EXISTS(
+                    SELECT 1 FROM messages
+                     WHERE org_id = ?1 AND id = ?2 AND conversation_id = ?3
+                 )",
+                rusqlite::params![org_id.to_string(), quoted_id, conversation_id],
+                |row| row.get(0),
+            )?;
+            if !quoted_belongs {
+                return Err(backup_validation(
+                    "the quoted message does not belong to the target organization and conversation",
+                ));
+            }
+        }
+        ("chat" | "elsewhere", Some(_)) => {
+            return Err(backup_validation(
+                "a reply with chat or elsewhere scope cannot carry a quoted message",
+            ));
+        }
+        _ => {}
+    }
+    let thumb_mime = text_field(TABLE, "thumb_mime", object, false)?;
+    let thumb_data = text_field(TABLE, "thumb_data", object, false)?;
+    match (thumb_mime, thumb_data) {
+        (None, None) => {}
+        (Some(mime), Some(data)) => {
+            let thumbnail = crate::repos::replies::ReplyThumbnail { mime, data };
+            if !crate::repos::replies::thumbnail_is_valid(&thumbnail) {
+                return Err(backup_validation(
+                    "the reply thumbnail is invalid or above the limit",
+                ));
+            }
+        }
+        _ => {
+            return Err(backup_validation(
+                "the reply thumbnail must carry both mime and data",
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn row_object(table: &str, row: &Value) -> TransitionOutcome<Map<String, Value>> {

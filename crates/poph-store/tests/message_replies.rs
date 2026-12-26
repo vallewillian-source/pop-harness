@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
-use poph_store::backup::ImportTarget;
+use poph_store::backup::{ImportTarget, OrgSnapshot};
 use poph_store::backup_document::encode;
 use poph_store::migrations::{HARNESS_MIGRATIONS, migrate};
 use poph_store::{
@@ -16,7 +16,7 @@ use poph_store::{
 };
 use poph_types::{ConversationId, DomainError, IntegrationId, MessageId, OrgId};
 use rusqlite::{Connection, params};
-use serde_json::json;
+use serde_json::{Map, Value, json};
 
 const PEER: &str = "5511000000000";
 const PEER_B: &str = "5511000000001";
@@ -246,6 +246,70 @@ fn message_with_image(
             }],
         )
         .expect("writes the image message")
+}
+
+#[allow(clippy::too_many_arguments)]
+fn attachment_message(
+    store: &Store,
+    org: OrgId,
+    conversation: ConversationId,
+    text: &str,
+    name: &str,
+    mime: &str,
+) -> Message {
+    store
+        .messages()
+        .write_with_attachments(
+            org,
+            NewMessage {
+                conversation_id: conversation,
+                direction: Direction::Outbound,
+                role: Role::Assistant,
+                origin: Origin::Agent,
+                author_name: None,
+                text: text.to_owned(),
+                attachments_json: "[]".to_owned(),
+                external_id: None,
+                turn_id: None,
+            },
+            &[NewChannelAttachment {
+                name: name.to_owned(),
+                mime: mime.to_owned(),
+                size_bytes: 64,
+                sha256: "9".repeat(64),
+                blob_path: format!("{org}/{}", "9".repeat(64)),
+                extracted_text: None,
+                extraction_status: "skipped",
+                stored_at: Some(store.now()),
+            }],
+        )
+        .expect("writes the attachment message")
+}
+
+fn configure_attachment(
+    store: &Store,
+    org: OrgId,
+    message: MessageId,
+    kind: &str,
+    media_state: &str,
+    dangerous: bool,
+    extraction_reason: Option<&str>,
+) {
+    let conn = connection(store);
+    conn.execute(
+        "UPDATE attachments
+            SET kind = ?3, media_state = ?4, dangerous = ?5, extraction_reason = ?6
+          WHERE org_id = ?1 AND message_id = ?2",
+        params![
+            org.to_string(),
+            message.to_string(),
+            kind,
+            media_state,
+            i64::from(dangerous),
+            extraction_reason
+        ],
+    )
+    .expect("configures the attachment");
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1557,6 +1621,22 @@ fn i11_retention_clears_quote_summary_thumbnail_and_cascades_reply() {
         ),
         0
     );
+    assert!(
+        !store
+            .replies()
+            .set_thumbnail(
+                ready.org,
+                reply_message.id,
+                Some(ReplyThumbnail {
+                    mime: "image/png".to_owned(),
+                    data: encode(&png_bytes(64)),
+                }),
+            )
+            .expect("late thumbnail is refused")
+    );
+    let after_thumbnail = load_reply(store, ready.org, chat.id, reply_message.id);
+    assert!(after_thumbnail.summary.thumbnail.is_none());
+    assert_eq!(after_thumbnail.quoted_message_id, None);
 
     let second = store
         .retention()
@@ -1746,12 +1826,24 @@ fn i13_limits_truncate_text_and_discard_invalid_thumbnails() {
     assert_eq!(thumbnail.mime, "image/png");
     assert_eq!(thumbnail.data, encode(&good_thumb_bytes));
 
+    let thumb_target = message(store, ready.org, chat.id, "thumb target");
+    let HumanMessageOutcome::Stored(thumb_reply) = human_text(
+        store,
+        ready.org,
+        chat.id,
+        "client-thumb",
+        "thumb reply",
+        Some(thumb_target.id),
+    )
+    .expect("stores reply with target") else {
+        panic!("expected stored");
+    };
     assert!(
         store
             .replies()
             .set_thumbnail(
                 ready.org,
-                good_thumb_message.id,
+                thumb_reply.message.id,
                 Some(ReplyThumbnail {
                     mime: "image/jpeg".to_owned(),
                     data: encode(&webp_bytes(40)),
@@ -1759,7 +1851,7 @@ fn i13_limits_truncate_text_and_discard_invalid_thumbnails() {
             )
             .expect("sets webp")
     );
-    let webp = load_reply(store, ready.org, chat.id, good_thumb_message.id);
+    let webp = load_reply(store, ready.org, chat.id, thumb_reply.message.id);
     assert_eq!(
         webp.summary.thumbnail.expect("webp thumbnail").mime,
         "image/webp"
@@ -1769,7 +1861,7 @@ fn i13_limits_truncate_text_and_discard_invalid_thumbnails() {
             .replies()
             .set_thumbnail(
                 ready.org,
-                good_thumb_message.id,
+                thumb_reply.message.id,
                 Some(ReplyThumbnail {
                     mime: "image/png".to_owned(),
                     data: encode(b"not-an-image"),
@@ -1777,10 +1869,10 @@ fn i13_limits_truncate_text_and_discard_invalid_thumbnails() {
             )
             .expect("refuses bad signature")
     );
-    let after_bad = load_reply(store, ready.org, chat.id, good_thumb_message.id);
+    let after_bad = load_reply(store, ready.org, chat.id, thumb_reply.message.id);
     assert!(after_bad.summary.thumbnail.is_none());
-    assert_eq!(after_bad.summary.text, "with thumbnail");
-    assert_eq!(after_bad.summary.kind, ReplyKind::Image);
+    assert_eq!(after_bad.summary.text, "thumb target");
+    assert_eq!(after_bad.summary.kind, ReplyKind::Text);
 
     let long_target = message(store, ready.org, chat.id, &"a".repeat(700));
     let outbound = human_text(
@@ -2159,5 +2251,790 @@ fn outbound_reference_resolves_address_and_sent_text_at_send_time() {
             .outbound_reference(ready.org, pending_reply.message.id)
             .expect("checks reference")
             .is_none()
+    );
+}
+
+#[test]
+fn i4_late_link_failure_preserves_received_original_and_reference() {
+    let scenario = Scenario::new("i4-late-link", 1_000);
+    let store = scenario.store();
+    let ready = prepare(store, "i4-late-link");
+    let chat = conversation(store, &ready, PEER);
+    let reply_message = message(store, ready.org, chat.id, "reply waiting");
+    let pending = store
+        .replies()
+        .insert_inbound(
+            ready.org,
+            chat.id,
+            reply_message.id,
+            inbound("EXT-LATE-I4", "early snippet", ReplyKind::Text, None),
+        )
+        .expect("inserts pending reply")
+        .expect("pending reply exists");
+    assert_eq!(pending.quoted_message_id, None);
+    {
+        let conn = connection(store);
+        conn.execute_batch(
+            "CREATE TRIGGER fail_late_link
+             BEFORE UPDATE ON message_replies
+             BEGIN SELECT RAISE(ABORT, 'forced late link failure'); END;",
+        )
+        .expect("creates the failure trigger");
+    }
+    let received = store
+        .inbox()
+        .receive_from_device(
+            ready.org,
+            NewDeviceMessage {
+                integration_id: ready.integration,
+                channel: "whatsapp".to_owned(),
+                peer: PEER.to_owned(),
+                external_id: "EXT-LATE-I4".to_owned(),
+                text: "original survives".to_owned(),
+                media: None,
+                occurred_at: 1_000,
+            },
+        )
+        .expect("receives the original");
+    assert_eq!(
+        count(
+            store,
+            "SELECT count(*) FROM messages WHERE id = ?1",
+            &[received.message.id.to_string()],
+        ),
+        1,
+        "the received original stays"
+    );
+    assert_eq!(
+        count(
+            store,
+            "SELECT count(*) FROM message_channel_refs WHERE external_id = 'EXT-LATE-I4'",
+            &[],
+        ),
+        1,
+        "the received reference stays"
+    );
+    let after_failure = load_reply(store, ready.org, chat.id, reply_message.id);
+    assert_eq!(after_failure.quoted_message_id, None);
+    assert_eq!(
+        event_count(store, ready.org, chat.id, "message.updated"),
+        0,
+        "the rolled back late link publishes nothing"
+    );
+    {
+        let conn = connection(store);
+        conn.execute_batch("DROP TRIGGER fail_late_link;")
+            .expect("drops the failure trigger");
+    }
+    let linked = store
+        .replies()
+        .link_pending(
+            ready.org,
+            ready.integration,
+            PEER,
+            "EXT-LATE-I4",
+            chat.id,
+            received.message.id,
+        )
+        .expect("links after the failure is gone");
+    assert_eq!(linked, vec![reply_message.id]);
+    let after_link = load_reply(store, ready.org, chat.id, reply_message.id);
+    assert_eq!(after_link.quoted_message_id, Some(received.message.id));
+    assert_eq!(event_count(store, ready.org, chat.id, "message.updated"), 1);
+}
+
+#[test]
+fn i5_linked_summary_applies_local_effective_kind_protection_and_preview_rules() {
+    struct MediaCase {
+        suffix: &'static str,
+        name: &'static str,
+        mime: &'static str,
+        stored_kind: &'static str,
+        media_state: &'static str,
+        dangerous: bool,
+        extraction_reason: Option<&'static str>,
+        kind: ReplyKind,
+        protected: bool,
+        thumbnail: bool,
+    }
+    let cases = [
+        MediaCase {
+            suffix: "document-image",
+            name: "photo.jpg",
+            mime: "image/jpeg",
+            stored_kind: "document",
+            media_state: "ready",
+            dangerous: false,
+            extraction_reason: None,
+            kind: ReplyKind::Image,
+            protected: false,
+            thumbnail: true,
+        },
+        MediaCase {
+            suffix: "password-pdf",
+            name: "secret.pdf",
+            mime: "application/pdf",
+            stored_kind: "document",
+            media_state: "ready",
+            dangerous: false,
+            extraction_reason: Some("password"),
+            kind: ReplyKind::Document,
+            protected: true,
+            thumbnail: false,
+        },
+        MediaCase {
+            suffix: "failed-image",
+            name: "failed.jpg",
+            mime: "image/jpeg",
+            stored_kind: "image",
+            media_state: "failed",
+            dangerous: false,
+            extraction_reason: None,
+            kind: ReplyKind::Image,
+            protected: false,
+            thumbnail: false,
+        },
+        MediaCase {
+            suffix: "pending-image",
+            name: "pending.jpg",
+            mime: "image/jpeg",
+            stored_kind: "image",
+            media_state: "pending",
+            dangerous: false,
+            extraction_reason: None,
+            kind: ReplyKind::Image,
+            protected: false,
+            thumbnail: false,
+        },
+        MediaCase {
+            suffix: "dangerous-image",
+            name: "dangerous.jpg",
+            mime: "image/jpeg",
+            stored_kind: "image",
+            media_state: "ready",
+            dangerous: true,
+            extraction_reason: None,
+            kind: ReplyKind::Image,
+            protected: false,
+            thumbnail: false,
+        },
+        MediaCase {
+            suffix: "dangerous-reason-image",
+            name: "dangerous-reason.jpg",
+            mime: "image/jpeg",
+            stored_kind: "image",
+            media_state: "ready",
+            dangerous: false,
+            extraction_reason: Some("dangerous"),
+            kind: ReplyKind::Image,
+            protected: false,
+            thumbnail: false,
+        },
+    ];
+    let scenario = Scenario::new("i5-media", 1_000);
+    let store = scenario.store();
+    let ready = prepare(store, "i5-media");
+    let chat = conversation(store, &ready, PEER);
+    for case in cases {
+        let immediate_external = format!("EXT-IMM-{}", case.suffix);
+        let immediate_original = attachment_message(
+            store,
+            ready.org,
+            chat.id,
+            "local caption",
+            case.name,
+            case.mime,
+        );
+        configure_attachment(
+            store,
+            ready.org,
+            immediate_original.id,
+            case.stored_kind,
+            case.media_state,
+            case.dangerous,
+            case.extraction_reason,
+        );
+        insert_ref(
+            store,
+            ready.org,
+            ready.integration,
+            PEER,
+            &immediate_external,
+            chat.id,
+            immediate_original.id,
+            None,
+            true,
+            None,
+            1_000,
+        );
+        let immediate_reply = message(store, ready.org, chat.id, "reply to media");
+        let stored = store
+            .replies()
+            .insert_inbound(
+                ready.org,
+                chat.id,
+                immediate_reply.id,
+                inbound(
+                    &immediate_external,
+                    "forged caption",
+                    ReplyKind::Text,
+                    Some(jpeg_thumbnail(256)),
+                ),
+            )
+            .expect("inserts linked reply")
+            .expect("linked reply exists");
+        assert_eq!(
+            stored.summary.kind, case.kind,
+            "immediate kind {}",
+            case.suffix
+        );
+        assert_eq!(
+            stored.summary.protected, case.protected,
+            "immediate protection {}",
+            case.suffix
+        );
+        assert_eq!(
+            stored.summary.thumbnail.is_some(),
+            case.thumbnail,
+            "immediate thumbnail {}",
+            case.suffix
+        );
+
+        let late_external = format!("EXT-LATE-{}", case.suffix);
+        let late_reply = message(store, ready.org, chat.id, "late reply to media");
+        let pending = store
+            .replies()
+            .insert_inbound(
+                ready.org,
+                chat.id,
+                late_reply.id,
+                inbound(
+                    &late_external,
+                    "late forged caption",
+                    ReplyKind::Text,
+                    Some(jpeg_thumbnail(256)),
+                ),
+            )
+            .expect("inserts pending reply")
+            .expect("pending reply exists");
+        assert_eq!(pending.quoted_message_id, None);
+        let late_original = attachment_message(
+            store,
+            ready.org,
+            chat.id,
+            "late local caption",
+            case.name,
+            case.mime,
+        );
+        configure_attachment(
+            store,
+            ready.org,
+            late_original.id,
+            case.stored_kind,
+            case.media_state,
+            case.dangerous,
+            case.extraction_reason,
+        );
+        store
+            .replies()
+            .link_pending(
+                ready.org,
+                ready.integration,
+                PEER,
+                &late_external,
+                chat.id,
+                late_original.id,
+            )
+            .expect("links late media reply");
+        let linked = load_reply(store, ready.org, chat.id, late_reply.id);
+        assert_eq!(linked.summary.kind, case.kind, "late kind {}", case.suffix);
+        assert_eq!(
+            linked.summary.protected, case.protected,
+            "late protection {}",
+            case.suffix
+        );
+        assert_eq!(
+            linked.summary.thumbnail.is_some(),
+            case.thumbnail,
+            "late thumbnail {}",
+            case.suffix
+        );
+        assert_eq!(linked.quoted_message_id, Some(late_original.id));
+    }
+}
+
+#[test]
+fn i9_repetition_compares_existing_rows_before_eligibility_and_distinguishes_null_target() {
+    let scenario = Scenario::new("i9-eligibility", 1_000);
+    let store = scenario.store();
+    let ready = prepare(store, "i9-eligibility");
+    let chat = conversation(store, &ready, PEER);
+    let (queued_text, queued_text_outbox) =
+        outbound_message(store, ready.org, chat.id, "queued text");
+    let HumanMessageOutcome::Stored(stored_text) = human_text(
+        store,
+        ready.org,
+        chat.id,
+        "repeat-text-eligible",
+        "same text",
+        Some(queued_text.id),
+    )
+    .expect("stores the text reply") else {
+        panic!("expected stored");
+    };
+    store
+        .outbox()
+        .fail_send(ready.org, queued_text_outbox.id, "permanent failure", true)
+        .expect("fails the queued target");
+    let repeated_text = human_text(
+        store,
+        ready.org,
+        chat.id,
+        "repeat-text-eligible",
+        "same text",
+        Some(queued_text.id),
+    )
+    .expect("repeats before eligibility");
+    let HumanMessageOutcome::Repeated(repeated_text) = repeated_text else {
+        panic!("expected repeated text, got {repeated_text:?}");
+    };
+    assert_eq!(repeated_text.message.id, stored_text.message.id);
+
+    let (queued_file, queued_file_outbox) =
+        outbound_message(store, ready.org, chat.id, "queued file");
+    let file_sha = "b".repeat(64);
+    let HumanMessageOutcome::Stored(stored_file) = human_file(
+        store,
+        ready.org,
+        chat.id,
+        "repeat-file-eligible",
+        &file_sha,
+        "caption",
+        Some(queued_file.id),
+    )
+    .expect("stores the file reply") else {
+        panic!("expected stored file");
+    };
+    store
+        .outbox()
+        .fail_send(ready.org, queued_file_outbox.id, "permanent failure", true)
+        .expect("fails the queued file target");
+    let repeated_file = human_file(
+        store,
+        ready.org,
+        chat.id,
+        "repeat-file-eligible",
+        &file_sha,
+        "caption",
+        Some(queued_file.id),
+    )
+    .expect("repeats the file before eligibility");
+    let HumanMessageOutcome::Repeated(repeated_file) = repeated_file else {
+        panic!("expected repeated file, got {repeated_file:?}");
+    };
+    assert_eq!(repeated_file.message.id, stored_file.message.id);
+
+    let text_scenario = Scenario::new("i9-retention-text", 10_000);
+    let text_store = text_scenario.store();
+    let ready_text = prepare(text_store, "i9-retention-text");
+    let text_chat = conversation(text_store, &ready_text, PEER);
+    let old_text_target = message(text_store, ready_text.org, text_chat.id, "old text target");
+    text_scenario.set_now(20_000);
+    let HumanMessageOutcome::Stored(retained_text) = human_text(
+        text_store,
+        ready_text.org,
+        text_chat.id,
+        "retained-text",
+        "stored answer",
+        Some(old_text_target.id),
+    )
+    .expect("stores the retained text reply") else {
+        panic!("expected stored retained text");
+    };
+    let text_scan = text_store
+        .retention()
+        .scan_table(ready_text.org, 15_000, false)
+        .expect("runs retention on the text target");
+    assert_eq!(text_scan.messages, 1);
+    let kept_text = load_reply(
+        text_store,
+        ready_text.org,
+        text_chat.id,
+        retained_text.message.id,
+    );
+    assert_eq!(kept_text.quoted_message_id, None);
+    assert_eq!(
+        human_text(
+            text_store,
+            ready_text.org,
+            text_chat.id,
+            "retained-text",
+            "stored answer",
+            None,
+        )
+        .expect("calls after retention"),
+        HumanMessageOutcome::Conflict
+    );
+    assert_eq!(
+        human_text(
+            text_store,
+            ready_text.org,
+            text_chat.id,
+            "retained-text",
+            "stored answer",
+            Some(old_text_target.id),
+        )
+        .expect("calls after retention with target"),
+        HumanMessageOutcome::Conflict
+    );
+
+    let file_scenario = Scenario::new("i9-retention-file", 10_000);
+    let file_store = file_scenario.store();
+    let ready_file = prepare(file_store, "i9-retention-file");
+    let file_chat = conversation(file_store, &ready_file, PEER);
+    let old_file_target = message(file_store, ready_file.org, file_chat.id, "old file target");
+    file_scenario.set_now(20_000);
+    let retained_sha = "c".repeat(64);
+    let HumanMessageOutcome::Stored(retained_file) = human_file(
+        file_store,
+        ready_file.org,
+        file_chat.id,
+        "retained-file",
+        &retained_sha,
+        "retained caption",
+        Some(old_file_target.id),
+    )
+    .expect("stores the retained file reply") else {
+        panic!("expected stored retained file");
+    };
+    let file_scan = file_store
+        .retention()
+        .scan_table(ready_file.org, 15_000, false)
+        .expect("runs retention on the file target");
+    assert_eq!(file_scan.messages, 1);
+    let kept_file = load_reply(
+        file_store,
+        ready_file.org,
+        file_chat.id,
+        retained_file.message.id,
+    );
+    assert_eq!(kept_file.quoted_message_id, None);
+    assert_eq!(
+        human_file(
+            file_store,
+            ready_file.org,
+            file_chat.id,
+            "retained-file",
+            &retained_sha,
+            "retained caption",
+            None,
+        )
+        .expect("calls file after retention"),
+        HumanMessageOutcome::Conflict
+    );
+    assert_eq!(
+        human_file(
+            file_store,
+            ready_file.org,
+            file_chat.id,
+            "retained-file",
+            &retained_sha,
+            "retained caption",
+            Some(old_file_target.id),
+        )
+        .expect("calls file after retention with target"),
+        HumanMessageOutcome::Conflict
+    );
+}
+
+#[test]
+fn i10_standalone_insert_outbound_revalidates_target_summary_and_eligibility() {
+    let scenario = Scenario::new("i10-standalone", 1_000);
+    let store = scenario.store();
+    let ready = prepare(store, "i10-standalone");
+    let chat = conversation(store, &ready, PEER);
+    let target = message(store, ready.org, chat.id, "local source");
+    let mut resolved = store
+        .replies()
+        .resolve_target(ready.org, chat.id, target.id)
+        .expect("resolves the target");
+    resolved.summary.text = "tampered text".to_owned();
+    resolved.summary.kind = ReplyKind::Document;
+    resolved.summary.author_name = Some("Forged".to_owned());
+    let reply_holder = message(store, ready.org, chat.id, "reply holder");
+    let stored = store
+        .replies()
+        .insert_outbound(
+            ready.org,
+            chat.id,
+            reply_holder.id,
+            &resolved,
+            Some(ReplyDelivery::Pending),
+        )
+        .expect("inserts the outbound reply");
+    assert_eq!(stored.summary.text, "local source");
+    assert_eq!(stored.summary.kind, ReplyKind::Text);
+    assert_eq!(stored.summary.author_kind, ReplyAuthorKind::Contact);
+    assert_eq!(stored.summary.author_name, None);
+    assert_eq!(stored.quoted_message_id, Some(target.id));
+
+    let (queued, queued_outbox) = outbound_message(store, ready.org, chat.id, "queued target");
+    let resolved_pending = store
+        .replies()
+        .resolve_target(ready.org, chat.id, queued.id)
+        .expect("resolves the queued target");
+    store
+        .outbox()
+        .fail_send(ready.org, queued_outbox.id, "permanent failure", true)
+        .expect("fails the queued target");
+    let second_holder = message(store, ready.org, chat.id, "second reply holder");
+    assert_reply_not_supported(store.replies().insert_outbound(
+        ready.org,
+        chat.id,
+        second_holder.id,
+        &resolved_pending,
+        Some(ReplyDelivery::Pending),
+    ));
+    assert_eq!(
+        count(
+            store,
+            "SELECT count(*) FROM message_replies WHERE message_id = ?1",
+            &[second_holder.id.to_string()],
+        ),
+        0
+    );
+}
+
+#[test]
+fn backup_import_validates_reply_ownership_scope_and_limits_and_rolls_back() {
+    let scenario = Scenario::new("backup-validation", 1_000);
+    let store = scenario.store();
+    let ready = prepare(store, "backup-validation");
+    let chat = conversation(store, &ready, PEER);
+    let other_chat = conversation(store, &ready, PEER_B);
+    let target = message(store, ready.org, chat.id, "target");
+    insert_ref(
+        store,
+        ready.org,
+        ready.integration,
+        PEER,
+        "EXT-BACKUP-VALID",
+        chat.id,
+        target.id,
+        None,
+        true,
+        None,
+        1_000,
+    );
+    let reply_message = message(store, ready.org, chat.id, "reply");
+    let other_message = message(store, ready.org, other_chat.id, "other conversation");
+    let thumbnail = ReplyThumbnail {
+        mime: "image/png".to_owned(),
+        data: encode(&png_bytes(32)),
+    };
+    let stored = store
+        .replies()
+        .insert_inbound(
+            ready.org,
+            chat.id,
+            reply_message.id,
+            inbound(
+                "EXT-BACKUP-VALID",
+                "snippet",
+                ReplyKind::Image,
+                Some(thumbnail),
+            ),
+        )
+        .expect("inserts reply")
+        .expect("reply exists");
+    assert_eq!(stored.quoted_message_id, Some(target.id));
+    let snapshot = store.org_snapshot(ready.org, true).expect("snapshots");
+    fn reply_row_mut(snapshot: &mut OrgSnapshot) -> &mut Map<String, Value> {
+        snapshot
+            .tables
+            .get_mut("message_replies")
+            .expect("reply table")
+            .first_mut()
+            .expect("reply row")
+            .as_object_mut()
+            .expect("reply object")
+    }
+    fn rejected(base: &OrgSnapshot, label: &str, mutate: impl FnOnce(&mut Map<String, Value>)) {
+        let mut corrupted = base.clone();
+        mutate(reply_row_mut(&mut corrupted));
+        let destination = Scenario::new(label, 1_000);
+        let outcome = destination
+            .store()
+            .import_snapshot(corrupted, ImportTarget::Origin);
+        assert!(outcome.is_err(), "expected rejection for {label}");
+        assert_eq!(
+            count(destination.store(), "SELECT count(*) FROM orgs", &[]),
+            0,
+            "rollback keeps no org for {label}"
+        );
+        assert_eq!(
+            count(destination.store(), "SELECT count(*) FROM messages", &[]),
+            0,
+            "rollback keeps no messages for {label}"
+        );
+        assert_eq!(
+            count(
+                destination.store(),
+                "SELECT count(*) FROM message_replies",
+                &[]
+            ),
+            0,
+            "rollback keeps no replies for {label}"
+        );
+    }
+    rejected(&snapshot, "quoted-other-conversation", |row| {
+        row.insert(
+            "quoted_message_id".to_owned(),
+            Value::String(other_message.id.to_string()),
+        );
+    });
+    rejected(&snapshot, "own-other-conversation", |row| {
+        row.insert(
+            "message_id".to_owned(),
+            Value::String(other_message.id.to_string()),
+        );
+    });
+    rejected(&snapshot, "chat-scope-with-target", |row| {
+        row.insert("scope".to_owned(), Value::String("chat".to_owned()));
+    });
+    rejected(&snapshot, "elsewhere-scope-with-target", |row| {
+        row.insert("scope".to_owned(), Value::String("elsewhere".to_owned()));
+    });
+    rejected(&snapshot, "reply-text-too-long", |row| {
+        row.insert(
+            "text".to_owned(),
+            Value::String("a".repeat(LIMIT_REPLY_TEXT_CHARS + 1)),
+        );
+    });
+    rejected(&snapshot, "bad-thumbnail-signature", |row| {
+        row.insert(
+            "thumb_mime".to_owned(),
+            Value::String("image/jpeg".to_owned()),
+        );
+        row.insert(
+            "thumb_data".to_owned(),
+            Value::String(encode(b"GIF89a-not-allowed")),
+        );
+    });
+    rejected(&snapshot, "oversized-thumbnail", |row| {
+        let mut bytes = vec![0xFF, 0xD8, 0xFF, 0xE0];
+        bytes.resize(LIMIT_REPLY_THUMBNAIL_BYTES + 1, 0);
+        row.insert(
+            "thumb_mime".to_owned(),
+            Value::String("image/jpeg".to_owned()),
+        );
+        row.insert("thumb_data".to_owned(), Value::String(encode(&bytes)));
+    });
+    rejected(&snapshot, "incomplete-thumbnail", |row| {
+        row.insert(
+            "thumb_mime".to_owned(),
+            Value::String("image/png".to_owned()),
+        );
+        row.insert("thumb_data".to_owned(), Value::Null);
+    });
+    rejected(&snapshot, "mismatched-thumbnail-mime", |row| {
+        row.insert(
+            "thumb_mime".to_owned(),
+            Value::String("image/jpeg".to_owned()),
+        );
+    });
+    rejected(&snapshot, "unknown-scope", |row| {
+        row.insert("scope".to_owned(), Value::String("other".to_owned()));
+    });
+    rejected(&snapshot, "unknown-kind", |row| {
+        row.insert("kind".to_owned(), Value::String("bogus".to_owned()));
+    });
+    rejected(&snapshot, "negative-duration", |row| {
+        row.insert("duration_ms".to_owned(), json!(-1));
+    });
+    rejected(&snapshot, "invalid-protected", |row| {
+        row.insert("protected".to_owned(), json!(2));
+    });
+
+    let destination = Scenario::new("backup-cross-org", 1_000);
+    let destination_store = destination.store();
+    let destination_ready = prepare(destination_store, "dest-b");
+    let destination_chat = conversation(destination_store, &destination_ready, PEER);
+    let foreign = message(
+        destination_store,
+        destination_ready.org,
+        destination_chat.id,
+        "foreign message",
+    );
+    let mut corrupted = snapshot.clone();
+    reply_row_mut(&mut corrupted).insert(
+        "quoted_message_id".to_owned(),
+        Value::String(foreign.id.to_string()),
+    );
+    assert!(
+        destination_store
+            .import_snapshot(corrupted, ImportTarget::Origin)
+            .is_err()
+    );
+    assert_eq!(
+        count(destination_store, "SELECT count(*) FROM orgs", &[]),
+        1,
+        "the failed cross-org import rolls back the created org"
+    );
+    assert_eq!(
+        count(
+            destination_store,
+            "SELECT count(*) FROM messages WHERE id = ?1",
+            &[foreign.id.to_string()],
+        ),
+        1
+    );
+    assert_eq!(
+        count(
+            destination_store,
+            "SELECT count(*) FROM message_replies",
+            &[]
+        ),
+        0
+    );
+    let mut own_foreign = snapshot.clone();
+    reply_row_mut(&mut own_foreign).insert(
+        "message_id".to_owned(),
+        Value::String(foreign.id.to_string()),
+    );
+    assert!(
+        destination_store
+            .import_snapshot(own_foreign, ImportTarget::Origin)
+            .is_err()
+    );
+    assert_eq!(
+        count(destination_store, "SELECT count(*) FROM orgs", &[]),
+        1
+    );
+    assert_eq!(
+        count(
+            destination_store,
+            "SELECT count(*) FROM message_replies",
+            &[]
+        ),
+        0
+    );
+
+    let mut pending = snapshot;
+    let pending_row = reply_row_mut(&mut pending);
+    pending_row.insert("quoted_message_id".to_owned(), Value::Null);
+    pending_row.insert("scope".to_owned(), Value::String("conversation".to_owned()));
+    let pending_destination = Scenario::new("backup-pending-valid", 1_000);
+    pending_destination
+        .store()
+        .import_snapshot(pending, ImportTarget::Origin)
+        .expect("imports a valid pending conversation-scope reply");
+    assert_eq!(
+        count(
+            pending_destination.store(),
+            "SELECT count(*) FROM message_replies WHERE quoted_message_id IS NULL",
+            &[]
+        ),
+        1
     );
 }
