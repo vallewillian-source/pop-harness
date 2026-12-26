@@ -460,6 +460,7 @@ impl WhatsAppOutput {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn record_sent(
         &self,
         org: OrgId,
