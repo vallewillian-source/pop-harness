@@ -99,6 +99,8 @@ MANUAL_ENTRIES = (
     ("path", "scripts/agent-avatars-sim.py", "'sim' in the file name abbreviates simulation, not the Portuguese word for yes"),
     ("path", "scripts/media-sim.py", "'sim' in the file name abbreviates simulation, not the Portuguese word for yes"),
     ("path", "scripts/reactions-sim.py", "'sim' in the file name abbreviates simulation, not the Portuguese word for yes"),
+    ("path", "scripts/reply-sim.py", "'sim' in the file name abbreviates simulation, not the Portuguese word for yes"),
+    ("path", "scripts/tests/test_reply_sim.py", "'sim' in the file name abbreviates simulation, not the Portuguese word for yes"),
     ("path", "tests/flows/examples/schedule_visit.star", "published flow language example, frozen byte by byte"),
     ("path", "tests/flows/examples/confirm_delivery.star", "published flow language example, frozen byte by byte"),
     ("path", "tests/flows/examples/triage_support.star", "published flow language example, frozen byte by byte"),

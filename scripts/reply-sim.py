@@ -203,7 +203,7 @@ def media_payload_for(content):
     return TINY_PNG_BASE64, "image/png"
 
 
-class SimStore:
+class EvolutionStore:
     def __init__(self, instances):
         self.lock = threading.Lock()
         self.instances = list(instances)
@@ -271,7 +271,7 @@ def make_evolution_handler(store):
 
         def do_GET(self):
             path = self.path.split("?")[0]
-            if path == "/__reply_sim/state":
+            if path == "/__reply_evolution/state":
                 json_response(self, 200, store.snapshot())
                 return
             if path == "/instance/fetchInstances":
@@ -299,7 +299,7 @@ def make_evolution_handler(store):
             path = self.path.split("?")[0]
             raw = read_bytes(self)
             content_type = self.headers.get("Content-Type") or ""
-            if path == "/__reply_sim/fail_next":
+            if path == "/__reply_evolution/fail_next":
                 body = json.loads(raw or b"{}")
                 store.add_rule({
                     "kind": body.get("kind"),
@@ -310,7 +310,7 @@ def make_evolution_handler(store):
                 })
                 json_response(self, 200, {"ok": True})
                 return
-            if path == "/__reply_sim/reject_text":
+            if path == "/__reply_evolution/reject_text":
                 body = json.loads(raw or b"{}")
                 store.add_rule({
                     "kind": body.get("kind") or "sendText",
@@ -321,7 +321,7 @@ def make_evolution_handler(store):
                 })
                 json_response(self, 200, {"ok": True})
                 return
-            if path == "/__reply_sim/clear_rules":
+            if path == "/__reply_evolution/clear_rules":
                 store.clear_rules()
                 json_response(self, 200, {"ok": True})
                 return
@@ -710,12 +710,12 @@ def media_event(jid, external_id, message_type, content, instance=INSTANCE_A,
     return {"event": "messages.upsert", "instance": instance, "data": data}
 
 
-class Sim:
+class Proof:
     def __init__(self, binary, out_dir):
         self.binary = Path(binary).resolve()
         self.out_dir = Path(out_dir).resolve()
         self.scenarios = []
-        self.store = SimStore([INSTANCE_A, INSTANCE_B])
+        self.store = EvolutionStore([INSTANCE_A, INSTANCE_B])
         self.harness = None
         self.evo_server = None
         self.llm_server = None
@@ -787,11 +787,11 @@ class Sim:
     def message_by_text(self, org, conversation, text, timeout=30):
         return self.wait_message(org, conversation, lambda item: item.get("text") == text, timeout)
 
-    def sim_text_contains(self, record, marker):
+    def record_text_contains(self, record, marker):
         value = (record.get("json") or {}).get("text") or ""
         return marker in value
 
-    def wait_sim_record(self, predicate, timeout=30):
+    def wait_record(self, predicate, timeout=30):
         deadline = time.time() + timeout
         while time.time() < deadline:
             snapshot = self.store.snapshot()
@@ -1173,9 +1173,9 @@ class Sim:
             "client_message_id": "rpl16-out-text",
             "reply_to_message_id": self.messages_a["original"],
         })
-        record, snapshot = self.wait_sim_record(
+        record, snapshot = self.wait_record(
             lambda r: r["kind"] == "sendText"
-            and self.sim_text_contains(r, "RPL-16 human text reply"))
+            and self.record_text_contains(r, "RPL-16 human text reply"))
         quoted = record.get("quoted") or {}
         key = quoted.get("key") or {}
         message = quoted.get("message") or {}
@@ -1213,7 +1213,7 @@ class Sim:
             [("caption", "RPL-16 human photo"), ("client_message_id", "rpl16-out-file"),
              ("reply_to_message_id", image_original["id"])],
             photo, filename="rpl16-photo.jpg")
-        record, _snapshot = self.wait_sim_record(
+        record, _snapshot = self.wait_record(
             lambda r: r["kind"] == "sendMedia" and r["fields"]
             and r["fields"].get("caption") == "RPL-16 human photo")
         fields = record.get("fields") or {}
@@ -1289,9 +1289,9 @@ class Sim:
                 failures.append("%s send=%s" % (kind, status))
                 continue
             try:
-                record, _snapshot = self.wait_sim_record(
+                record, _snapshot = self.wait_record(
                     lambda r, reply_text=reply_text: r["kind"] == "sendText"
-                    and self.sim_text_contains(r, reply_text))
+                    and self.record_text_contains(r, reply_text))
             except RuntimeError as error:
                 failures.append("%s record=%s" % (kind, error))
                 continue
@@ -1311,7 +1311,7 @@ class Sim:
             "; ".join(failures) if failures else "all seven kinds verified")
 
     def scenario_outbound_retry(self):
-        http_call("POST", self.evo_url + "/__reply_sim/fail_next",
+        http_call("POST", self.evo_url + "/__reply_evolution/fail_next",
                   body={"kind": "sendText", "status": 500, "count": 1})
         marker = "RPL-16 retry answer"
         status, _ = self.post_message(self.org_a, self.conv_a, {
@@ -1319,10 +1319,10 @@ class Sim:
             "client_message_id": "rpl16-out-retry",
             "reply_to_message_id": self.messages_a["original"],
         })
-        record, snapshot = self.wait_sim_record(
-            lambda r: r["kind"] == "sendText" and self.sim_text_contains(r, marker), timeout=30)
+        record, snapshot = self.wait_record(
+            lambda r: r["kind"] == "sendText" and self.record_text_contains(r, marker), timeout=30)
         attempts = [a for a in snapshot["rejected"] + snapshot["records"]
-                    if a["kind"] == "sendText" and self.sim_text_contains(a, marker)]
+                    if a["kind"] == "sendText" and self.record_text_contains(a, marker)]
         attempts.sort(key=lambda a: a["sequence"])
         current = self.wait_message(
             self.org_a, self.conv_a,
@@ -1347,7 +1347,7 @@ class Sim:
     def scenario_outbound_skipped(self):
         marker = "RPL-16 fail-original"
         reply_text = "RPL-16 reply-after-failure"
-        http_call("POST", self.evo_url + "/__reply_sim/reject_text",
+        http_call("POST", self.evo_url + "/__reply_evolution/reject_text",
                   body={"marker": marker, "status": 400, "delay_ms": 800})
         first_status, first_payload = self.post_message(self.org_a, self.conv_a, {
             "text": marker,
@@ -1360,11 +1360,11 @@ class Sim:
             "reply_to_message_id": original_id,
         })
         reply_id = ((second_payload.get("message") or {}).get("id"))
-        record, snapshot = self.wait_sim_record(
+        record, snapshot = self.wait_record(
             lambda r: r["kind"] == "sendText"
-            and self.sim_text_contains(r, reply_text), timeout=30)
+            and self.record_text_contains(r, reply_text), timeout=30)
         rejected = [a for a in snapshot["rejected"]
-                    if self.sim_text_contains(a, marker)]
+                    if self.record_text_contains(a, marker)]
         current = self.wait_message(
             self.org_a, self.conv_a,
             lambda item: item.get("text") == reply_text
@@ -1385,7 +1385,7 @@ class Sim:
             ok,
             "first=%s second=%s rejected=%s quoted=%s delivery=%s"
             % (first_status, second_status, len(rejected), record.get("quote_applied"), delivery))
-        http_call("POST", self.evo_url + "/__reply_sim/clear_rules", body={})
+        http_call("POST", self.evo_url + "/__reply_evolution/clear_rules", body={})
 
     def scenario_api_isolation_and_repeat(self):
         status, _ = self.webhook(
@@ -1608,8 +1608,8 @@ def main():
     parser.add_argument("--binary", required=True, help="path to the poph binary built from this worktree")
     parser.add_argument("--out", required=True, help="output directory for report.json and logs")
     args = parser.parse_args()
-    sim = Sim(args.binary, args.out)
-    return sim.run()
+    proof = Proof(args.binary, args.out)
+    return proof.run()
 
 
 if __name__ == "__main__":

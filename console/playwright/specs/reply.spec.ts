@@ -30,7 +30,7 @@ const PASSWORD_PDF_BYTES = readFileSync(join(ASSETS_DIR, "password-protected.pdf
 const THUMB_BASE64 = "/9j/4AAQSkZJRgAB";
 const OPERATOR_ACTOR = "user:usr_e2e_operator";
 const LONG_QUOTED_TEXT =
-    "Boa tarde! Separei as três opções que você pediu: a cafeteira azul de 1,2 litro, a preta com moedor e a compacta para duas xícaras. Todas têm garantia de um ano e a entrega em Niterói sai grátis acima de R$ 250.";
+    "Good afternoon! I separated the three options you asked for: the blue 1.2 litre coffee maker, the black one with a built-in grinder, and the compact model for two cups. All of them come with a one-year warranty and free delivery in the city centre above R$ 250.";
 
 interface SeededChannel {
     instance: string;
@@ -492,12 +492,12 @@ test("[RPL-16-MATRIX] C1 to C14 quoted blocks plus banner and sent reply in both
             quotedMessage: {
                 imageMessage: {
                     mimetype: "image/jpeg",
-                    caption: "É esta aqui?",
+                    caption: "Is this it?",
                     jpegThumbnail: THUMB_BASE64,
                 },
             },
             expectName: name,
-            expectText: "É esta aqui?",
+            expectText: "Is this it?",
             expectKind: "image",
             thumbnail: "plain",
         },
@@ -520,13 +520,13 @@ test("[RPL-16-MATRIX] C1 to C14 quoted blocks plus banner and sent reply in both
             quotedMessage: {
                 videoMessage: {
                     mimetype: "video/mp4",
-                    caption: "Demonstração",
+                    caption: "Demonstration",
                     seconds: 18,
                     jpegThumbnail: THUMB_BASE64,
                 },
             },
             expectName: name,
-            expectText: "Demonstração",
+            expectText: "Demonstration",
             expectKind: "video",
             thumbnail: "plain",
             play: true,
@@ -672,12 +672,12 @@ test("[RPL-16-MATRIX] C1 to C14 quoted blocks plus banner and sent reply in both
             quotedMessage: {
                 imageMessage: {
                     mimetype: "image/jpeg",
-                    caption: "Resumo guardado",
+                    caption: "Stored summary",
                     jpegThumbnail: THUMB_BASE64,
                 },
             },
             expectName: name,
-            expectText: "Resumo guardado",
+            expectText: "Stored summary",
             expectKind: "image",
             thumbnail: "plain",
             jumpAllowed: true,
@@ -699,7 +699,7 @@ test("[RPL-16-MATRIX] C1 to C14 quoted blocks plus banner and sent reply in both
             stanzaId: "rpl16-c14-orig",
             quotedMessage: {
                 extendedTextMessage: {
-                    text: "Sim, até sexta.",
+                    text: "Yes, until Friday.",
                     contextInfo: {
                         stanzaId: "rpl16-inner",
                         participant: seeded.jid,
@@ -708,7 +708,7 @@ test("[RPL-16-MATRIX] C1 to C14 quoted blocks plus banner and sent reply in both
                 },
             },
             expectName: name,
-            expectText: "Sim, até sexta.",
+            expectText: "Yes, until Friday.",
             expectKind: "text",
             thumbnail: "none",
             placement: "ephemeral",
