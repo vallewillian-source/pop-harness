@@ -1,6 +1,7 @@
 import { request } from "./client";
 import type { ConversationAttachmentJson } from "./conversation";
 import type { InboxLastMessageMedia } from "./inbox";
+import type { MessageReply } from "../replies/types";
 
 export const INTERNAL_PAGE_LIMIT = 200;
 
@@ -52,6 +53,8 @@ export type InternalMessage = {
     text: string;
     attachments?: ConversationAttachmentJson[] | null;
     created_at: number;
+    can_reply?: boolean;
+    reply?: MessageReply | null;
 };
 
 export type InternalMemberActor = {
@@ -138,10 +141,15 @@ export async function sendInternalMessage(
     org: string,
     conversationId: string,
     text: string,
+    replyToMessageId?: string,
 ): Promise<InternalMessage> {
+    const body: Record<string, unknown> = { text };
+    if (replyToMessageId !== undefined && replyToMessageId !== "") {
+        body["reply_to_message_id"] = replyToMessageId;
+    }
     return request<InternalMessage>(`${conversationPath(org, conversationId)}/messages`, {
         method: "POST",
-        body: JSON.stringify({ text }),
+        body: JSON.stringify(body),
     });
 }
 

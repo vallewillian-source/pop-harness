@@ -168,6 +168,7 @@ export type ConversationFileErrorCode =
     | "forbidden"
     | "not_found"
     | "unauthorized"
+    | "reply_target_not_found"
     | "network"
     | "send_not_confirmed"
     | "invalid"
@@ -312,6 +313,7 @@ export type UploadFileInput = {
     clientMessageId: string;
     caption?: string;
     ifMatch?: number;
+    replyToMessageId?: string;
     onProgress?: UploadProgressHandler;
     signal?: AbortSignal;
 };
@@ -331,6 +333,7 @@ function errorCode(status: number, body: ErrorBody | null): ConversationFileErro
     if (serverCode === "storage_unavailable" || status === 503) return "storage_unavailable";
     if (serverCode === "send_not_confirmed") return "send_not_confirmed";
     if (serverCode === "idempotency_conflict") return "idempotency_conflict";
+    if (serverCode === "reply_target_not_found") return "reply_target_not_found";
     if (serverCode === "conversation_closed") return "conversation_closed";
     if (serverCode === "files_not_supported") return "files_not_supported";
     if (status === 401) return "unauthorized";
@@ -432,6 +435,9 @@ function uploadMultipart<T>(
         form.append("client_message_id", input.clientMessageId);
         if (input.caption !== undefined && input.caption !== "") {
             form.append("caption", input.caption);
+        }
+        if (input.replyToMessageId !== undefined && input.replyToMessageId !== "") {
+            form.append("reply_to_message_id", input.replyToMessageId);
         }
         xhr.send(form);
     });
