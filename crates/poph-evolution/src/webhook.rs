@@ -333,6 +333,7 @@ fn interpret_mode(
         attachments: Vec::new(),
         occurred_at: ocorrido_em,
         metadata,
+        reply: None,
     };
 
     Decision::Inbound(ReceivedEntry {

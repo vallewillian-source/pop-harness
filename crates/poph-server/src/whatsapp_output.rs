@@ -556,6 +556,7 @@ impl WhatsAppOutput {
                 sha256: file.sha256.clone(),
                 blob_ref: prepared.relative.clone(),
                 caption: file.caption.clone(),
+                reply: None,
             },
             None => file,
         };

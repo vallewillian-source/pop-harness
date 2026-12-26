@@ -130,6 +130,7 @@ impl Echo {
             attachments: Vec::new(),
             occurred_at: now_ms(),
             metadata: serde_json::Value::Null,
+            reply: None,
         }
     }
 }

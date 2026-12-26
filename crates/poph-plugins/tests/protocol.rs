@@ -83,6 +83,7 @@ fn send_text(supervisor: &Supervisor, text: &str) -> poph_types::CommandFuture {
         idempotency: "turn-1:0".to_owned(),
         peer: "5511900000000".to_owned(),
         text: text.to_owned(),
+        reply: None,
     })
 }
 
@@ -178,6 +179,7 @@ async fn handshake_manifest_health_text_file_and_presence() {
             sha256: "a".repeat(64),
             blob_ref: "01a1f6bd-0000-7000-8000-000000000000/aaaaaaaa".to_owned(),
             caption: Some("here is the manual".to_owned()),
+            reply: None,
         })
         .await
         .expect("file delivered");

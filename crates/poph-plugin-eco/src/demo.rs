@@ -136,6 +136,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             idempotency: format!("{turn}:0"),
             peer: "5511999999999".to_owned(),
             text: "hello, world".to_owned(),
+            reply: None,
         })
         .await?;
     wait_until(|| inbox.counters().duplicated >= 1).await?;
