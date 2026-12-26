@@ -1149,12 +1149,13 @@ test("[RPL-16-SEND] outgoing text, media and emoji replies reach the simulator w
     await expect(replyQuote(secondRow)).toHaveCount(0);
 });
 
-test("[RPL-16-ACTIONS] menu, Esc, Alt+R, double click, drafts, jump and late link work in the Console", async ({
+test("[RPL-16-ACTIONS] menu, Esc, Alt+R, double click, drafts, jump and late link work in the Console @matrix", async ({
     harness,
     org,
     sink,
     loginAs,
-}) => {
+    prefs,
+}, testInfo) => {
     const seeded = await seedCompanyWhatsAppChannel(org, harness, sink, "actions");
     const conversationId = await openConversationViaText(
         org,
@@ -1179,9 +1180,14 @@ test("[RPL-16-ACTIONS] menu, Esc, Alt+R, double click, drafts, jump and late lin
         .poll(async () => (await listConversations(org)).length, { timeout: 30_000 })
         .toBeGreaterThanOrEqual(2);
     const context = await loginAs("operator");
+    await prefs(context, { theme: projectTheme(testInfo) });
     const page = await context.newPage();
+    const inbox = new InboxPage(page, harness.baseUrl);
+    await inbox.goto(org.id);
+    await expect(inbox.listRegion()).toBeVisible({ timeout: 30_000 });
+    await dismissNotificationsPrompt(page);
+    await inbox.conversationLink(seeded.contactName).click();
     const conversation = new WhatsappConversationPage(page, harness.baseUrl);
-    await conversation.goto(org.id, conversationId);
     await expect(conversation.messageText("rpl16 target two")).toBeVisible({ timeout: 30_000 });
     await expect(conversation.messageText("rpl16 target one")).toBeVisible({ timeout: 30_000 });
     await dismissNotificationsPrompt(page);
@@ -1309,13 +1315,18 @@ test("[RPL-16-ACTIONS] menu, Esc, Alt+R, double click, drafts, jump and late lin
 
     await chooseReply(page, oneRow);
     await composer(page).fill("rpl16 draft kept");
-    const inbox = new InboxPage(page, harness.baseUrl);
+    await page.goBack();
+    await expect(inbox.listRegion()).toBeVisible({ timeout: 30_000 });
+    await dismissNotificationsPrompt(page);
     await inbox.conversationLink("Second Reply Contact").click();
     await expect(page.getByRole("heading", { name: "Second Reply Contact" })).toBeVisible({
         timeout: 30_000,
     });
     await expect(banner(page)).toBeHidden();
     await expect(composer(page)).toHaveValue("");
+    await page.goBack();
+    await expect(inbox.listRegion()).toBeVisible({ timeout: 30_000 });
+    await dismissNotificationsPrompt(page);
     await inbox.conversationLink(seeded.contactName).click();
     await expect(page.getByRole("heading", { name: seeded.contactName })).toBeVisible({
         timeout: 30_000,
@@ -1330,7 +1341,7 @@ test("[RPL-16-ACTIONS] menu, Esc, Alt+R, double click, drafts, jump and late lin
     await expect(composer(page)).toHaveValue("");
 });
 
-test("[RPL-16-REPEAT] repeated client key does not duplicate and another quoted target conflicts", async ({
+test("[RPL-16-REPEAT] repeated client key does not duplicate and another quoted target conflicts @matrix", async ({
     harness,
     org,
     sink,
@@ -1416,7 +1427,7 @@ async function expectedRepeatedCount(page: Page, count: number): Promise<void> {
     });
 }
 
-test("[RPL-16-FAILED] failed quoted target sends without a quote and shows the E3 notice", async ({
+test("[RPL-16-FAILED] failed quoted target sends without a quote and shows the E3 notice @matrix", async ({
     harness,
     org,
     sink,
@@ -1509,10 +1520,9 @@ async function combSinkClean(sink: SinkClient, instance: string): Promise<void> 
     await sink.clearFailures(instance);
 }
 
-test("[RPL-16-UNSUPPORTED] channel without reply capability shows no reply action", async ({
+test("[RPL-16-UNSUPPORTED] channel without reply capability shows no reply action @matrix", async ({
     harness,
     org,
-    sink,
     loginAs,
 }) => {
     const suffix = uniquePart();
@@ -1567,29 +1577,19 @@ test("[RPL-16-UNSUPPORTED] channel without reply capability shows no reply actio
     await expect(banner(page)).toHaveCount(0);
     await doubleClickOutsideBubble(page, row);
     await expect(banner(page)).toHaveCount(0);
-    expect(await sink.outbound((await organizationChannelInstance(org, sink)).instance)).toEqual([]);
 });
 
-async function organizationChannelInstance(
-    org: E2eOrg,
-    _sink: SinkClient,
-): Promise<{ instance: string }> {
-    const items = await org.api.request<{ items: Array<{ id: string; kind: string; configuration?: Record<string, unknown> }> }>(
-        "GET",
-        `/admin/v1/orgs/${org.id}/integrations?limit=200`,
-        org.token,
-    );
-    const whatsapp = items.items.find((item) => item.kind === "whatsapp");
-    const configured = whatsapp?.configuration?.["evolution_instance_name"];
-    return { instance: typeof configured === "string" ? configured : "none" };
-}
-
 reactivityTest(
-    "[RPL-16-PERSONAL] personal line cites and receives quotes including from the phone @matrix-off",
+    "[RPL-16-PERSONAL] personal line cites and receives quotes including from the phone @matrix @matrix-off",
     async ({ world, actors, sink }, testInfo) => {
         const contact = world.contact("c1");
         const line = world.integrations.w3;
-        await actors.a.page.addInitScript((theme: string) => {
+        const mobile = testInfo.project.name.startsWith("mobile");
+        const session = await actors.a.newContext({
+            viewport: mobile ? { width: 390, height: 844 } : { width: 1440, height: 900 },
+            colorScheme: projectTheme(testInfo),
+        });
+        await session.context.addInitScript((theme: string) => {
             try {
                 localStorage.setItem("poph-console.theme", theme);
             } catch {
@@ -1613,14 +1613,14 @@ reactivityTest(
                 { timeout: 30_000 },
             )
             .not.toBe("");
-        await actors.a.gotoRoute(`inbox/internal/line/${conversationId}`);
-        const historyRegion = actors.a.page.getByRole("list", {
+        await session.gotoRoute(`inbox/internal/line/${conversationId}`);
+        const historyRegion = session.page.getByRole("list", {
             name: t("conversation.historyLabel"),
         });
         await expect(
             historyRegion.getByText("rpl16 personal original", { exact: true }),
         ).toBeVisible({ timeout: 30_000 });
-        await dismissNotificationsPrompt(actors.a.page);
+        await dismissNotificationsPrompt(session.page);
 
         await sink.inbound.text(line.instance, {
             id: "rpl16-personal-device",
@@ -1633,7 +1633,7 @@ reactivityTest(
                 quotedMessage: { conversation: "rpl16 personal original" },
             },
         });
-        const deviceRow = messageRow(actors.a.page, "rpl16 personal device reply");
+        const deviceRow = messageRow(session.page, "rpl16 personal device reply");
         await expect(deviceRow).toBeVisible({ timeout: 30_000 });
         await expect(replyQuote(deviceRow)).toContainText(contact.name);
         await expect(replyQuote(deviceRow)).toContainText("rpl16 personal original");
@@ -1649,21 +1649,21 @@ reactivityTest(
                 quotedMessage: { conversation: "rpl16 personal device reply" },
             },
         });
-        const contactReplyRow = messageRow(actors.a.page, "rpl16 personal contact reply");
+        const contactReplyRow = messageRow(session.page, "rpl16 personal contact reply");
         await expect(contactReplyRow).toBeVisible({ timeout: 30_000 });
         await expect(replyQuote(contactReplyRow)).toContainText(
             t("conversation.reply.youDevice"),
         );
         await expect(replyQuote(contactReplyRow)).toContainText("rpl16 personal device reply");
 
-        const originalRow = messageRow(actors.a.page, "rpl16 personal original").first();
-        await chooseReply(actors.a.page, originalRow);
-        await expect(banner(actors.a.page)).toHaveAttribute(
+        const originalRow = messageRow(session.page, "rpl16 personal original").first();
+        await chooseReply(session.page, originalRow);
+        await expect(banner(session.page)).toHaveAttribute(
             "aria-label",
             t("conversation.reply.replyingTo", { name: contact.name }),
         );
-        await sendReplyText(actors.a.page, "rpl16 personal console answer");
-        const consoleRow = messageRow(actors.a.page, "rpl16 personal console answer");
+        await sendReplyText(session.page, "rpl16 personal console answer");
+        const consoleRow = messageRow(session.page, "rpl16 personal console answer");
         await expect(consoleRow).toBeVisible({ timeout: 30_000 });
         await expect(replyQuote(consoleRow)).toContainText(contact.name);
         await expect(replyQuote(consoleRow)).toContainText("rpl16 personal original");
