@@ -158,6 +158,7 @@ fn write(
             author_id: "@ph_ana:matrix-dev.local",
             author_name: "Ana",
         },
+        None,
     )
 }
 
@@ -298,6 +299,7 @@ fn write_message(
             author_name: "Ana",
             attachment_ids: &[],
         },
+        None,
     )
 }
 
@@ -599,6 +601,7 @@ fn write_file(
                 extraction_status: "skipped",
             },
         },
+        None,
     )
 }
 
@@ -948,6 +951,7 @@ fn human_file_on_closed_whatsapp_conversation_reopens_to_sender() {
                 },
                 stored_at: None,
             },
+            None,
         )
         .expect("records");
     let HumanMessageOutcome::Stored(human) = outcome else {

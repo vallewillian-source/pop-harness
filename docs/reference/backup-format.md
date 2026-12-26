@@ -52,6 +52,7 @@ JSON, with whatever extension the operator wants (suggestion: `.json`). Structur
 | `integrations` (without the secret) | yes |
 | `flows`, `flow_revisions` (source and IR), `agent_flows` | yes |
 | `conversations`, `messages`, `attachments` (+ blob bytes), `turns`, `inbox`, `outbox`, `carts`, `cart_items` | only with `--with-conversations` |
+| `message_channel_refs`, `message_replies` | only with `--with-conversations` |
 | `cases`, `case_events`, `flow_executions`, `flow_execution_steps`, `flow_effects` | only with `--with-conversations` |
 | `org_contacts`, `org_contact_origins`, `channel_contacts` (in this order) | only with `--with-conversations` |
 | `channel_contact_sync` (only the durable marks: `paused`, `ignore_before`) | yes, when such a row exists |
@@ -94,6 +95,14 @@ replaces a saved name, with or without a known line number and even while discon
 recognizes contacts by channel and key (and org contacts by identity), keeps the destination ids, and between two
 saved names the most recent `address_book_name_at` wins; a missing saved name in the file never erases one already
 stored, and an import never removes a pause.
+
+**Message replies (`message_replies`, migration `0046`).** Travels under `--with-conversations` with the rest of the
+message history: the quoted reference, scope, author, summary, delivery state and thumbnail (base64) are exported
+and imported row by row, keyed by `(org_id, message_id)`. Import validates both message ids against the target
+organization and conversation, rejects inconsistent scope and quoted target, and enforces the text and thumbnail
+limits. A backup made before migration `0046` does not have the table; the import accepts the file and leaves the
+messages without replies, and every imported message keeps its data. A file from a newer version that carries the
+table is accepted once the column names match the schema.
 
 ### What does **not** go in
 

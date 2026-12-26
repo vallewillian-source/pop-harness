@@ -148,6 +148,7 @@ impl Scenario {
                     author_name: "Attendant",
                     attachment_ids: &[],
                 },
+                None,
             )
             .expect("writes the human message");
         let HumanMessageOutcome::Stored(human) = outcome else {

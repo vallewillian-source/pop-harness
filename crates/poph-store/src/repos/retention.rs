@@ -19,6 +19,7 @@ pub struct ScanRetention {
     pub reaction_events: u64,
     pub reaction_pending: u64,
     pub reaction_dirty_chats: u64,
+    pub reply_thumbnails: u64,
     pub conversation_ids: Vec<String>,
     pub hashes_referenciados: Vec<String>,
 }
@@ -71,6 +72,20 @@ fn scan_in_transaction(
             conversations.insert(row?);
         }
     }
+
+    scan.reply_thumbnails = conn.execute(
+        "UPDATE message_replies
+            SET thumb_mime = NULL, thumb_data = NULL
+          WHERE org_id = ?1
+            AND (thumb_mime IS NOT NULL OR thumb_data IS NOT NULL)
+            AND quoted_message_id IN (
+                SELECT m.id FROM messages m
+                 WHERE m.org_id = ?1 AND m.created_at < ?2
+                   AND NOT EXISTS (SELECT 1 FROM attachments a
+                                    WHERE a.org_id = m.org_id AND a.message_id = m.id
+                                      AND a.media_state = 'pending'))",
+        params![org, cutoff],
+    )? as u64;
 
     scan.attachments = conn.execute(
         "DELETE FROM attachments

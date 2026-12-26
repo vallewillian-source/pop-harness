@@ -43,6 +43,7 @@ mod orgs;
 mod products;
 mod push;
 mod reactions;
+mod replies;
 mod retention;
 mod revisions;
 mod site_chat;
@@ -148,6 +149,12 @@ pub use reactions::{
     LIMIT_RECONCILIATION_CHATS, REACTION_LEDGER_RETENTION_MS, REACTION_PENDING_TTL_MS,
     REACTION_PERIODIC_WINDOW_MS, REACTION_STARTUP_WINDOW_MS, REACTOR_KEY_ACCOUNT,
     REACTOR_KEY_CONTACT, Reactions,
+};
+pub use replies::{
+    InboundReply, LIMIT_REPLY_PAGE_THUMBNAIL_BYTES, LIMIT_REPLY_TEXT_CHARS,
+    LIMIT_REPLY_THUMBNAIL_BYTES, MessageReply, OutboundReference, REPLY_CONFLICT_ENTITY,
+    REPLY_NOT_SUPPORTED_REASON, Replies, ReplyAuthorKind, ReplyDelivery, ReplyKind, ReplyScope,
+    ReplySummary, ReplyThumbnail, ResolvedReplyTarget,
 };
 pub use retention::{Retention, ScanRetention};
 pub use revisions::{ACTION_PUBLISH, ACTORS_OF_AUDIT, LIMIT_REVISIONS, Revisions};

@@ -1554,6 +1554,7 @@ fn existing_writers_publish_one_message_event_per_message() {
                 author_name: "Ana",
                 attachment_ids: &[],
             },
+            None,
         )
         .expect("writes the human message");
     let human_events = c.events_since(org.id, human_after, whatsapp.id);

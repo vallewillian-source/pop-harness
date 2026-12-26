@@ -11,6 +11,7 @@ use crate::model::{
     ReactionTarget, ReactorKind, TimestampPrecision,
 };
 use crate::repos::org_events::{EVENT_MESSAGE_REACTIONS, write as write_org_event};
+use crate::repos::replies::link_pending_conn;
 
 pub const REACTOR_KEY_ACCOUNT: &str = "account";
 pub const REACTOR_KEY_CONTACT: &str = "contact";
@@ -1377,7 +1378,7 @@ pub(crate) fn write_channel_ref(
         }
         return Ok(None);
     }
-    drain_pending(
+    let revision = drain_pending(
         conn,
         RefTarget {
             org: fresh.org,
@@ -1388,7 +1389,18 @@ pub(crate) fn write_channel_ref(
             message_id: fresh.message_id,
         },
         fresh.now,
-    )
+    )?;
+    link_pending_conn(
+        conn,
+        fresh.org,
+        fresh.integration_id,
+        chat_key,
+        external_id,
+        fresh.conversation_id,
+        fresh.message_id,
+        fresh.now,
+    )?;
+    Ok(revision)
 }
 
 fn drain_pending(

@@ -119,6 +119,10 @@ const CONVERSATION_TABLES: &[Table] = &[
         key: &["integration_id", "chat_key", "external_id"],
     },
     Table {
+        name: "message_replies",
+        key: &["message_id"],
+    },
+    Table {
         name: "message_reactions",
         key: &[
             "integration_id",

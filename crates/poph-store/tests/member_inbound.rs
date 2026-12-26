@@ -526,6 +526,7 @@ fn human_message_reopens_closed_member_conversation_to_the_sender() {
                 author_name: "Ana",
                 attachment_ids: &[],
             },
+            None,
         )
         .expect("records the human message");
     let HumanMessageOutcome::Stored(recording) = outcome else {

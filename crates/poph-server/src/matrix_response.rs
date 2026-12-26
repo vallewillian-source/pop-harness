@@ -109,7 +109,7 @@ impl ResponsePort for HarnessResponsePort {
     ) -> Result<HumanResponse, StoreError> {
         self.store
             .messages()
-            .register_response_human(target.org, target.conversation, fresh)
+            .register_response_human(target.org, target.conversation, fresh, None)
     }
 
     fn record_response_with_file(
@@ -121,6 +121,7 @@ impl ResponsePort for HarnessResponsePort {
             target.org,
             target.conversation,
             fresh,
+            None,
         )
     }
 }

@@ -290,7 +290,7 @@ impl Scenario {
         match self
             .store
             .messages()
-            .register_response_human(self.org, conversation, fresh)
+            .register_response_human(self.org, conversation, fresh, None)
             .expect("grava a resposta humana")
         {
             HumanResponse::Stored(_) => {}

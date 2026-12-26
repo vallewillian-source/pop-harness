@@ -548,7 +548,7 @@ pub async fn send_message(
     let message =
         e.store
             .internal_chat()
-            .post(org, conversation_id, &ident.actor_id(), &name, text)?;
+            .post(org, conversation_id, &ident.actor_id(), &name, text, None)?;
     super::audit::register(
         &e,
         &ident,

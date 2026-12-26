@@ -404,18 +404,20 @@ fn migration_42_to_43_preserves_rows_and_marks_old_attachments_ready() {
         .expect("reads old attachment");
 
     let upgrade =
-        migrate(&old, "harness.db", &old_path, HARNESS_MIGRATIONS, 2).expect("migrates to 45");
+        migrate(&old, "harness.db", &old_path, HARNESS_MIGRATIONS, 2).expect("migrates to 46");
     assert_eq!(upgrade.version_before, 42);
-    assert_eq!(upgrade.version_after, 45);
-    assert_eq!(harness_target_version(), 45);
-    assert_eq!(upgrade.applied.len(), 3);
+    assert_eq!(upgrade.version_after, 46);
+    assert_eq!(harness_target_version(), 46);
+    assert_eq!(upgrade.applied.len(), 4);
     assert_eq!(upgrade.applied[0].version, 43);
     assert_eq!(upgrade.applied[0].name, "0043_media_processing");
     assert_eq!(upgrade.applied[1].version, 44);
     assert_eq!(upgrade.applied[1].name, "0044_attachment_declared_size");
     assert_eq!(upgrade.applied[2].version, 45);
     assert_eq!(upgrade.applied[2].name, "0045_contacts");
-    assert_eq!(file_version(&old_path).expect("version"), Some(45));
+    assert_eq!(upgrade.applied[3].version, 46);
+    assert_eq!(upgrade.applied[3].name, "0046_message_replies");
+    assert_eq!(file_version(&old_path).expect("version"), Some(46));
 
     let after_messages: i64 = old
         .query_row("SELECT COUNT(*) FROM messages", [], |row| row.get(0))
@@ -1932,6 +1934,7 @@ fn kinds_are_persisted_for_all_writes_and_legacy_rows_fall_back_by_mime() {
                 extraction_status: "skipped",
             },
             None,
+            None,
         )
         .expect("posts an internal image");
     let audio_post = store
@@ -1951,6 +1954,7 @@ fn kinds_are_persisted_for_all_writes_and_legacy_rows_fall_back_by_mime() {
                 extracted_text: None,
                 extraction_status: "skipped",
             },
+            None,
             None,
         )
         .expect("posts an internal audio");
@@ -2116,6 +2120,7 @@ fn kinds_are_persisted_for_all_writes_and_legacy_rows_fall_back_by_mime() {
                 },
                 stored_at: Some(T0),
             },
+            None,
         )
         .expect("records the human file")
     {
