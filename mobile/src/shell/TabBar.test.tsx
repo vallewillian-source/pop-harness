@@ -4,13 +4,13 @@ jest.mock("@console/platform", () =>
 
 import "../ui/testMocks";
 import type { ReactElement } from "react";
-import { fireEvent, render, screen } from "@testing-library/react-native";
-import { StyleSheet } from "react-native";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { Dimensions, StyleSheet } from "react-native";
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import { I18nProvider, setLocale } from "../i18n";
 import { flatCatalogs } from "../i18n/catalog";
 import { ThemeProvider } from "../theme";
-import { ShellTabBar } from "./TabBar";
+import { ShellTabBar, shouldKeepAccountTab } from "./TabBar";
 
 function wrap(ui: ReactElement) {
     return render(
@@ -20,8 +20,20 @@ function wrap(ui: ReactElement) {
     );
 }
 
-afterEach(() => {
+const ORIGINAL_WINDOW = Dimensions.get("window");
+
+async function setWindowDimensions(width: number, fontScale: number) {
+    await act(async () => {
+        const metrics = { ...ORIGINAL_WINDOW, width, height: 844, fontScale };
+        Dimensions.set({ window: metrics, screen: metrics });
+    });
+}
+
+afterEach(async () => {
     setLocale("en-US");
+    await act(async () => {
+        Dimensions.set({ window: ORIGINAL_WINDOW, screen: ORIGINAL_WINDOW });
+    });
 });
 
 describe("ShellTabBar", () => {
@@ -116,5 +128,85 @@ describe("ShellTabBar", () => {
         const tab = StyleSheet.flatten(screen.getByTestId("tab-inbox").props.style);
         expect(tab.minHeight).toBe(56);
         expect(tab.paddingVertical).toBe(6);
+    });
+
+    it("does not show Contacts on a server without the capability", async () => {
+        await setWindowDimensions(412, 1);
+        setLocale("en-US");
+        await wrap(<ShellTabBar active="inbox" onSelect={jest.fn()} />);
+        expect(screen.queryByTestId("tab-contacts")).toBeNull();
+        expect(screen.getAllByRole("tab").map((tab) => tab.props.testID)).toEqual([
+            "tab-inbox",
+            "tab-internal",
+            "tab-bot",
+            "tab-account",
+        ]);
+    });
+
+    it("places Contacts between Internal and the assistant tab when the capability exists", async () => {
+        await setWindowDimensions(412, 1);
+        setLocale("pt-BR");
+        const onSelect = jest.fn();
+        await wrap(
+            <ShellTabBar active="contacts" contactsAvailable onSelect={onSelect} />,
+        );
+        expect(screen.getAllByRole("tab").map((tab) => tab.props.testID)).toEqual([
+            "tab-inbox",
+            "tab-internal",
+            "tab-contacts",
+            "tab-bot",
+            "tab-account",
+        ]);
+        expect(screen.getByTestId("tab-contacts").props.accessibilityLabel).toBe(
+            flatCatalogs["pt-BR"]["contacts.title"],
+        );
+        expect(screen.getByTestId("tab-contacts").props.accessibilityState).toEqual({
+            selected: true,
+        });
+        await fireEvent.press(screen.getByTestId("tab-contacts"));
+        expect(onSelect).toHaveBeenCalledWith("contacts");
+    });
+
+    it.each([
+        [320, 1],
+        [360, 1],
+        [412, 1.3],
+    ])("drops Account from the bar at %i dp with font scale %s", async (width, fontScale) => {
+        await setWindowDimensions(width, fontScale);
+        setLocale("pt-BR");
+        await wrap(<ShellTabBar active="inbox" contactsAvailable onSelect={jest.fn()} />);
+        expect(screen.getAllByRole("tab").map((tab) => tab.props.testID)).toEqual([
+            "tab-inbox",
+            "tab-internal",
+            "tab-contacts",
+            "tab-bot",
+        ]);
+        expect(screen.queryByTestId("tab-account")).toBeNull();
+        expect(screen.getByText(flatCatalogs["pt-BR"]["shell.navInbox"])).toBeTruthy();
+    });
+
+    it("keeps all five tabs at 412 dp with the normal font", async () => {
+        await setWindowDimensions(412, 1);
+        setLocale("pt-BR");
+        await wrap(<ShellTabBar active="inbox" contactsAvailable onSelect={jest.fn()} />);
+        expect(screen.getAllByRole("tab")).toHaveLength(5);
+        expect(screen.getByTestId("tab-account")).toBeTruthy();
+    });
+
+    it("evaluates the five-tab fit from the available width and font scale", () => {
+        const pt = flatCatalogs["pt-BR"];
+        const labels = [
+            pt["shell.navInbox"],
+            pt["inbox.scopeInternal"],
+            pt["contacts.title"],
+            pt["assistant.headerTitle"],
+            pt["shell.accountName"],
+        ];
+        expect(shouldKeepAccountTab(false, 320, 1, labels)).toBe(true);
+        expect(shouldKeepAccountTab(true, 360, 1, labels)).toBe(false);
+        expect(shouldKeepAccountTab(true, 320, 1, labels)).toBe(false);
+        expect(shouldKeepAccountTab(true, 412, 1, labels)).toBe(true);
+        expect(shouldKeepAccountTab(true, 412, 1.3, labels)).toBe(false);
+        expect(shouldKeepAccountTab(true, 0, 1, labels)).toBe(true);
     });
 });

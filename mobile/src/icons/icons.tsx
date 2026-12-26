@@ -66,6 +66,7 @@ function createIcon(elements: readonly GlyphElement[]): IconComponent {
 }
 
 const glyphs = {
+    IconAddressBook: [{ type: "rect", x: 5, y: 3, width: 15, height: 18, rx: 2.5 }, { type: "path", d: "M9 3v18M12.5 8.5h4.5M12.5 12h4.5M12.5 15.5h2.5" }, { type: "path", d: "M3 7h2M3 12h2M3 17h2" }],
     IconAlertCircle: [{ type: "circle", cx: 12, cy: 12, r: 8.5 }, { type: "path", d: "M12 8v4.5M12 16h.01" }],
     IconAlertTriangle: [{ type: "path", d: "M10.3 3.9 2.6 17.2A2 2 0 0 0 4.3 20.2h15.4a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" }, { type: "path", d: "M12 9v4M12 17h.01" }],
     IconArrowLeft: [{ type: "path", d: "M19 12H5m0 0 6-6m-6 6 6 6" }],
@@ -130,6 +131,7 @@ const glyphs = {
     IconXCircle: [{ type: "circle", cx: 12, cy: 12, r: 8.5 }, { type: "path", d: "m9.5 9.5 5 5M14.5 9.5l-5 5" }],
 } as const satisfies Record<string, readonly GlyphElement[]>;
 
+export const IconAddressBook = createIcon(glyphs.IconAddressBook);
 export const IconAlertCircle = createIcon(glyphs.IconAlertCircle);
 export const IconAlertTriangle = createIcon(glyphs.IconAlertTriangle);
 export const IconArrowLeft = createIcon(glyphs.IconArrowLeft);
@@ -194,6 +196,7 @@ export const IconWorkflow = createIcon(glyphs.IconWorkflow);
 export const IconXCircle = createIcon(glyphs.IconXCircle);
 
 export const ALL_ICONS: Record<string, IconComponent> = {
+    IconAddressBook,
     IconAlertCircle,
     IconAlertTriangle,
     IconArrowLeft,

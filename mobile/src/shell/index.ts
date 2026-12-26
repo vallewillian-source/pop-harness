@@ -30,6 +30,9 @@ export { OrgPickerScreen } from "./OrgPickerScreen";
 export {
     SHELL_TAB_IDS,
     activeTabFromPath,
+    contactDetailsPath,
+    contactsPath,
+    isContactDetailPath,
     isConversationPath,
     orgPath,
     type ShellTabId,
