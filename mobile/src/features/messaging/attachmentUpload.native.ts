@@ -25,6 +25,7 @@ type NativeUploadOptions = {
     file: PickedAttachment;
     clientMessageId: string;
     caption?: string;
+    replyToMessageId?: string | null;
     ifMatch?: number;
     onProgress?: (percent: number) => void;
     signal?: AbortSignal;
@@ -143,6 +144,13 @@ function uploadNative<T>(options: NativeUploadOptions): Promise<T> {
         if (options.caption !== undefined && options.caption !== "") {
             form.append("caption", options.caption);
         }
+        if (
+            options.replyToMessageId !== undefined &&
+            options.replyToMessageId !== null &&
+            options.replyToMessageId !== ""
+        ) {
+            form.append("reply_to_message_id", options.replyToMessageId);
+        }
         xhr.send(form);
     });
 }
@@ -155,6 +163,7 @@ export function uploadConversationAttachment(
         file: input.file,
         clientMessageId: input.clientMessageId,
         caption: input.caption,
+        replyToMessageId: input.replyToMessageId,
         ifMatch: input.ifMatch,
         onProgress: input.onProgress,
         signal: input.signal,

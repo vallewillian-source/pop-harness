@@ -24,14 +24,15 @@ jest.mock("../attachments/audioPlayer", () => {
 
 import "../../../markdown/testEsm";
 import "../../../ui/testMocks";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { FlatList, StyleSheet } from "react-native";
 import { clearAgentAvatarCache } from "@console/api/agentAvatars";
 import { setToken } from "@console/api/client";
 import { clearAvatarCache } from "@console/api/avatars";
 import type { ConversationMessage } from "@console/api/conversation";
 import { catalogText } from "@console/media/mediaText";
-import type { MessageReply, ReplyFields } from "@console/replies/types";
+import type { MessageReply, ReplyFields, ReplyTarget } from "@console/replies/types";
+import { LONG_PRESS_MS } from "../reply/SwipeToReply";
 import { I18nProvider, setLocale } from "../../../i18n";
 import { ThemeProvider, darkTokens } from "../../../theme";
 import { flattenedStyle, positiveBorderWidths } from "../../../ui/testStyles";
@@ -76,7 +77,7 @@ function stubAvatarFetch(
     return { calls, fetchMock };
 }
 
-function message(overrides: Partial<ConversationMessage> = {}): ConversationMessage {
+function message(overrides: Partial<ConversationMessage & ReplyFields> = {}): ConversationMessage & ReplyFields {
     return {
         id: "msg_1",
         org_id: "org_1",
@@ -885,5 +886,117 @@ describe("reply quote jump in the timeline", () => {
             viewPosition: 0.5,
         });
         expect(screen.queryByTestId("conversation-reply-notice")).toBeNull();
+    });
+});
+
+function replyTargetFixture(overrides: Partial<ReplyTarget> = {}): ReplyTarget {
+    return {
+        message_id: "msg_orig",
+        author: { kind: "contact", id: null, name: "Ana Paula", participant_number: null },
+        kind: "text",
+        text: "Tem em azul?",
+        duration_ms: null,
+        file_name: null,
+        protected: false,
+        thumbnail: null,
+        ...overrides,
+    };
+}
+
+describe("ConversationTimeline reply interactions", () => {
+    it("shows the quote on sending and failed optimistic messages", async () => {
+        const reply = replyTargetFixture();
+        await renderTimeline({
+            messages: [message({ id: "msg_1", text: "Earlier message" })],
+            optimistic: [
+                { id: "out:1", text: "Pending with quote", status: "sending", reply },
+                { id: "out:2", text: "Failed with quote", status: "failed", reply },
+            ],
+        });
+        for (const id of ["out:1", "out:2"]) {
+            expect(screen.getByTestId(`conversation-composer-optimistic-quote-${id}`)).toBeTruthy();
+            expect(
+                screen.getByTestId(`conversation-composer-optimistic-quote-${id}-line`).props
+                    .children,
+            ).toBeTruthy();
+        }
+        expect(screen.getAllByText("Tem em azul?")).toHaveLength(2);
+        expect(
+            screen.getByTestId("conversation-composer-optimistic-bubble-out:2").props.style,
+        ).toBeDefined();
+    });
+
+    it("converts a replyable message into a reply target with the author fallback", async () => {
+        const onReply = jest.fn();
+        const value = message({
+            id: "msg_replyable",
+            direction: "in",
+            author_name: null,
+            text: "First customer message",
+            can_reply: true,
+        });
+        await renderTimeline({
+            messages: [value],
+            names: { client: "Ana Paula", agent: "Bia", actor: "Marina Souza" },
+            onReply,
+        });
+        const bubble = screen.getByTestId("conversation-message-bubble-msg_replyable");
+        await act(async () => {
+            bubble.props.onAccessibilityAction({ nativeEvent: { actionName: "reply" } });
+        });
+        expect(onReply).toHaveBeenCalledWith({
+            message_id: "msg_replyable",
+            author: { kind: "contact", id: null, name: "Ana Paula", participant_number: null },
+            kind: "text",
+            text: "First customer message",
+            duration_ms: null,
+            file_name: null,
+            protected: false,
+            thumbnail: null,
+        });
+    });
+
+    it("forwards long press to the sheet opener after 450 ms", async () => {
+        jest.useFakeTimers();
+        try {
+            const onOpenSheet = jest.fn();
+            const value = message({
+                id: "msg_sheet",
+                text: "Hold for actions",
+                can_reply: true,
+            });
+            await renderTimeline({ messages: [value], onOpenSheet });
+            const swipe = screen.getByTestId("conversation-message-swipe-msg_sheet");
+            const point = { pageX: 100, pageY: 300, identifier: 1, target: 1, timestamp: 1 };
+            const event = {
+                nativeEvent: { pageX: 100, pageY: 300, touches: [point], changedTouches: [point] },
+            } as never;
+            await act(async () => {
+                swipe.props.onStartShouldSetResponderCapture(event);
+                jest.advanceTimersByTime(LONG_PRESS_MS);
+            });
+            expect(onOpenSheet).toHaveBeenCalledWith(expect.objectContaining({ id: "msg_sheet" }));
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
+    it("renders a 2000 message conversation without mounting every row", async () => {
+        const base = new Date(2026, 0, 15, 12, 0).getTime();
+        const messages = Array.from({ length: 2000 }, (_, index) =>
+            message({
+                id: `msg_${String(index).padStart(4, "0")}`,
+                text: `Message ${index}`,
+                created_at: base + index * 1000,
+            }),
+        );
+        await renderTimeline({ messages });
+        expect(screen.getByText("Message 1999")).toBeTruthy();
+        const rendered = screen.getAllByTestId(/^conversation-message-msg_\d+$/);
+        expect(rendered.length).toBeGreaterThan(0);
+        expect(rendered.length).toBeLessThan(2000);
+        await fireEvent.scroll(screen.getByTestId("conversation-timeline"), {
+            nativeEvent: { contentOffset: { y: 400 } },
+        });
     });
 });

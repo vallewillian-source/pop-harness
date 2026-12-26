@@ -59,7 +59,9 @@ import {
     conversationAbilities,
     type ConversationAbilities,
 } from "@console/components/inbox/conversationData";
-import { resetDrafts } from "@console/components/inbox/useDrafts";
+import type { ReplyTarget } from "@console/replies/types";
+import { Button } from "../../../ui";
+import { resetComposerDrafts } from "./composerState";
 import { apiError, FakeServer, type Call } from "@console/testing/server";
 import { I18nProvider, setLocale } from "../../../i18n";
 import { ThemeProvider } from "../../../theme";
@@ -130,6 +132,7 @@ function sentPayload(
 
 interface HarnessProps {
     initial: InboxConversation;
+    initialMessages?: ConversationMessage[];
     abilities?: ConversationAbilities;
     onConversationChange?: (next: InboxConversation) => void;
     onMessageSent?: (sent: ConversationMessage) => void;
@@ -138,13 +141,14 @@ interface HarnessProps {
 
 function Harness({
     initial,
+    initialMessages = [],
     abilities,
     onConversationChange,
     onMessageSent,
     onRefresh,
 }: HarnessProps) {
     const [current, setCurrent] = useState(initial);
-    const [messages, setMessages] = useState<ConversationMessage[]>([]);
+    const [messages, setMessages] = useState<ConversationMessage[]>(initialMessages);
     const resolved =
         abilities ?? conversationAbilities("operator", true, initial.agent_id);
     const control = useConversationControl({
@@ -193,6 +197,7 @@ function Harness({
                     names={{ client: "Ana Paula", agent: "Bia", actor: "B Operator" }}
                     optimistic={control.optimistic}
                     onRetryOptimistic={control.retry}
+                    onReply={(target) => control.setReplyTarget(target)}
                 />
                 <ConversationComposerSlot control={control} />
             </I18nProvider>
@@ -214,7 +219,7 @@ function baseServer(): FakeServer {
 
 beforeEach(() => {
     setLocale("en-US");
-    resetDrafts();
+    resetComposerDrafts();
     objectUrlSequence = 0;
     createObjectURL.mockReset();
     createObjectURL.mockImplementation(() => `blob:avatar-${++objectUrlSequence}`);
@@ -237,7 +242,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-    resetDrafts();
+    resetComposerDrafts();
     clearAvatarCache();
     clearAgentAvatarCache();
     setToken(null);
@@ -320,7 +325,7 @@ describe("useConversationControl with the strip and the message bar", () => {
             screen.getByTestId("conversation-composer-send").props.accessibilityLabel,
         ).toBe("Send");
         await fireEvent(screen.getByTestId("conversation-composer-input"), "focus");
-        expect(screen.getByText("Replying as B Operator.")).toBeTruthy();
+        expect(screen.getByTestId("conversation-composer-context")).toBeTruthy();
         expect(screen.getAllByText("Hello from mobile")).toHaveLength(1);
         await view.unmount();
     });
@@ -539,7 +544,7 @@ describe("useConversationControl with the strip and the message bar", () => {
         );
         expect(onRefresh).toHaveBeenCalled();
         await fireEvent(screen.getByTestId("conversation-composer-input"), "focus");
-        expect(screen.getByText("Replying as B Operator.")).toBeTruthy();
+        expect(screen.getByTestId("conversation-composer-context")).toBeTruthy();
         expect(
             screen.getByTestId("conversation-composer-send").props.accessibilityLabel,
         ).toBe("Send");
@@ -568,7 +573,7 @@ describe("useConversationControl with the strip and the message bar", () => {
         await waitFor(() => expect(taken).toHaveLength(1));
         await first.unmount();
 
-        resetDrafts();
+        resetComposerDrafts();
         taken.length = 0;
         await render(<Harness initial={conversation()} />);
         await waitFor(() =>
@@ -1127,5 +1132,431 @@ describe("ConversationComposerSlot", () => {
         await waitFor(() => expect(onMessageSent).toHaveBeenCalledTimes(1));
         await waitFor(() => expect(screen.queryByText("retry.pdf")).toBeNull());
         expect(screen.getByTestId("conversation-composer-input").props.value).toBe("");
+    });
+});
+
+function touchEvent(pageX: number, pageY: number) {
+    const point = {
+        pageX,
+        pageY,
+        identifier: 1,
+        target: 1,
+        timestamp: 1,
+        locationX: pageX,
+        locationY: pageY,
+    };
+    return {
+        nativeEvent: { pageX, pageY, touches: [point], changedTouches: [point] },
+    } as never;
+}
+
+async function swipeReply(messageId: string) {
+    const swipe = screen.getByTestId(`conversation-message-swipe-${messageId}`);
+    await act(async () => {
+        swipe.props.onStartShouldSetResponderCapture(touchEvent(100, 400));
+        expect(swipe.props.onMoveShouldSetResponder(touchEvent(113, 400))).toBe(true);
+        swipe.props.onResponderGrant();
+        swipe.props.onResponderMove(touchEvent(168, 400));
+        swipe.props.onResponderRelease();
+    });
+}
+
+function replyableMessage(overrides: Partial<ConversationMessage> = {}): ConversationMessage {
+    return message({
+        id: "msg_question",
+        direction: "in",
+        role: "user",
+        origin: "human",
+        author_id: null,
+        author_name: "Ana Paula",
+        text: "Question?",
+        can_reply: true,
+        created_at: 100,
+        ...overrides,
+    } as Partial<ConversationMessage>);
+}
+
+function replyTarget(messageId: string, text: string): ReplyTarget {
+    return {
+        message_id: messageId,
+        author: { kind: "contact", id: null, name: "Ana Paula", participant_number: null },
+        kind: "text",
+        text,
+        duration_ms: null,
+        file_name: null,
+        protected: false,
+        thumbnail: null,
+    };
+}
+
+describe("ConversationControl reply sending", () => {
+    it("sends text with reply_to_message_id, focuses the field and shows the banner", async () => {
+        const posted: Call[] = [];
+        baseServer()
+            .respond("POST", "/conversations/conv_1/messages", (call) => {
+                posted.push(call);
+                const body = call.body as { text: string };
+                return { status: 201, body: sentPayload(body.text, { version: 2 }) };
+            })
+            .install();
+        const onMessageSent = jest.fn();
+        await render(
+            <Harness
+                initial={conversation()}
+                initialMessages={[replyableMessage()]}
+                onMessageSent={onMessageSent}
+            />,
+        );
+        await waitFor(() => expect(screen.getByText("Question?")).toBeTruthy());
+        expect(screen.queryByTestId("conversation-composer-reply-banner")).toBeNull();
+        await swipeReply("msg_question");
+        const banner = screen.getByTestId("conversation-composer-reply-banner");
+        expect(banner).toBeTruthy();
+        expect(screen.getByTestId("conversation-composer-reply-banner-quote")).toBeTruthy();
+        expect(screen.getByTestId("conversation-composer-context")).toBeTruthy();
+        await fireEvent.changeText(
+            screen.getByTestId("conversation-composer-input"),
+            "Answer with quote",
+        );
+        await fireEvent.press(screen.getByTestId("conversation-composer-send"));
+        await waitFor(() => expect(onMessageSent).toHaveBeenCalledTimes(1));
+        expect(posted).toHaveLength(1);
+        expect(posted[0]?.body).toMatchObject({
+            text: "Answer with quote",
+            reply_to_message_id: "msg_question",
+        });
+        await waitFor(() =>
+            expect(screen.queryByTestId("conversation-composer-reply-banner")).toBeNull(),
+        );
+        expect(screen.getByTestId("conversation-composer-input").props.value).toBe("");
+    });
+
+    it("keeps the quote on the optimistic bubble and on retry after a failure", async () => {
+        const bodies: Array<{ text: string; reply_to_message_id?: string; client_message_id: string }> = [];
+        let attempts = 0;
+        baseServer()
+            .respond("POST", "/conversations/conv_1/messages", (call) => {
+                const body = call.body as {
+                    text: string;
+                    reply_to_message_id?: string;
+                    client_message_id: string;
+                };
+                bodies.push(body);
+                attempts += 1;
+                if (attempts === 1) {
+                    return { status: 500, body: { code: "internal", message: "offline" } };
+                }
+                return { status: 201, body: sentPayload(body.text, { version: 2 }) };
+            })
+            .install();
+        const onMessageSent = jest.fn();
+        await render(
+            <Harness
+                initial={conversation()}
+                initialMessages={[replyableMessage()]}
+                onMessageSent={onMessageSent}
+            />,
+        );
+        await waitFor(() => expect(screen.getByText("Question?")).toBeTruthy());
+        await swipeReply("msg_question");
+        await fireEvent.changeText(
+            screen.getByTestId("conversation-composer-input"),
+            "Retry with quote",
+        );
+        await fireEvent.press(screen.getByTestId("conversation-composer-send"));
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-composer-error").props.children).toBe(
+                "The message was not sent. Try again.",
+            ),
+        );
+        expect(
+            screen.getByTestId("conversation-composer-optimistic-quote-out:1"),
+        ).toBeTruthy();
+        expect(
+            screen.getByTestId("conversation-composer-optimistic-quote-out:1-line").props
+                .children,
+        ).toBeTruthy();
+        const retry = await waitFor(() =>
+            screen.getByTestId("conversation-composer-retry-out:1"),
+        );
+        await fireEvent.press(retry);
+        await waitFor(() => expect(onMessageSent).toHaveBeenCalledTimes(1));
+        expect(bodies).toHaveLength(2);
+        expect(bodies[0]).toMatchObject({
+            text: "Retry with quote",
+            reply_to_message_id: "msg_question",
+        });
+        expect(bodies[1]).toMatchObject({
+            text: "Retry with quote",
+            reply_to_message_id: "msg_question",
+        });
+        expect(bodies[0]?.client_message_id).toBe(bodies[1]?.client_message_id);
+        expect(
+            screen.queryByTestId("conversation-composer-optimistic-quote-out:1"),
+        ).toBeNull();
+    });
+
+    it("restores the draft and the quote after a version conflict", async () => {
+        const bodies: Array<{ reply_to_message_id?: string }> = [];
+        let versionConflict = true;
+        baseServer()
+            .respond("GET", "/conversations/conv_1", {
+                status: 200,
+                body: conversation({ version: 5 }),
+            })
+            .respond("POST", "/conversations/conv_1/messages", (call) => {
+                const body = call.body as { text: string; reply_to_message_id?: string };
+                bodies.push(body);
+                if (versionConflict) {
+                    versionConflict = false;
+                    return apiError(412, "version_conflict", "stale version");
+                }
+                return { status: 201, body: sentPayload(body.text, { version: 6 }) };
+            })
+            .install();
+        const onMessageSent = jest.fn();
+        await render(
+            <Harness
+                initial={conversation({ version: 3 })}
+                initialMessages={[replyableMessage()]}
+                onMessageSent={onMessageSent}
+            />,
+        );
+        await waitFor(() => expect(screen.getByText("Question?")).toBeTruthy());
+        await swipeReply("msg_question");
+        await fireEvent.changeText(
+            screen.getByTestId("conversation-composer-input"),
+            "Conflict quote",
+        );
+        await fireEvent.press(screen.getByTestId("conversation-composer-send"));
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-composer-conflict")).toBeTruthy(),
+        );
+        expect(screen.getByTestId("conversation-composer-input").props.value).toBe(
+            "Conflict quote",
+        );
+        expect(screen.getByTestId("conversation-composer-reply-banner")).toBeTruthy();
+        await fireEvent.press(screen.getByTestId("conversation-composer-reload"));
+        await waitFor(() =>
+            expect(screen.queryByTestId("conversation-composer-conflict")).toBeNull(),
+        );
+        await fireEvent.press(screen.getByTestId("conversation-composer-send"));
+        await waitFor(() => expect(onMessageSent).toHaveBeenCalledTimes(1));
+        expect(bodies).toHaveLength(2);
+        expect(bodies[1]).toMatchObject({ reply_to_message_id: "msg_question" });
+    });
+
+    it("quotes only the first of several uploaded files", async () => {
+        const uploads: Array<{ name?: string; replyToMessageId?: string | null }> = [];
+        baseServer().install();
+        mockGetDocumentAsync.mockResolvedValue({
+            canceled: false,
+            assets: [
+                {
+                    name: "first.pdf",
+                    size: 1024,
+                    mimeType: "application/pdf",
+                    uri: "content://documents/first.pdf",
+                    lastModified: 1,
+                },
+                {
+                    name: "second.pdf",
+                    size: 1024,
+                    mimeType: "application/pdf",
+                    uri: "content://documents/second.pdf",
+                    lastModified: 2,
+                },
+            ],
+        });
+        mockUploadConversationAttachment.mockImplementation(
+            async (request: { file: { name: string }; replyToMessageId?: string | null }) => {
+                uploads.push({
+                    name: request.file.name,
+                    replyToMessageId: request.replyToMessageId ?? null,
+                });
+                return sentPayload("", { version: 3 });
+            },
+        );
+        const onMessageSent = jest.fn();
+        await render(
+            <Harness
+                initial={conversation()}
+                initialMessages={[replyableMessage()]}
+                onMessageSent={onMessageSent}
+            />,
+        );
+        await waitFor(() => expect(screen.getByText("Question?")).toBeTruthy());
+        await swipeReply("msg_question");
+        await fireEvent.press(screen.getByTestId("conversation-composer-attach"));
+        await waitFor(() => expect(screen.getByText("first.pdf")).toBeTruthy());
+        await waitFor(() => expect(screen.getByText("second.pdf")).toBeTruthy());
+        await fireEvent.press(screen.getByTestId("conversation-composer-send"));
+        await waitFor(() => expect(onMessageSent).toHaveBeenCalledTimes(2));
+        expect(uploads).toEqual([
+            { name: "first.pdf", replyToMessageId: "msg_question" },
+            { name: "second.pdf", replyToMessageId: null },
+        ]);
+        await waitFor(() =>
+            expect(screen.queryByTestId("conversation-composer-reply-banner")).toBeNull(),
+        );
+    });
+
+    it("keeps the quote with the first file when its upload is retried", async () => {
+        const uploads: Array<{ name?: string; replyToMessageId?: string | null }> = [];
+        baseServer().install();
+        mockGetDocumentAsync.mockResolvedValue({
+            canceled: false,
+            assets: [
+                {
+                    name: "first.pdf",
+                    size: 1024,
+                    mimeType: "application/pdf",
+                    uri: "content://documents/first.pdf",
+                    lastModified: 1,
+                },
+                {
+                    name: "second.pdf",
+                    size: 1024,
+                    mimeType: "application/pdf",
+                    uri: "content://documents/second.pdf",
+                    lastModified: 2,
+                },
+            ],
+        });
+        let firstAttempts = 0;
+        mockUploadConversationAttachment.mockImplementation(
+            async (request: { file: { name: string }; replyToMessageId?: string | null }) => {
+                uploads.push({
+                    name: request.file.name,
+                    replyToMessageId: request.replyToMessageId ?? null,
+                });
+                if (request.file.name === "first.pdf" && firstAttempts === 0) {
+                    firstAttempts += 1;
+                    throw new ConversationFileError(0, "network", "offline");
+                }
+                return sentPayload("", { version: 3 });
+            },
+        );
+        const onMessageSent = jest.fn();
+        await render(
+            <Harness
+                initial={conversation()}
+                initialMessages={[replyableMessage()]}
+                onMessageSent={onMessageSent}
+            />,
+        );
+        await waitFor(() => expect(screen.getByText("Question?")).toBeTruthy());
+        await swipeReply("msg_question");
+        await fireEvent.press(screen.getByTestId("conversation-composer-attach"));
+        await waitFor(() => expect(screen.getByText("first.pdf")).toBeTruthy());
+        await fireEvent.press(screen.getByTestId("conversation-composer-send"));
+        expect(await screen.findByText("Could not send first.pdf.")).toBeTruthy();
+        expect(uploads).toEqual([
+            { name: "first.pdf", replyToMessageId: "msg_question" },
+        ]);
+        await fireEvent.press(screen.getByTestId(/^conversation-composer-tray-retry-/));
+        await waitFor(() => expect(onMessageSent).toHaveBeenCalledTimes(2));
+        expect(uploads).toEqual([
+            { name: "first.pdf", replyToMessageId: "msg_question" },
+            { name: "first.pdf", replyToMessageId: "msg_question" },
+            { name: "second.pdf", replyToMessageId: null },
+        ]);
+    });
+});
+
+function DraftHarness({ conversationId }: { conversationId: string }) {
+    const [current] = useState(conversation());
+    const control = useConversationControl({
+        orgId: "org_1",
+        conversationId,
+        conversation: current,
+        actorName: "B Operator",
+        abilities: conversationAbilities("operator", true, current.agent_id),
+        onConversationChange: jest.fn(),
+        onMessageSent: jest.fn(),
+        onRefresh: jest.fn(),
+    });
+    return (
+        <ThemeProvider>
+            <I18nProvider>
+                <Button
+                    testID="probe-reply-a"
+                    onPress={() => control.setReplyTarget(replyTarget("msg_a", "Quoted A"))}
+                >
+                    a
+                </Button>
+                <Button
+                    testID="probe-reply-b"
+                    onPress={() => control.setReplyTarget(replyTarget("msg_b", "Quoted B"))}
+                >
+                    b
+                </Button>
+                <ConversationComposerSlot control={control} />
+            </I18nProvider>
+        </ThemeProvider>
+    );
+}
+
+describe("ConversationControl reply draft per conversation", () => {
+    it("keeps text and quote per conversation, cancels without losing text and focuses on reply", async () => {
+        baseServer().install();
+        const view = await render(<DraftHarness conversationId="conv_1" />);
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-composer-input")).toBeTruthy(),
+        );
+        await fireEvent.changeText(
+            screen.getByTestId("conversation-composer-input"),
+            "Draft in A",
+        );
+        await fireEvent.press(screen.getByTestId("probe-reply-a"));
+        expect(screen.getByTestId("conversation-composer-reply-banner")).toBeTruthy();
+        expect(screen.getByTestId("conversation-composer-context")).toBeTruthy();
+
+        await view.rerender(<DraftHarness conversationId="conv_2" />);
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-composer-input").props.value).toBe(""),
+        );
+        expect(screen.queryByTestId("conversation-composer-reply-banner")).toBeNull();
+        await fireEvent.changeText(
+            screen.getByTestId("conversation-composer-input"),
+            "Draft in B",
+        );
+        await fireEvent.press(screen.getByTestId("probe-reply-b"));
+
+        await view.rerender(<DraftHarness conversationId="conv_1" />);
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-composer-input").props.value).toBe(
+                "Draft in A",
+            ),
+        );
+        expect(
+            screen.getByTestId("conversation-composer-reply-banner-quote-line").props.children,
+        ).toContain("Quoted A");
+        await fireEvent.press(screen.getByTestId("conversation-composer-reply-banner-cancel"));
+        expect(screen.queryByTestId("conversation-composer-reply-banner")).toBeNull();
+        expect(screen.getByTestId("conversation-composer-input").props.value).toBe(
+            "Draft in A",
+        );
+
+        await view.rerender(<DraftHarness conversationId="conv_2" />);
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-composer-input").props.value).toBe(
+                "Draft in B",
+            ),
+        );
+        expect(
+            screen.getByTestId("conversation-composer-reply-banner-quote-line").props.children,
+        ).toContain("Quoted B");
+        await view.unmount();
+
+        await render(<DraftHarness conversationId="conv_2" />);
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-composer-input").props.value).toBe(
+                "Draft in B",
+            ),
+        );
+        expect(
+            screen.getByTestId("conversation-composer-reply-banner-quote-line").props.children,
+        ).toContain("Quoted B");
     });
 });

@@ -51,6 +51,7 @@ export type UseMessageBarResult = {
     insertEmoji: (emoji: string) => void;
     deleteEmoji: () => void;
     blur: () => void;
+    focus: () => void;
     restoreFocus: () => void;
 };
 
@@ -240,6 +241,15 @@ export function useMessageBar(options: UseMessageBarOptions): UseMessageBarResul
         }
     }, []);
 
+    const focus = useCallback(() => {
+        setFocused(true);
+        try {
+            inputRef.current?.focus();
+        } catch {
+            setFocused(false);
+        }
+    }, []);
+
     const restoreFocus = useCallback(() => {
         const target = currentSelection();
         selectionRef.current = target;
@@ -274,6 +284,7 @@ export function useMessageBar(options: UseMessageBarOptions): UseMessageBarResul
         insertEmoji,
         deleteEmoji,
         blur,
+        focus,
         restoreFocus,
     };
 }

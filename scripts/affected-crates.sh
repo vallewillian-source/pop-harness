@@ -42,7 +42,7 @@ FULL_BASENAMES = {
     "deny.toml",
 }
 FULL_PREFIXES = (".cargo/", ".config/")
-NO_CRATE_PREFIXES = ("console/", ".github/")
+NO_CRATE_PREFIXES = ("console/", "mobile/", ".github/")
 NO_RUST_SCRIPTS = {
     "scripts/affected-crates.sh",
     "scripts/allow-comments.txt",

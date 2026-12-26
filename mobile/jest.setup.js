@@ -10,3 +10,8 @@ jest.mock("expo-audio", () => ({
     })),
     setAudioModeAsync: jest.fn(async () => undefined),
 }));
+
+jest.mock("expo-haptics", () => ({
+    impactAsync: jest.fn(async () => undefined),
+    ImpactFeedbackStyle: { Light: "light", Medium: "medium", Heavy: "heavy" },
+}));

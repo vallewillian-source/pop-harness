@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ConversationMessage } from "@console/api/conversation";
+import { request } from "@console/api/client";
+import type { ConversationMessage, SentMessage } from "@console/api/conversation";
 import {
     handbackConversation,
     loadConversation,
-    sendHumanMessage,
+    messagesPath,
     takeoverConversation,
 } from "@console/api/conversation";
 import type { InboxConversation } from "@console/api/inbox";
@@ -17,11 +18,17 @@ import {
     newClientMessageId,
     type ConversationAbilities,
 } from "@console/components/inbox/conversationData";
-import { useDraft } from "@console/components/inbox/useDrafts";
+import type { ReplyTarget } from "@console/replies/types";
 import { useI18n } from "../../../i18n";
 import { memberLineOwner, memberLineOwnerId, useOrgPeople } from "../../inbox";
 import type { AttachmentUploadRequest } from "../../messaging/AttachmentTray";
 import { uploadConversationAttachment } from "../../messaging/attachmentUpload";
+import {
+    clearComposerDraft,
+    composerDraftForKey,
+    storeComposerDraft,
+    type ComposerDraft,
+} from "../composer/composerState";
 
 export type ConversationOwner = "human" | "ai" | "queue" | "closed";
 
@@ -29,7 +36,41 @@ export type OptimisticMessage = {
     id: string;
     text: string;
     status: "sending" | "failed";
+    reply?: ReplyTarget | null;
 };
+
+type SendHumanInput = {
+    text: string;
+    clientMessageId: string;
+    ifMatch?: number;
+    replyToMessageId?: string | null;
+};
+
+async function sendHumanMessageWithReply(
+    org: string,
+    conversationId: string,
+    input: SendHumanInput,
+): Promise<SentMessage> {
+    const body: Record<string, unknown> = {
+        text: input.text,
+        client_message_id: input.clientMessageId,
+        attachment_ids: [],
+    };
+    if (input.replyToMessageId !== undefined && input.replyToMessageId !== null && input.replyToMessageId !== "") {
+        body.reply_to_message_id = input.replyToMessageId;
+    }
+    return request<SentMessage>(messagesPath(org, conversationId), {
+        method: "POST",
+        headers:
+            input.ifMatch === undefined ? undefined : { "if-match": String(input.ifMatch) },
+        body: JSON.stringify(body),
+    });
+}
+
+function isReplyTargetNotFound(error: unknown): boolean {
+    const record = error as { code?: unknown } | null;
+    return record?.code === "reply_target_not_found";
+}
 
 export type ConversationControlInput = {
     orgId: string;
@@ -65,6 +106,10 @@ export type ConversationControl = {
     confirmHandback: () => void;
     draft: string;
     setDraft: (value: string) => void;
+    replyTarget: ReplyTarget | null;
+    setReplyTarget: (target: ReplyTarget | null) => void;
+    clearReplyTarget: () => void;
+    consumeReplyTarget: (messageId: string) => void;
     sending: boolean;
     sendError: string | null;
     conflict: boolean;
@@ -102,7 +147,69 @@ export function useConversationControl({
     onRefresh,
 }: ConversationControlInput): ConversationControl {
     const { translate } = useI18n();
-    const { draft, setDraft, clear } = useDraft(conversationId);
+    const [draftState, setDraftState] = useState<ComposerDraft>(() =>
+        composerDraftForKey(conversationId),
+    );
+    const conversationIdRef = useRef(conversationId);
+    conversationIdRef.current = conversationId;
+    const draft = draftState.text;
+    const replyTarget = draftState.reply;
+    const replyTargetRef = useRef<ReplyTarget | null>(replyTarget);
+    replyTargetRef.current = replyTarget;
+
+    const updateDraft = useCallback(
+        (updater: (current: ComposerDraft) => ComposerDraft) => {
+            setDraftState((current) => {
+                const next = updater(current);
+                storeComposerDraft(conversationIdRef.current, next);
+                return next;
+            });
+        },
+        [],
+    );
+
+    const setDraft = useCallback(
+        (value: string) => {
+            updateDraft((current) => ({ ...current, text: value }));
+        },
+        [updateDraft],
+    );
+
+    const clear = useCallback(() => {
+        clearComposerDraft(conversationIdRef.current);
+        replyTargetRef.current = null;
+        setDraftState({ text: "", reply: null });
+    }, []);
+
+    const setReplyTarget = useCallback(
+        (target: ReplyTarget | null) => {
+            replyTargetRef.current = target;
+            updateDraft((current) => ({ ...current, reply: target }));
+        },
+        [updateDraft],
+    );
+
+    const clearReplyTarget = useCallback(() => {
+        replyTargetRef.current = null;
+        updateDraft((current) => ({ ...current, reply: null }));
+    }, [updateDraft]);
+
+    const consumeReplyTarget = useCallback(
+        (messageId: string) => {
+            if (
+                replyTargetRef.current !== null &&
+                replyTargetRef.current.message_id === messageId
+            ) {
+                replyTargetRef.current = null;
+            }
+            updateDraft((current) =>
+                current.reply !== null && current.reply.message_id === messageId
+                    ? { ...current, reply: null }
+                    : current,
+            );
+        },
+        [updateDraft],
+    );
     const owner = conversationOwner(
         conversation?.status ?? "open",
         conversation?.assignee_id ?? null,
@@ -139,6 +246,9 @@ export function useConversationControl({
     }, []);
 
     useEffect(() => {
+        const stored = composerDraftForKey(conversationId);
+        replyTargetRef.current = stored.reply;
+        setDraftState(stored);
         setSendError(null);
         setConflict(false);
         setOptimistic([]);
@@ -193,10 +303,11 @@ export function useConversationControl({
                 return [...previous, { ...item, status: "sending" }];
             });
             try {
-                const sent = await sendHumanMessage(orgId, conversationId, {
+                const sent = await sendHumanMessageWithReply(orgId, conversationId, {
                     text: item.text,
                     clientMessageId,
                     ifMatch: versionRef.current,
+                    replyToMessageId: item.reply?.message_id ?? null,
                 });
                 clientIdsRef.current.delete(item.id);
                 if (!mountedRef.current) return;
@@ -214,7 +325,14 @@ export function useConversationControl({
                         previous.filter((entry) => entry.id !== item.id),
                     );
                     setConflict(true);
-                    setDraft(item.text);
+                    updateDraft(() => ({ text: item.text, reply: item.reply ?? null }));
+                } else if (isReplyTargetNotFound(failure)) {
+                    clientIdsRef.current.delete(item.id);
+                    setOptimistic((previous) =>
+                        previous.filter((entry) => entry.id !== item.id),
+                    );
+                    updateDraft(() => ({ text: item.text, reply: null }));
+                    setSendError(translate("conversation.reply.targetGone"));
                 } else {
                     setSendError(translate("conversation.sendFailed"));
                     setOptimistic((previous) =>
@@ -234,8 +352,8 @@ export function useConversationControl({
             onMessageSent,
             onRefresh,
             orgId,
-            setDraft,
             translate,
+            updateDraft,
         ],
     );
 
@@ -251,6 +369,7 @@ export function useConversationControl({
                 id: `out:${sequenceRef.current}`,
                 text: clean,
                 status: "sending",
+                reply: replyTargetRef.current,
             };
             clear();
             void deliver(item);
@@ -283,8 +402,12 @@ export function useConversationControl({
                     ifMatch: versionRef.current,
                     onProgress: request.onProgress,
                     signal: request.signal,
+                    replyToMessageId: request.replyToMessageId ?? null,
                 });
                 if (!mountedRef.current) return;
+                if (request.replyToMessageId !== undefined && request.replyToMessageId !== null) {
+                    consumeReplyTarget(request.replyToMessageId);
+                }
                 versionRef.current = sent.conversation.version;
                 setReopened(sent.reopened === true);
                 onMessageSent(sent.message);
@@ -297,7 +420,7 @@ export function useConversationControl({
                 throw failure;
             }
         },
-        [conversationId, onConversationChange, onMessageSent, onRefresh, orgId],
+        [conversationId, consumeReplyTarget, onConversationChange, onMessageSent, onRefresh, orgId],
     );
 
     const reloadAfterConflict = useCallback((): void => {
@@ -409,6 +532,10 @@ export function useConversationControl({
         confirmHandback: handback,
         draft,
         setDraft,
+        replyTarget,
+        setReplyTarget,
+        clearReplyTarget,
+        consumeReplyTarget,
         sending,
         sendError,
         conflict,

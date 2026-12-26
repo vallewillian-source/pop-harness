@@ -55,8 +55,13 @@ jest.mock(
 
 import "../../../markdown/testEsm";
 import "../../../ui/testMocks";
+const mockClipboardSetString = jest.fn(async (_value: string) => true);
+jest.mock("expo-clipboard", () => ({
+    setStringAsync: (value: string) => mockClipboardSetString(value),
+}));
+
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
-import { Dimensions, StyleSheet } from "react-native";
+import { BackHandler, Dimensions, Keyboard, Platform, StyleSheet } from "react-native";
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import { clearAgentAvatarCache } from "@console/api/agentAvatars";
 import { clearAvatarCache } from "@console/api/avatars";
@@ -69,6 +74,8 @@ import { vi } from "vitest";
 import { I18nProvider, setLocale } from "../../../i18n";
 import { ThemeProvider, darkTokens } from "../../../theme";
 import { installKeyboardMock } from "../../../ui/testMocks";
+import { LONG_PRESS_MS } from "../reply/SwipeToReply";
+import { resetComposerDrafts } from "../composer/composerState";
 import { flattenedStyle } from "../../../ui/testStyles";
 import ConversationScreen from "../../../../app/orgs/[orgId]/inbox/[conversationId]/index";
 import ConversationDetailsRoute from "../../../../app/orgs/[orgId]/inbox/[conversationId]/details";
@@ -266,6 +273,7 @@ let objectUrlSequence = 0;
 
 beforeEach(() => {
     setLocale("en-US");
+    resetComposerDrafts();
     setToken(null);
     setRefreshHandler(null);
     whenExpired(null);
@@ -308,6 +316,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+    resetComposerDrafts();
     vi.unstubAllGlobals();
     clearAvatarCache();
     clearAgentAvatarCache();
@@ -852,6 +861,171 @@ describe("ConversationScreen", () => {
             flattenedStyle(screen.getByTestId("conversation-composer-slot").props.style)
                 .paddingBottom,
         ).toBe(24);
+        await view.unmount();
+    });
+});
+
+function replyTouchEvent(pageX: number, pageY: number) {
+    const point = {
+        pageX,
+        pageY,
+        identifier: 1,
+        target: 1,
+        timestamp: 1,
+        locationX: pageX,
+        locationY: pageY,
+    };
+    return {
+        nativeEvent: { pageX, pageY, touches: [point], changedTouches: [point] },
+    } as never;
+}
+
+async function longPressMessage(messageId: string) {
+    const swipe = screen.getByTestId(`conversation-message-swipe-${messageId}`);
+    await act(async () => {
+        swipe.props.onStartShouldSetResponderCapture(replyTouchEvent(100, 300));
+        await new Promise((resolve) => setTimeout(resolve, LONG_PRESS_MS + 40));
+    });
+}
+
+async function swipeReplyMessage(messageId: string) {
+    const swipe = screen.getByTestId(`conversation-message-swipe-${messageId}`);
+    await act(async () => {
+        swipe.props.onStartShouldSetResponderCapture(replyTouchEvent(100, 300));
+        expect(swipe.props.onMoveShouldSetResponder(replyTouchEvent(113, 300))).toBe(true);
+        swipe.props.onResponderGrant();
+        swipe.props.onResponderMove(replyTouchEvent(168, 300));
+        swipe.props.onResponderRelease();
+    });
+}
+
+describe("ConversationScreen reply sheet, banner and Android back", () => {
+    it("closes the sheet, then the keyboard, then exits keeping the draft and quote", async () => {
+        const platformOriginal = Platform.OS;
+        Object.defineProperty(Platform, "OS", { configurable: true, value: "android" });
+        const keyboard = installKeyboardMock();
+        const backListeners = new Set<(event: never) => boolean | null | undefined>();
+        const backSpy = jest
+            .spyOn(BackHandler, "addEventListener")
+            .mockImplementation((_event, handler) => {
+                backListeners.add(handler);
+                return {
+                    remove: () => {
+                        backListeners.delete(handler);
+                    },
+                } as unknown as ReturnType<typeof BackHandler.addEventListener>;
+            });
+        const dismissSpy = jest.spyOn(Keyboard, "dismiss").mockImplementation(() => undefined);
+        const pressBack = () => {
+            let handled = false;
+            for (const handler of [...backListeners]) {
+                if (handler(undefined as never) === true) handled = true;
+            }
+            return handled;
+        };
+        try {
+            installServer();
+            currentMessages = [
+                message({
+                    id: "msg_replyable",
+                    text: "Question for reply",
+                    can_reply: true,
+                } as Partial<ConversationMessage>),
+            ];
+            const view = await render(element());
+            await waitFor(() => expect(screen.getByText("Question for reply")).toBeTruthy());
+            await longPressMessage("msg_replyable");
+            expect(screen.getByTestId("message-sheet")).toBeTruthy();
+            await act(async () => {
+                expect(pressBack()).toBe(true);
+            });
+            expect(screen.queryByTestId("message-sheet")).toBeNull();
+            expect(dismissSpy).not.toHaveBeenCalled();
+            expect(mockBack).not.toHaveBeenCalled();
+
+            await swipeReplyMessage("msg_replyable");
+            expect(screen.getByTestId("conversation-composer-reply-banner")).toBeTruthy();
+            await fireEvent.changeText(
+                screen.getByTestId("conversation-composer-input"),
+                "Draft kept",
+            );
+            await act(async () => keyboard.emit("keyboardDidShow", 320));
+            await act(async () => {
+                expect(pressBack()).toBe(true);
+            });
+            expect(dismissSpy).toHaveBeenCalledTimes(1);
+            expect(mockBack).not.toHaveBeenCalled();
+
+            await act(async () => keyboard.emit("keyboardDidHide", 0));
+            await act(async () => {
+                expect(pressBack()).toBe(true);
+            });
+            expect(mockBack).toHaveBeenCalledTimes(1);
+            await view.unmount();
+
+            await render(element());
+            await waitFor(() =>
+                expect(screen.getByTestId("conversation-message-bubble-msg_replyable")).toBeTruthy(),
+            );
+            expect(screen.getByTestId("conversation-composer-input").props.value).toBe(
+                "Draft kept",
+            );
+            expect(screen.getByTestId("conversation-composer-reply-banner")).toBeTruthy();
+            expect(
+                screen.getByTestId("conversation-composer-reply-banner-quote-line").props
+                    .children,
+            ).toContain("Question for reply");
+        } finally {
+            Object.defineProperty(Platform, "OS", { configurable: true, value: platformOriginal });
+            keyboard.restore();
+            backSpy.mockRestore();
+            dismissSpy.mockRestore();
+        }
+    });
+
+    it("replies and copies from the long-press sheet", async () => {
+        installServer();
+        mockClipboardSetString.mockClear();
+        currentMessages = [
+            message({
+                id: "msg_sheet_actions",
+                text: "Sheet source text",
+                can_reply: true,
+            } as Partial<ConversationMessage>),
+        ];
+        const view = await render(element());
+        await waitFor(() => expect(screen.getByText("Sheet source text")).toBeTruthy());
+        await longPressMessage("msg_sheet_actions");
+        expect(screen.getByTestId("message-sheet-reply")).toBeTruthy();
+        expect(screen.getByTestId("message-sheet-copy")).toBeTruthy();
+        await fireEvent.press(screen.getByTestId("message-sheet-reply"));
+        expect(screen.queryByTestId("message-sheet")).toBeNull();
+        expect(screen.getByTestId("conversation-composer-reply-banner")).toBeTruthy();
+        expect(screen.getByTestId("conversation-composer-context")).toBeTruthy();
+
+        await longPressMessage("msg_sheet_actions");
+        await fireEvent.press(screen.getByTestId("message-sheet-copy"));
+        expect(mockClipboardSetString).toHaveBeenCalledWith("Sheet source text");
+        expect(screen.queryByTestId("message-sheet")).toBeNull();
+        await view.unmount();
+    });
+
+    it("shows no reply action when the server omits can_reply but keeps Copy text", async () => {
+        installServer();
+        currentMessages = [message({ id: "msg_legacy", text: "Legacy message" })];
+        const view = await render(element());
+        await waitFor(() => expect(screen.getByText("Legacy message")).toBeTruthy());
+        const bubble = screen.getByTestId("conversation-message-bubble-msg_legacy");
+        expect(bubble.props.accessibilityActions).toBeUndefined();
+        const swipe = screen.getByTestId("conversation-message-swipe-msg_legacy");
+        await act(async () => {
+            swipe.props.onStartShouldSetResponderCapture(replyTouchEvent(100, 300));
+            expect(swipe.props.onMoveShouldSetResponder(replyTouchEvent(200, 300))).toBe(false);
+        });
+        await longPressMessage("msg_legacy");
+        expect(screen.getByTestId("message-sheet-copy")).toBeTruthy();
+        expect(screen.queryByTestId("message-sheet-reply")).toBeNull();
+        expect(screen.queryByTestId("conversation-composer-reply-banner")).toBeNull();
         await view.unmount();
     });
 });
