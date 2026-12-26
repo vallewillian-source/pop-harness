@@ -1,289 +1,57 @@
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
-import { ScrollView, View, type ScrollViewInstance } from "react-native";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { FlatList, View } from "react-native";
+import * as Clipboard from "expo-clipboard";
 import { SafeAreaInsetsContext, type EdgeInsets } from "react-native-safe-area-context";
 import { ApiError } from "@console/api/client";
 import { ConversationFileError } from "@console/api/conversationFiles";
 import type { InternalMessage } from "@console/api/internalChat";
-import {
-    actorLabel,
-    participantSummaryIds,
-    type InternalNames,
-    type InternalSystemEvent,
-} from "@console/components/internal/internalData";
+import { actorLabel, participantSummaryIds } from "@console/components/internal/internalData";
+import { targetFromMessage } from "@console/replies/replyTarget";
+import type { MessageReply, ReplyTarget } from "@console/replies/types";
 import { useI18n } from "../../../i18n";
-import {
-    IconCheck,
-    IconInfo,
-    IconMessage,
-    IconRefresh,
-} from "../../../icons";
-import { MessageText } from "../../../markdown/MessageText";
-import { controlBackground, radii, spacing, usePlane, useTheme } from "../../../theme";
-import {
-    AppText,
-    Avatar,
-    Button,
-    EmptyState,
-    IconButton,
-    Skeleton,
-    Tag,
-} from "../../../ui";
+import { IconCheck, IconInfo, IconMessage } from "../../../icons";
+import { spacing, useTheme } from "../../../theme";
+import { AppText, Avatar, Button, EmptyState, IconButton, Toast } from "../../../ui";
+import { useMessageJump } from "../../conversation/reply/useMessageJump";
+import { MessageSheet } from "../../conversation/reply/MessageSheet";
 import { ConversationTopBar } from "../../thread/ConversationTopBar";
 import type { AttachmentUploadHandler } from "../../messaging/AttachmentTray";
 import { uploadInternalAttachment } from "../../messaging/attachmentUpload";
 import { InternalComposer } from "../composer/InternalComposer";
-import {
-    useInternalInbox,
-    type InternalOutgoingMessage,
-} from "../InternalInboxProvider";
+import { useInternalDraft } from "../composer/useInternalDraft";
+import { useInternalInbox } from "../InternalInboxProvider";
 import { InternalParticipantsSheet } from "../participants/InternalParticipantsSheet";
-import { internalDate, internalTime } from "../list/stamp";
+import { InternalMessageBubble, InternalOutgoingBubble } from "./InternalMessageBubble";
+import {
+    buildRenderRows,
+    DayRow,
+    dividerMessageId,
+    entriesOf,
+    noticeTextKey,
+    SystemRow,
+    ThreadSkeleton,
+    UnreadRow,
+    type RenderRow,
+} from "./InternalThreadRows";
 
 const ZERO_INSETS: EdgeInsets = { top: 0, left: 0, right: 0, bottom: 0 };
-
-type Entry =
-    | { key: string; at: number; kind: "message"; message: InternalMessage }
-    | { key: string; at: number; kind: "system"; system: InternalSystemEvent }
-    | { key: string; at: number; kind: "outgoing"; outgoing: InternalOutgoingMessage };
-
-function entriesOf(
-    messages: readonly InternalMessage[],
-    systemEvents: readonly InternalSystemEvent[],
-    outgoing: readonly InternalOutgoingMessage[],
-): Entry[] {
-    const entries: Entry[] = messages.map((message) => ({
-        key: `message:${message.id}`,
-        at: message.created_at,
-        kind: "message",
-        message,
-    }));
-    for (const system of systemEvents) {
-        entries.push({ key: `system:${system.key}`, at: system.at, kind: "system", system });
-    }
-    for (const item of outgoing) {
-        entries.push({ key: `outgoing:${item.key}`, at: item.createdAt, kind: "outgoing", outgoing: item });
-    }
-    return entries.sort((left, right) => {
-        if (left.at !== right.at) return left.at - right.at;
-        return left.key < right.key ? -1 : left.key > right.key ? 1 : 0;
-    });
-}
-
-function dividerMessageId(
-    messages: readonly InternalMessage[],
-    unread: number,
-    selfId: string | null,
-): string | undefined {
-    if (unread <= 0) return undefined;
-    let seen = 0;
-    for (let index = messages.length - 1; index >= 0; index -= 1) {
-        const message = messages[index];
-        if (message === undefined) continue;
-        if (selfId !== null && message.author_id === selfId) continue;
-        seen += 1;
-        if (seen >= unread) return message.id;
-    }
-    return undefined;
-}
-
-function systemText(
-    system: InternalSystemEvent,
-    names: InternalNames,
-    translate: ReturnType<typeof useI18n>["translate"],
-): string {
-    const actor = actorLabel(system.actorId, names);
-    const member = actorLabel(system.memberId, names);
-    if (system.kind === "added") {
-        return translate("internal.systemAddedParticipant", { actor, member });
-    }
-    if (system.kind === "removed") {
-        return translate("internal.systemRemovedParticipant", { actor, member });
-    }
-    return translate("internal.systemLeftGroup", { member });
-}
-
-function MessageBubble({
-    message,
-    own,
-    names,
-    locale,
-}: {
-    message: InternalMessage;
-    own: boolean;
-    names: InternalNames;
-    locale: string;
-}) {
-    const { translate } = useI18n();
-    const { tokens, mode } = useTheme();
-    const plane = usePlane();
-    const author =
-        message.author_name?.trim() ||
-        (message.author_id === null ? "?" : actorLabel(message.author_id, names));
-    return (
-        <View style={{ alignItems: own ? "flex-end" : "flex-start" }}>
-            <View
-                testID={`internal-message-${message.id}`}
-                style={{
-                    maxWidth: "86%",
-                    paddingVertical: spacing.md,
-                    paddingHorizontal: spacing.lg,
-                    borderRadius: radii.button,
-                    backgroundColor: own
-                        ? tokens.popSuccessSoft
-                        : controlBackground(plane, mode, "rest"),
-                    gap: spacing.xs,
-                }}
-            >
-                <View
-                    style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: spacing.sm,
-                    }}
-                >
-                    <AppText
-                        variant="labelCaps"
-                        tone={own ? "success" : "secondary"}
-                        numberOfLines={1}
-                        style={{ flexShrink: 1 }}
-                    >
-                        {author}
-                    </AppText>
-                    {own ? <Tag tier="quiet">{translate("internal.youTag")}</Tag> : null}
-                    <AppText
-                        variant="monoBody"
-                        tone="muted"
-                        style={{ fontSize: 10, lineHeight: 12, marginLeft: "auto" }}
-                    >
-                        {internalTime(message.created_at, locale)}
-                    </AppText>
-                </View>
-                <MessageText text={message.text} />
-            </View>
-        </View>
-    );
-}
-
-function OutgoingBubble({
-    item,
-    locale,
-    retry,
-}: {
-    item: InternalOutgoingMessage;
-    locale: string;
-    retry: (key: string) => void;
-}) {
-    const { translate } = useI18n();
-    const { tokens } = useTheme();
-    const failed = item.status === "failed";
-    const author = item.authorName.trim() === "" ? "?" : item.authorName;
-    return (
-        <View
-            testID={`internal-outgoing-${item.key}`}
-            style={{
-                alignItems: "flex-end",
-                opacity: item.status === "sending" ? 0.72 : 1,
-            }}
-        >
-            <View
-                style={{
-                    maxWidth: "86%",
-                    paddingVertical: spacing.md,
-                    paddingHorizontal: spacing.lg,
-                    borderRadius: radii.button,
-                    backgroundColor: failed ? tokens.popDangerSoft : tokens.popSuccessSoft,
-                    gap: spacing.xs,
-                }}
-            >
-                <View
-                    style={{
-                        flexDirection: "row",
-                        alignItems: "center",
-                        gap: spacing.sm,
-                    }}
-                >
-                    <AppText
-                        variant="labelCaps"
-                        tone={failed ? "danger" : "success"}
-                        numberOfLines={1}
-                        style={{ flexShrink: 1 }}
-                    >
-                        {author}
-                    </AppText>
-                    <Tag tier="quiet">{translate("internal.youTag")}</Tag>
-                    <AppText
-                        variant="monoBody"
-                        tone="muted"
-                        style={{ fontSize: 10, lineHeight: 12, marginLeft: "auto" }}
-                    >
-                        {internalTime(item.createdAt, locale)}
-                    </AppText>
-                </View>
-                <MessageText text={item.text} />
-                {item.status === "sending" ? (
-                    <AppText variant="bodySm" tone="muted">
-                        {translate("internal.sending")}
-                    </AppText>
-                ) : (
-                    <View
-                        style={{
-                            flexDirection: "row",
-                            justifyContent: "flex-end",
-                            alignItems: "center",
-                        }}
-                    >
-                        <Button
-                            testID={`internal-outgoing-retry-${item.key}`}
-                            variant="secondary"
-                            size="sm"
-                            icon={<IconRefresh size={14} />}
-                            onPress={() => retry(item.key)}
-                        >
-                            {translate("internal.retry")}
-                        </Button>
-                    </View>
-                )}
-            </View>
-        </View>
-    );
-}
-
-function ThreadSkeleton() {
-    const { translate } = useI18n();
-    return (
-        <View
-            testID="internal-thread-skeleton"
-            accessibilityLabel={translate("internal.loadingConversation")}
-            style={{ gap: spacing.lg, paddingTop: spacing.md }}
-        >
-            <Skeleton width="62%" height={48} radius="button" />
-            <Skeleton width="52%" height={40} radius="button" style={{ alignSelf: "flex-end" }} />
-            <Skeleton width="70%" height={56} radius="button" />
-            <Skeleton width="46%" height={44} radius="button" style={{ alignSelf: "flex-end" }} />
-        </View>
-    );
-}
 
 export function InternalThreadScreen() {
     const { translate, locale } = useI18n();
     const { tokens } = useTheme();
     const inbox = useInternalInbox();
     const insets = useContext(SafeAreaInsetsContext) ?? ZERO_INSETS;
-    const [draft, setDraft] = useState("");
-    const [uploaded, setUploaded] = useState<InternalMessage[]>([]);
-    const scroller = useRef<ScrollViewInstance | null>(null);
-    const nearBottom = useRef(true);
     const selected = inbox.selected;
     const selectedId = inbox.selectedId;
+    const draftState = useInternalDraft(selectedId);
+    const [uploaded, setUploaded] = useState<InternalMessage[]>([]);
     const [markedReadId, setMarkedReadId] = useState<string | null>(null);
+    const [sheetMessage, setSheetMessage] = useState<InternalMessage | null>(null);
 
     useEffect(() => {
-        setDraft("");
         setUploaded([]);
-    }, [selectedId]);
-
-    useEffect(() => {
         setMarkedReadId(null);
+        setSheetMessage(null);
     }, [selectedId]);
 
     useEffect(() => {
@@ -326,6 +94,50 @@ export function InternalThreadScreen() {
         inbox.selfId,
         messages,
     ]);
+
+    const rows = useMemo<RenderRow[]>(
+        () => buildRenderRows(entries, dividerId, unreadForOpen),
+        [dividerId, entries, unreadForOpen],
+    );
+
+    const listRef = useRef<FlatList<RenderRow>>(null);
+    const atNewest = useRef(true);
+    const previousCount = useRef(entries.length);
+    const previousConversation = useRef(selectedId);
+    const indexOfMessage = useCallback(
+        (messageId: string) =>
+            rows.findIndex((row) => row.kind === "message" && row.message.id === messageId),
+        [rows],
+    );
+    const onJumpStart = useCallback(() => {
+        atNewest.current = false;
+    }, []);
+    const jump = useMessageJump({ listRef, indexOfMessage, onJumpStart });
+    const cancelJump = jump.cancelJump;
+    useEffect(() => {
+        if (previousConversation.current !== selectedId) {
+            previousConversation.current = selectedId;
+            previousCount.current = entries.length;
+            atNewest.current = true;
+            cancelJump();
+            return;
+        }
+        const previous = previousCount.current;
+        previousCount.current = entries.length;
+        if (entries.length <= previous || previous === 0) return;
+        if (!atNewest.current) return;
+        listRef.current?.scrollToOffset({ offset: 0, animated: false });
+    }, [entries.length, selectedId, cancelJump]);
+
+    const replyTargetFor = useCallback(
+        (message: InternalMessage): ReplyTarget => {
+            const fallback =
+                message.author_name?.trim() ||
+                (message.author_id === null ? "" : actorLabel(message.author_id, inbox.names));
+            return targetFromMessage(message, { fallbackAuthorName: fallback });
+        },
+        [inbox.names],
+    );
 
     const rootStyle = {
         flex: 1,
@@ -534,8 +346,9 @@ export function InternalThreadScreen() {
     const submitDraft = (text: string) => {
         const clean = text.trim();
         if (clean === "" || inbox.sending || !inbox.canWrite) return;
-        setDraft("");
-        void inbox.send(clean);
+        const reply = draftState.reply;
+        draftState.clear();
+        void inbox.send(clean, reply);
     };
 
     const uploadFile: AttachmentUploadHandler = async (request) => {
@@ -548,6 +361,7 @@ export function InternalThreadScreen() {
             file: request.file,
             clientMessageId: request.clientMessageId,
             caption: request.caption,
+            replyToMessageId: request.replyToMessageId ?? null,
             onProgress: request.onProgress,
             signal: request.signal,
         });
@@ -557,8 +371,7 @@ export function InternalThreadScreen() {
         return message;
     };
 
-    let previousDay = "";
-
+    const canComposeReply = inbox.canWrite;
     const timeline =
         inbox.messagesLoading && messages.length === 0 ? (
             <ThreadSkeleton />
@@ -590,102 +403,100 @@ export function InternalThreadScreen() {
                 {translate("internal.noMessages")}
             </AppText>
         ) : (
-            <ScrollView
-                ref={scroller}
-                style={{ flex: 1 }}
-                contentContainerStyle={{ gap: spacing.md, paddingBottom: spacing.xl }}
-                showsVerticalScrollIndicator={false}
-                keyboardShouldPersistTaps="handled"
-                onScroll={(event) => {
-                    const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
-                    nearBottom.current =
-                        contentSize.height - contentOffset.y - layoutMeasurement.height < 120;
-                }}
-                scrollEventThrottle={16}
-                onContentSizeChange={() => {
-                    if (nearBottom.current) scroller.current?.scrollToEnd({ animated: false });
-                }}
-            >
-                {entries.map((entry) => {
-                    const day = new Date(entry.at).toDateString();
-                    const divider = day !== previousDay;
-                    previousDay = day;
-                    return (
-                        <View key={entry.key} style={{ gap: spacing.md }}>
-                            {divider ? (
-                                <AppText variant="labelCaps" tone="muted" align="center">
-                                    {internalDate(entry.at, locale)}
-                                </AppText>
-                            ) : null}
-                            {entry.kind === "system" ? (
-                                <View
-                                    testID={`internal-system-${entry.system.key}`}
-                                    style={{ alignItems: "center", gap: 2 }}
-                                >
-                                    <AppText variant="bodySm" tone="muted" align="center">
-                                        {systemText(entry.system, inbox.names, translate)}
-                                    </AppText>
-                                    <AppText
-                                        variant="monoBody"
-                                        tone="muted"
-                                        style={{ fontSize: 10, lineHeight: 12 }}
-                                    >
-                                        {internalTime(entry.system.at, locale)}
-                                    </AppText>
-                                </View>
-                            ) : entry.kind === "outgoing" ? (
-                                <OutgoingBubble
-                                    item={entry.outgoing}
-                                    locale={locale}
-                                    retry={inbox.retryOutgoing}
-                                />
-                            ) : (
-                                <>
-                                    {entry.message.id === dividerId ? (
-                                        <View
-                                            testID="internal-unread-divider"
-                                            style={{
-                                                flexDirection: "row",
-                                                alignItems: "center",
-                                                gap: spacing.md,
-                                            }}
-                                        >
-                                            <View
-                                                style={{
-                                                    flex: 1,
-                                                    height: 1,
-                                                    backgroundColor: tokens.popLine,
-                                                }}
-                                            />
-                                            <AppText variant="labelCaps" tone="muted">
-                                                {translate("internal.unreadDivider", {
-                                                    count: unreadForOpen,
-                                                })}
-                                            </AppText>
-                                            <View
-                                                style={{
-                                                    flex: 1,
-                                                    height: 1,
-                                                    backgroundColor: tokens.popLine,
-                                                }}
-                                            />
-                                        </View>
-                                    ) : null}
-                                    <MessageBubble
-                                        message={entry.message}
-                                        own={
-                                            inbox.selfId !== null &&
-                                            entry.message.author_id === inbox.selfId
-                                        }
+            <View style={{ flex: 1 }}>
+                <FlatList<RenderRow>
+                    ref={listRef}
+                    testID="internal-thread-timeline"
+                    data={rows}
+                    inverted
+                    keyExtractor={(item) => item.key}
+                    removeClippedSubviews={false}
+                    keyboardShouldPersistTaps="handled"
+                    showsVerticalScrollIndicator={false}
+                    style={{ flex: 1 }}
+                    scrollEventThrottle={16}
+                    onScroll={(event) => {
+                        const offset = event.nativeEvent?.contentOffset?.y;
+                        if (typeof offset === "number") atNewest.current = offset <= 12;
+                    }}
+                    onScrollBeginDrag={jump.handleScrollBeginDrag}
+                    onScrollToIndexFailed={jump.handleScrollToIndexFailed}
+                    contentContainerStyle={{ paddingBottom: spacing.xl, gap: spacing.md }}
+                    renderItem={({ item }) => {
+                        if (item.kind === "day") {
+                            return <DayRow at={item.at} locale={locale} />;
+                        }
+                        if (item.kind === "unread") {
+                            return <UnreadRow count={item.count} />;
+                        }
+                        if (item.kind === "system") {
+                            return (
+                                <View testID={`internal-system-${item.system.key}`}>
+                                    <SystemRow
+                                        system={item.system}
                                         names={inbox.names}
                                         locale={locale}
                                     />
-                                </>
-                            )}
-                        </View>
-                    );
-                })}
-            </ScrollView>
+                                </View>
+                            );
+                        }
+                        if (item.kind === "outgoing") {
+                            return (
+                                <InternalOutgoingBubble
+                                    item={item.outgoing}
+                                    locale={locale}
+                                    retry={inbox.retryOutgoing}
+                                    selfId={inbox.selfId}
+                                />
+                            );
+                        }
+                        return (
+                            <InternalMessageBubble
+                                message={item.message}
+                                own={
+                                    inbox.selfId !== null &&
+                                    item.message.author_id === inbox.selfId
+                                }
+                                names={inbox.names}
+                                locale={locale}
+                                orgId={inbox.orgId}
+                                conversationId={selected.id}
+                                selfId={inbox.selfId}
+                                onReply={
+                                    canComposeReply
+                                        ? (message) => draftState.setReply(replyTargetFor(message))
+                                        : undefined
+                                }
+                                onOpenSheet={setSheetMessage}
+                                onQuotePress={(reply: MessageReply) => jump.jumpToReply(reply)}
+                                highlighted={jump.highlightedMessageId === item.message.id}
+                                highlightOpacity={jump.highlightOpacity}
+                            />
+                        );
+                    }}
+                />
+                {jump.notice === null ? null : (
+                    <View
+                        pointerEvents="box-none"
+                        style={{
+                            position: "absolute",
+                            left: spacing.xl,
+                            right: spacing.xl,
+                            bottom: spacing.lg,
+                            alignItems: "center",
+                        }}
+                    >
+                        <Toast
+                            testID="internal-reply-notice"
+                            tone="warn"
+                            title={translate(noticeTextKey(jump.notice.state))}
+                            duration={4800}
+                            onDismiss={jump.dismissNotice}
+                            dismissLabel={translate("bot.trayDismiss")}
+                        />
+                    </View>
+                )}
+            </View>
         );
 
     return (
@@ -693,8 +504,8 @@ export function InternalThreadScreen() {
             {header}
             <View style={{ flex: 1, paddingHorizontal: spacing.xl }}>{timeline}</View>
             <InternalComposer
-                value={draft}
-                onChange={setDraft}
+                value={draftState.text}
+                onChange={draftState.setText}
                 onSend={submitDraft}
                 sending={inbox.sending}
                 readOnly={!inbox.canWrite}
@@ -703,6 +514,25 @@ export function InternalThreadScreen() {
                 orgId={inbox.orgId}
                 conversationId={selected.id}
                 onUploadFile={uploadFile}
+                replyTarget={draftState.reply}
+                onCancelReply={draftState.clearReply}
+                onReplyConsumed={draftState.consumeReply}
+                currentMemberId={inbox.selfId}
+            />
+            <MessageSheet
+                visible={sheetMessage !== null}
+                canReply={canComposeReply && sheetMessage?.can_reply === true}
+                canCopy={(sheetMessage?.text?.trim() ?? "") !== ""}
+                onReply={() => {
+                    if (sheetMessage === null) return;
+                    draftState.setReply(replyTargetFor(sheetMessage));
+                }}
+                onCopy={() => {
+                    if (sheetMessage === null) return;
+                    const text = sheetMessage.text ?? "";
+                    void Clipboard.setStringAsync(text).catch(() => undefined);
+                }}
+                onClose={() => setSheetMessage(null)}
             />
             <InternalParticipantsSheet />
         </View>

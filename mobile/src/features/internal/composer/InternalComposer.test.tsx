@@ -24,11 +24,23 @@ import {
     type Emoji,
     type EmojiDataset,
 } from "@console/components/emoji/emojiData";
+import type { ReplyTarget } from "@console/replies/types";
 import { I18nProvider, setLocale } from "../../../i18n";
 import { ThemeProvider, darkTokens } from "../../../theme";
 import { flattenedStyle } from "../../../ui/testStyles";
 import { MESSAGE_BAR_RESTING_HEIGHT, RECENTS_STORAGE_KEY } from "../../messaging";
 import { InternalComposer } from "./InternalComposer";
+
+const REPLY_TARGET: ReplyTarget = {
+    message_id: "msg_quote",
+    author: { kind: "member", id: "user:leo", name: "Leo Mendes", participant_number: null },
+    kind: "text",
+    text: "Question for the team",
+    duration_ms: null,
+    file_name: null,
+    protected: false,
+    thumbnail: null,
+};
 
 function normalize(value: string): string {
     return value
@@ -67,6 +79,9 @@ function Harness({
     orgId,
     conversationId,
     onUploadFile,
+    replyTarget = null,
+    onCancelReply,
+    onReplyConsumed,
 }: {
     initial?: string;
     sending?: boolean;
@@ -76,6 +91,9 @@ function Harness({
     orgId?: string;
     conversationId?: string;
     onUploadFile?: AttachmentUploadHandler;
+    replyTarget?: ReplyTarget | null;
+    onCancelReply?: () => void;
+    onReplyConsumed?: (messageId: string) => void;
 }) {
     const [value, setValue] = useState(initial);
     return (
@@ -95,6 +113,10 @@ function Harness({
                     orgId={orgId}
                     conversationId={conversationId}
                     onUploadFile={onUploadFile}
+                    replyTarget={replyTarget}
+                    onCancelReply={onCancelReply}
+                    onReplyConsumed={onReplyConsumed}
+                    currentMemberId="user:me"
                 />
             </I18nProvider>
         </ThemeProvider>
@@ -232,6 +254,82 @@ describe("InternalComposer", () => {
 
         await render(<Harness onSend={jest.fn()} readOnly />);
         expect(screen.queryByTestId("internal-composer-attach")).toBeNull();
+    });
+
+    it("shows the reply banner above the bar and keeps the text when cancelling", async () => {
+        const onCancelReply = jest.fn();
+        await render(
+            <Harness
+                initial="Typed reply"
+                onSend={jest.fn()}
+                replyTarget={REPLY_TARGET}
+                onCancelReply={onCancelReply}
+            />,
+        );
+        const banner = screen.getByTestId("internal-composer-reply-banner");
+        expect(banner).toBeTruthy();
+        expect(screen.getByTestId("internal-composer-reply-banner-quote").props.accessibilityLabel).toBe(
+            "In reply to Leo Mendes: Question for the team. Go to the original message",
+        );
+        expect(screen.getByTestId("internal-composer-input").props.value).toBe("Typed reply");
+        await fireEvent.press(screen.getByTestId("internal-composer-reply-banner-cancel"));
+        expect(onCancelReply).toHaveBeenCalledTimes(1);
+        expect(screen.getByTestId("internal-composer-input").props.value).toBe("Typed reply");
+        expect(flattenedStyle(banner.props.style).minHeight).toBe(60);
+    });
+
+    it("sends the citation only on the first of several files", async () => {
+        getDocumentAsync.mockResolvedValue({
+            canceled: false,
+            assets: [
+                {
+                    name: "first.pdf",
+                    size: 1024,
+                    mimeType: "application/pdf",
+                    uri: "content://documents/first.pdf",
+                    lastModified: 1,
+                },
+                {
+                    name: "second.pdf",
+                    size: 2048,
+                    mimeType: "application/pdf",
+                    uri: "content://documents/second.pdf",
+                    lastModified: 2,
+                },
+            ],
+        });
+        const onUploadFile = jest.fn(async (_request: unknown) => undefined);
+        const onReplyConsumed = jest.fn();
+        const onSend = jest.fn();
+        await render(
+            <Harness
+                initial="Caption"
+                onSend={onSend}
+                orgId="org_1"
+                conversationId="conv_d"
+                onUploadFile={onUploadFile}
+                replyTarget={REPLY_TARGET}
+                onReplyConsumed={onReplyConsumed}
+            />,
+        );
+        await fireEvent.press(screen.getByTestId("internal-composer-attach"));
+        await waitFor(() => expect(screen.getByText("first.pdf")).toBeTruthy());
+        expect(screen.getByText("second.pdf")).toBeTruthy();
+        await fireEvent.press(screen.getByTestId("internal-send"));
+        await waitFor(() => expect(onUploadFile).toHaveBeenCalledTimes(2));
+        expect(onUploadFile.mock.calls[0]?.[0]).toMatchObject({
+            file: expect.objectContaining({ name: "first.pdf" }),
+            replyToMessageId: "msg_quote",
+            caption: "Caption",
+        });
+        expect(onUploadFile.mock.calls[1]?.[0]).toMatchObject({
+            file: expect.objectContaining({ name: "second.pdf" }),
+            replyToMessageId: null,
+            caption: "",
+        });
+        expect(onReplyConsumed).toHaveBeenCalledTimes(1);
+        expect(onReplyConsumed).toHaveBeenCalledWith("msg_quote");
+        expect(onSend).not.toHaveBeenCalled();
     });
 
     it("picks a file and sends the internal text as its caption", async () => {

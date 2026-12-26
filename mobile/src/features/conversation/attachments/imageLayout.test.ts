@@ -5,6 +5,7 @@ import {
     cacheImageSize,
     clearImageSizeCache,
     dimensionsFromLoadEvent,
+    fillImageLayout,
     getCachedImageSize,
     imageErrorLayout,
     imageLayout,
@@ -124,6 +125,26 @@ describe("imageLayout", () => {
         expect(
             imageLayout({ naturalWidth: 100, naturalHeight: 1000, innerWidth: 200 }),
         ).toEqual({ width: 120, height: 320, resizeMode: "cover" });
+    });
+
+    it("fills a wider image bubble while keeping the aspect ratio and the height cap", () => {
+        expect(
+            fillImageLayout({ naturalWidth: 400, naturalHeight: 300, innerWidth: 292 }),
+        ).toEqual({ width: 292, height: 219, resizeMode: "contain" });
+        expect(
+            fillImageLayout({ naturalWidth: 300, naturalHeight: 400, innerWidth: 292 }),
+        ).toEqual({ width: 292, height: 320, resizeMode: "cover" });
+        expect(
+            fillImageLayout({ naturalWidth: 200, naturalHeight: 200, innerWidth: 222 }),
+        ).toEqual({ width: 222, height: 222, resizeMode: "contain" });
+        expect(fillImageLayout({ innerWidth: 292 })).toEqual({
+            width: 292,
+            height: 219,
+            resizeMode: "contain",
+        });
+        expect(
+            fillImageLayout({ naturalWidth: 1000, naturalHeight: 100, innerWidth: 292 }),
+        ).toEqual({ width: 292, height: 120, resizeMode: "cover" });
     });
 
     it("exposes the fixed geometry values", () => {

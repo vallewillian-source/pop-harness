@@ -5,7 +5,7 @@ import {
     replyFixturesL,
     replyFixturesR,
 } from "./fixtures";
-import { replySummary } from "./replySummary";
+import { replyDurationSuffix, replySummary } from "./replySummary";
 import type { MessageReply } from "./types";
 
 function reply(partial: Partial<MessageReply>): MessageReply {
@@ -187,6 +187,26 @@ describe("replySummary locales and names", () => {
             "pt-BR",
         );
         expect(summary.text).toBe("Tem em azul? Me manda o link aqui.");
+    });
+
+    it("separates duration with a dot only when there is a caption", () => {
+        const video = (text: string | null) => reply({ kind: "video", text, duration_ms: 18_000 });
+        const videoSummary = replySummary(video(null), "pt-BR");
+        expect(replyDurationSuffix(videoSummary)).toBe(" 0:18");
+        expect(replyDurationSuffix(replySummary(video("Walkthrough"), "pt-BR"))).toBe(
+            " · 0:18",
+        );
+        expect(
+            replyDurationSuffix(replySummary(reply({ kind: "voice", duration_ms: 32_000 }), "pt-BR")),
+        ).toBe(" 0:32");
+        expect(
+            replyDurationSuffix(
+                replySummary(reply({ kind: "audio", duration_ms: 185_000 }), "pt-BR"),
+            ),
+        ).toBe(" 3:05");
+        expect(replyDurationSuffix(replySummary(reply({ kind: "text", text: "Oi" }), "pt-BR"))).toBe(
+            "",
+        );
     });
 
     it("never shows a transcription stored as text of a voice quote", () => {

@@ -1,7 +1,7 @@
 import { SofaIcon } from "@sofacoding/sofa-ui";
 import type { CSSProperties, ReactNode } from "react";
 import { useI18n } from "../../../i18n";
-import { replySummary } from "../../../replies/replySummary";
+import { replyDurationSuffix, replySummary } from "../../../replies/replySummary";
 import type {
     MessageReply,
     ReplyIcon,
@@ -29,14 +29,7 @@ export function quoteLabelSummary(summary: ReplySummary): string {
     if (summary.isUnavailable) return summary.text;
     const distinctLabel = summary.label !== "" && summary.label !== summary.text;
     const body = distinctLabel ? `${summary.label}: ${summary.text}` : summary.text;
-    if (summary.duration === "") return body;
-    const separator = summary.text !== summary.label ? " · " : " ";
-    return `${body}${separator}${summary.duration}`;
-}
-
-function durationSuffix(summary: ReplySummary): string {
-    if (summary.duration === "") return "";
-    return summary.text !== summary.label ? ` · ${summary.duration}` : ` ${summary.duration}`;
+    return `${body}${replyDurationSuffix(summary)}`;
 }
 
 export type ReplyQuoteProps = {
@@ -73,7 +66,7 @@ export function ReplyQuote({ reply, context, onJump, lineClamp }: ReplyQuoteProp
                     )}
                     {summary.isUnavailable ? <em>{summary.text}</em> : summary.text}
                     {summary.duration !== "" && (
-                        <span className="poph-reply-quote__duration">{durationSuffix(summary)}</span>
+                        <span className="poph-reply-quote__duration">{replyDurationSuffix(summary)}</span>
                     )}
                 </span>
             </span>

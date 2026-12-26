@@ -1,12 +1,11 @@
 import type { ReactNode } from "react";
 import { Image, Pressable, View, type StyleProp, type ViewStyle } from "react-native";
 import Svg, { Circle, Path, Rect } from "react-native-svg";
-import { replySummary } from "@console/replies/replySummary";
+import { replyDurationSuffix, replySummary } from "@console/replies/replySummary";
 import type { MessageReply, ReplyIcon, ReplySummary, ReplyTarget } from "@console/replies/types";
 import { useI18n } from "../../../i18n";
 import {
     IconAlertCircle,
-    IconAudio,
     IconBarChart,
     IconFile,
     IconLock,
@@ -75,7 +74,7 @@ function KindGlyph({ icon, color }: { icon: ReplyIcon; color: string }) {
         case "voice":
             return <IconMic size={QUOTE_ICON_SIZE} color={color} />;
         case "audio":
-            return <IconAudio size={QUOTE_ICON_SIZE} color={color} />;
+            return glyphSvg(color, <><Path d="M9 18V5l11-2v13" /><Circle cx={6} cy={18} r={3} /><Circle cx={17} cy={16} r={3} /></>);
         case "document":
             return <IconFile size={QUOTE_ICON_SIZE} color={color} />;
         case "lock":
@@ -270,7 +269,7 @@ export function ReplyQuote({
                         {summary.text}
                         {summary.duration === "" ? null : (
                             <AppText testID={`${testID}-duration`} style={{ fontFamily: fontFamilies.monoRegular, fontSize: 11, lineHeight: 17, color: textColor }}>
-                                {` · ${summary.duration}`}
+                                {replyDurationSuffix(summary)}
                             </AppText>
                         )}
                     </AppText>

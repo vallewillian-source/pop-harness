@@ -153,6 +153,11 @@ export function uploadInternalAttachment(input: InternalUploadInput): Promise<In
         file: webFile(input.file),
         clientMessageId: input.clientMessageId,
         caption: input.caption,
+        ...(input.replyToMessageId === undefined ||
+        input.replyToMessageId === null ||
+        input.replyToMessageId === ""
+            ? {}
+            : { replyToMessageId: input.replyToMessageId }),
         onProgress: input.onProgress,
         signal: input.signal,
     });

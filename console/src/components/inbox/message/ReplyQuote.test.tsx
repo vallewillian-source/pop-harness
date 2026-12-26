@@ -122,6 +122,26 @@ describe("reply quote block C rules", () => {
         expect(quote.querySelector(".poph-reply-quote__thumb")).toBeNull();
     });
 
+    it("writes the duration without a dot for video and audio without caption", () => {
+        const video = replyFixturesC.find(
+            (fixture) => fixture.rule === "C4" && fixture.reply.text === null,
+        );
+        const voice = replyFixturesC.find((fixture) => fixture.rule === "C7");
+        const audio = replyFixturesC.find((fixture) => fixture.rule === "C8");
+        expect(video).toBeDefined();
+        expect(voice).toBeDefined();
+        expect(audio).toBeDefined();
+        for (const fixture of [video, voice, audio]) {
+            if (fixture === undefined) continue;
+            const { container } = render(<ReplyQuote reply={fixture.reply} />);
+            const duration = container.querySelector(".poph-reply-quote__duration") as HTMLElement;
+            expect(duration.textContent).toBe(` ${fixture.expect.duration}`);
+            expect(
+                (container.querySelector(".poph-reply-quote__line") as HTMLElement).textContent,
+            ).not.toContain(` · ${fixture.expect.duration}`);
+        }
+    });
+
     it("marks a video thumbnail with the play sign and keeps sticker whole", () => {
         const video = replyFixturesC.find(
             (fixture) =>

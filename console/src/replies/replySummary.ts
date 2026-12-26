@@ -149,6 +149,14 @@ function presentation(
     }
 }
 
+export function replyDurationSuffix(
+    summary: Pick<ReplySummary, "text" | "label" | "duration">,
+): string {
+    if (summary.duration === "") return "";
+    const separator = summary.text !== summary.label ? " · " : " ";
+    return `${separator}${summary.duration}`;
+}
+
 export function replySummary(
     reply: MessageReply | ReplyTarget,
     locale: Locale,
