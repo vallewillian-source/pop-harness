@@ -464,7 +464,7 @@ fn manifest(attachment_cap: u64) -> Manifest {
             read_receipt: false,
             contacts: true,
             start_conversation: true,
-            reply: false,
+            reply: true,
         },
         limits: ChannelLimits {
             max_attachment_bytes: attachment_cap,
@@ -532,7 +532,7 @@ mod tests {
         assert!(manifest.capabilities.text);
         assert!(manifest.capabilities.file_in);
         assert!(manifest.capabilities.file_out);
-        assert!(!manifest.capabilities.reply);
+        assert!(manifest.capabilities.reply);
         assert_eq!(manifest.limits.max_attachment_bytes, ATTACHMENT_CAP);
         assert_eq!(manifest.validate(), Ok(()));
     }
