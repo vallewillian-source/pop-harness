@@ -3038,3 +3038,374 @@ fn backup_import_validates_reply_ownership_scope_and_limits_and_rolls_back() {
         1
     );
 }
+
+fn snapshot_row_mut<'a>(
+    snapshot: &'a mut OrgSnapshot,
+    table: &str,
+    id_column: &str,
+    id: &str,
+) -> &'a mut Map<String, Value> {
+    snapshot
+        .tables
+        .get_mut(table)
+        .expect("snapshot table")
+        .iter_mut()
+        .find(|row| row.get(id_column).and_then(Value::as_str) == Some(id))
+        .expect("snapshot row")
+        .as_object_mut()
+        .expect("snapshot row object")
+}
+
+fn first_reply_row_mut(snapshot: &mut OrgSnapshot) -> &mut Map<String, Value> {
+    snapshot
+        .tables
+        .get_mut("message_replies")
+        .expect("reply table")
+        .first_mut()
+        .expect("reply row")
+        .as_object_mut()
+        .expect("reply row object")
+}
+
+fn linked_reply_snapshot() -> (
+    Scenario,
+    Ready,
+    ConversationId,
+    ConversationId,
+    MessageId,
+    MessageId,
+) {
+    let scenario = Scenario::new("round3-source", 1_000);
+    let store = scenario.store();
+    let ready = prepare(store, "round3-source");
+    let chat = conversation(store, &ready, PEER);
+    let other_chat = conversation(store, &ready, PEER_B);
+    let target = message(store, ready.org, chat.id, "quoted target");
+    let HumanMessageOutcome::Stored(reply) = human_text(
+        store,
+        ready.org,
+        chat.id,
+        "round3-reply",
+        "local reply",
+        Some(target.id),
+    )
+    .expect("stores the linked reply") else {
+        panic!("expected stored linked reply");
+    };
+    let thumbnail = ReplyThumbnail {
+        mime: "image/png".to_owned(),
+        data: encode(&png_bytes(48)),
+    };
+    assert!(
+        store
+            .replies()
+            .set_thumbnail(ready.org, reply.message.id, Some(thumbnail))
+            .expect("sets the thumbnail")
+    );
+    assert!(
+        store
+            .replies()
+            .mark_delivery(ready.org, reply.message.id, ReplyDelivery::Sent)
+            .expect("marks delivery sent")
+    );
+    (
+        scenario,
+        ready,
+        chat.id,
+        other_chat.id,
+        target.id,
+        reply.message.id,
+    )
+}
+
+#[test]
+fn round3_backup_reply_row_is_completed_and_revalidated_at_end_of_import() {
+    let (source_scenario, ready, chat, other_chat, target, reply) = linked_reply_snapshot();
+    let source_store = source_scenario.store();
+    let base_snapshot = source_store
+        .org_snapshot(ready.org, true)
+        .expect("snapshots the source");
+
+    let destination = Scenario::new("round3-update", 1_000);
+    destination
+        .store()
+        .import_snapshot(base_snapshot.clone(), ImportTarget::Origin)
+        .expect("imports the initial linked reply");
+    let initial = load_reply(destination.store(), ready.org, chat, reply);
+    assert_eq!(initial.quoted_message_id, Some(target));
+    assert_eq!(initial.scope, ReplyScope::Conversation);
+    assert!(initial.summary.thumbnail.is_some());
+    assert_eq!(initial.delivery, Some(ReplyDelivery::Sent));
+
+    let mut changed = base_snapshot.clone();
+    {
+        let row = first_reply_row_mut(&mut changed);
+        row.insert("scope".to_owned(), Value::String("chat".to_owned()));
+        for column in [
+            "quoted_message_id",
+            "integration_id",
+            "chat_key",
+            "quoted_external_id",
+            "author_id",
+            "author_name",
+            "duration_ms",
+            "file_name",
+            "mime",
+            "thumb_mime",
+            "thumb_data",
+            "delivery",
+        ] {
+            row.remove(column);
+        }
+    }
+    destination
+        .store()
+        .import_snapshot(changed, ImportTarget::Origin)
+        .expect("reimports the completed row");
+    let updated = load_reply(destination.store(), ready.org, chat, reply);
+    assert_eq!(updated.scope, ReplyScope::Chat);
+    assert_eq!(updated.quoted_message_id, None);
+    assert_eq!(updated.integration_id, None);
+    assert_eq!(updated.chat_key, None);
+    assert_eq!(updated.quoted_external_id, None);
+    assert!(updated.summary.thumbnail.is_none());
+    assert_eq!(updated.delivery, None);
+    assert_eq!(updated.summary.text, "quoted target");
+    assert_eq!(
+        count(
+            destination.store(),
+            "SELECT count(*) FROM messages WHERE id = ?1",
+            &[target.to_string()],
+        ),
+        1
+    );
+
+    let duplicate = Scenario::new("round3-duplicate", 1_000);
+    let mut duplicated = base_snapshot.clone();
+    let mut second_row = duplicated.tables["message_replies"][0].clone();
+    {
+        let row = second_row.as_object_mut().expect("second row object");
+        row.insert("scope".to_owned(), Value::String("chat".to_owned()));
+        row.remove("quoted_message_id");
+        row.remove("thumb_mime");
+        row.remove("thumb_data");
+        row.remove("delivery");
+    }
+    duplicated
+        .tables
+        .get_mut("message_replies")
+        .expect("reply table")
+        .push(second_row);
+    duplicate
+        .store()
+        .import_snapshot(duplicated, ImportTarget::Origin)
+        .expect("imports a snapshot with a duplicate reply row");
+    assert_eq!(
+        count(
+            duplicate.store(),
+            "SELECT count(*) FROM message_replies WHERE message_id = ?1",
+            &[reply.to_string()],
+        ),
+        1
+    );
+    let duplicated_reply = load_reply(duplicate.store(), ready.org, chat, reply);
+    assert_eq!(duplicated_reply.scope, ReplyScope::Chat);
+    assert_eq!(duplicated_reply.quoted_message_id, None);
+    assert!(duplicated_reply.summary.thumbnail.is_none());
+    assert_eq!(duplicated_reply.delivery, None);
+
+    let mut missing_created_at = base_snapshot.clone();
+    first_reply_row_mut(&mut missing_created_at).remove("created_at");
+    let missing_destination = Scenario::new("round3-missing-created-at", 1_000);
+    assert!(
+        missing_destination
+            .store()
+            .import_snapshot(missing_created_at, ImportTarget::Origin)
+            .is_err()
+    );
+    assert_eq!(
+        count(
+            missing_destination.store(),
+            "SELECT count(*) FROM orgs",
+            &[]
+        ),
+        0
+    );
+    assert_eq!(
+        count(
+            missing_destination.store(),
+            "SELECT count(*) FROM message_replies",
+            &[]
+        ),
+        0
+    );
+
+    let moved_conversation = Scenario::new("round3-move-conversation", 1_000);
+    moved_conversation
+        .store()
+        .import_snapshot(base_snapshot.clone(), ImportTarget::Origin)
+        .expect("imports before moving");
+    let mut moved = base_snapshot.clone();
+    {
+        let message_row = snapshot_row_mut(&mut moved, "messages", "id", &reply.to_string());
+        message_row.insert(
+            "conversation_id".to_owned(),
+            Value::String(other_chat.to_string()),
+        );
+        let reply_row = first_reply_row_mut(&mut moved);
+        reply_row.insert(
+            "conversation_id".to_owned(),
+            Value::String(other_chat.to_string()),
+        );
+        reply_row.insert("scope".to_owned(), Value::String("conversation".to_owned()));
+        reply_row.remove("quoted_message_id");
+    }
+    moved_conversation
+        .store()
+        .import_snapshot(moved, ImportTarget::Origin)
+        .expect("moves reply and message with cleared quoted key");
+    let moved_reply = load_reply(moved_conversation.store(), ready.org, other_chat, reply);
+    assert_eq!(moved_reply.conversation_id, other_chat);
+    assert_eq!(moved_reply.quoted_message_id, None);
+    assert_eq!(moved_reply.scope, ReplyScope::Conversation);
+    let moved_message: String = connection(moved_conversation.store())
+        .query_row(
+            "SELECT conversation_id FROM messages WHERE id = ?1",
+            params![reply.to_string()],
+            |row| row.get(0),
+        )
+        .expect("reads moved message");
+    assert_eq!(moved_message, other_chat.to_string());
+
+    let moved_org = Scenario::new("round3-move-org", 1_000);
+    let destination_org = moved_org
+        .store()
+        .orgs()
+        .create(NewOrg {
+            name: "Destination org".to_owned(),
+            slug: "round3-dest-org".to_owned(),
+            config_json: String::new(),
+        })
+        .expect("creates destination org")
+        .id;
+    let mut org_snapshot = base_snapshot.clone();
+    {
+        let reply_row = first_reply_row_mut(&mut org_snapshot);
+        reply_row.insert("scope".to_owned(), Value::String("conversation".to_owned()));
+        reply_row.remove("quoted_message_id");
+    }
+    moved_org
+        .store()
+        .import_snapshot(org_snapshot, ImportTarget::Existing(destination_org))
+        .expect("imports cleared reply under another org");
+    let org_reply = load_reply(moved_org.store(), destination_org, chat, reply);
+    assert_eq!(org_reply.quoted_message_id, None);
+    assert_eq!(org_reply.scope, ReplyScope::Conversation);
+}
+
+#[test]
+fn round3_backup_moved_message_without_reply_row_rolls_back_and_old_backup_imports() {
+    let (source_scenario, ready, chat, other_chat, target, reply) = linked_reply_snapshot();
+    let base_snapshot = source_scenario
+        .store()
+        .org_snapshot(ready.org, true)
+        .expect("snapshots the source");
+    let destination = Scenario::new("round3-moved-message", 1_000);
+    destination
+        .store()
+        .import_snapshot(base_snapshot.clone(), ImportTarget::Origin)
+        .expect("imports the base snapshot");
+    let before = load_reply(destination.store(), ready.org, chat, reply);
+
+    let mut moved_quoted = base_snapshot.clone();
+    moved_quoted.tables.remove("message_replies");
+    snapshot_row_mut(&mut moved_quoted, "messages", "id", &target.to_string()).insert(
+        "conversation_id".to_owned(),
+        Value::String(other_chat.to_string()),
+    );
+    snapshot_row_mut(
+        &mut moved_quoted,
+        "conversations",
+        "id",
+        &other_chat.to_string(),
+    )
+    .insert(
+        "summary".to_owned(),
+        Value::String("changed summary".to_owned()),
+    );
+    assert!(
+        destination
+            .store()
+            .import_snapshot(moved_quoted, ImportTarget::Origin)
+            .is_err()
+    );
+    let target_after: String = connection(destination.store())
+        .query_row(
+            "SELECT conversation_id FROM messages WHERE id = ?1",
+            params![target.to_string()],
+            |row| row.get(0),
+        )
+        .expect("reads target conversation");
+    assert_eq!(
+        target_after,
+        chat.to_string(),
+        "the moved target rolls back"
+    );
+    let summary_after: Option<String> = connection(destination.store())
+        .query_row(
+            "SELECT summary FROM conversations WHERE id = ?1",
+            params![other_chat.to_string()],
+            |row| row.get(0),
+        )
+        .expect("reads summary");
+    assert_eq!(summary_after, None, "the whole import rolls back");
+    assert_eq!(
+        load_reply(destination.store(), ready.org, chat, reply),
+        before
+    );
+
+    let mut moved_own = base_snapshot.clone();
+    moved_own.tables.remove("message_replies");
+    snapshot_row_mut(&mut moved_own, "messages", "id", &reply.to_string()).insert(
+        "conversation_id".to_owned(),
+        Value::String(other_chat.to_string()),
+    );
+    assert!(
+        destination
+            .store()
+            .import_snapshot(moved_own, ImportTarget::Origin)
+            .is_err()
+    );
+    let reply_after: String = connection(destination.store())
+        .query_row(
+            "SELECT conversation_id FROM messages WHERE id = ?1",
+            params![reply.to_string()],
+            |row| row.get(0),
+        )
+        .expect("reads reply message conversation");
+    assert_eq!(
+        reply_after,
+        chat.to_string(),
+        "the moved reply message rolls back"
+    );
+    assert_eq!(
+        load_reply(destination.store(), ready.org, chat, reply),
+        before
+    );
+
+    let legacy = Scenario::new("round3-legacy", 1_000);
+    let mut legacy_snapshot = base_snapshot;
+    legacy_snapshot.tables.remove("message_replies");
+    legacy
+        .store()
+        .import_snapshot(legacy_snapshot, ImportTarget::Origin)
+        .expect("imports a previous backup without the reply table");
+    assert_eq!(
+        count(legacy.store(), "SELECT count(*) FROM message_replies", &[]),
+        0
+    );
+    assert_eq!(
+        count(legacy.store(), "SELECT count(*) FROM messages", &[]),
+        2
+    );
+}
