@@ -627,7 +627,7 @@ describe("InternalThreadScreen", () => {
                 id: "msg_own",
                 author_id: "user:me",
                 author_name: "Marina Souza",
-                text: "Pode reimprimir pela impressora 2.",
+                text: "Can reprint on printer 2.",
                 created_at: NOW + 6,
                 can_reply: true,
                 reply: {
@@ -676,7 +676,7 @@ describe("InternalThreadScreen", () => {
                         participant_number: null,
                     },
                     kind: "image",
-                    text: "É esta aqui?",
+                    text: "Is this it?",
                     duration_ms: null,
                     file_name: null,
                     protected: false,
@@ -688,7 +688,7 @@ describe("InternalThreadScreen", () => {
         listMessagesMock.mockResolvedValue({ items, next_cursor: null });
         await build("conv_d");
         await waitFor(() =>
-            expect(screen.getByText("Pode reimprimir pela impressora 2.")).toBeTruthy(),
+            expect(screen.getByText("Can reprint on printer 2.")).toBeTruthy(),
         );
         expect(
             hasAncestor(
@@ -725,7 +725,7 @@ describe("InternalThreadScreen", () => {
         const items = [
             message({
                 id: "g1",
-                text: "Quem abre a loja?",
+                text: "Who opens the store?",
                 created_at: NOW + 1,
                 can_reply: true,
             }),
@@ -733,7 +733,7 @@ describe("InternalThreadScreen", () => {
                 id: "g2",
                 author_id: "user:bia",
                 author_name: "Bia Costa",
-                text: "Eu abro.",
+                text: "I will open.",
                 created_at: NOW + 2,
                 can_reply: true,
                 reply: {
@@ -746,7 +746,7 @@ describe("InternalThreadScreen", () => {
                         participant_number: null,
                     },
                     kind: "text",
-                    text: "Quem abre a loja?",
+                    text: "Who opens the store?",
                     duration_ms: null,
                     file_name: null,
                     protected: false,
@@ -758,7 +758,7 @@ describe("InternalThreadScreen", () => {
                 id: "g3",
                 author_id: "user:me",
                 author_name: "Marina Souza",
-                text: "E eu fecho 👍",
+                text: "And I will close 👍",
                 created_at: NOW + 3,
                 can_reply: true,
                 reply: {
@@ -771,7 +771,7 @@ describe("InternalThreadScreen", () => {
                         participant_number: null,
                     },
                     kind: "text",
-                    text: "Eu abro.",
+                    text: "I will open.",
                     duration_ms: null,
                     file_name: null,
                     protected: false,
@@ -783,7 +783,7 @@ describe("InternalThreadScreen", () => {
                 id: "g4",
                 author_id: "user:me",
                 author_name: "Marina Souza",
-                text: "Combinado.",
+                text: "Agreed.",
                 created_at: NOW + 4,
                 can_reply: true,
                 reply: {
@@ -796,7 +796,7 @@ describe("InternalThreadScreen", () => {
                         participant_number: null,
                     },
                     kind: "text",
-                    text: "E eu fecho 👍",
+                    text: "And I will close 👍",
                     duration_ms: null,
                     file_name: null,
                     protected: false,
@@ -807,7 +807,7 @@ describe("InternalThreadScreen", () => {
         ];
         listMessagesMock.mockResolvedValue({ items, next_cursor: null });
         await build("conv_g");
-        await waitFor(() => expect(screen.getByText("Combinado.")).toBeTruthy());
+        await waitFor(() => expect(screen.getByText("Agreed.")).toBeTruthy());
         expect(
             flattenedStyle(screen.getByTestId("internal-message-row-g1").props.style)
                 .justifyContent,
@@ -818,13 +818,13 @@ describe("InternalThreadScreen", () => {
         ).toBe("flex-end");
         expect(
             screen.getByTestId("internal-message-quote-g2").props.accessibilityLabel,
-        ).toBe("In reply to Leo Mendes: Quem abre a loja?. Go to the original message");
+        ).toBe("In reply to Leo Mendes: Who opens the store?. Go to the original message");
         expect(
             screen.getByTestId("internal-message-quote-g3").props.accessibilityLabel,
-        ).toBe("In reply to Bia Costa: Eu abro.. Go to the original message");
+        ).toBe("In reply to Bia Costa: I will open.. Go to the original message");
         expect(
             screen.getByTestId("internal-message-quote-g4").props.accessibilityLabel,
-        ).toBe("In reply to You: E eu fecho 👍. Go to the original message");
+        ).toBe("In reply to You: And I will close 👍. Go to the original message");
     });
 
     it("replies by swipe and sheet, copies text and sends quoting the original", async () => {

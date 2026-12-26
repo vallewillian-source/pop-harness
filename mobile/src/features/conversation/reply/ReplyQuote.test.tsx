@@ -389,7 +389,10 @@ describe("ReplyQuote", () => {
             await view.unmount();
         }
         const captionFixture = replyFixturesC.find(
-            (entry) => entry.rule === "C4" && entry.reply.text === "Demonstração",
+            (entry) =>
+                entry.rule === "C4" &&
+                entry.reply.text !== null &&
+                entry.expect.text !== entry.expect.label,
         );
         expect(captionFixture).toBeDefined();
         if (captionFixture !== undefined) {

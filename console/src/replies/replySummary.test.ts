@@ -193,7 +193,7 @@ describe("replySummary locales and names", () => {
         const video = (text: string | null) => reply({ kind: "video", text, duration_ms: 18_000 });
         const videoSummary = replySummary(video(null), "pt-BR");
         expect(replyDurationSuffix(videoSummary)).toBe(" 0:18");
-        expect(replyDurationSuffix(replySummary(video("Demonstração"), "pt-BR"))).toBe(
+        expect(replyDurationSuffix(replySummary(video("Walkthrough"), "pt-BR"))).toBe(
             " · 0:18",
         );
         expect(
