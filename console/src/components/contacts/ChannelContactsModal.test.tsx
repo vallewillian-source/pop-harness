@@ -498,20 +498,20 @@ describe("ChannelContactsModal", () => {
     });
 
     it("searches ignoring case and accents and accepts a phone fragment", async () => {
-        const agata = contact(1, "A", "Ágata Silva");
+        const asa = contact(1, "A", "Åsa Lind");
         const bruno = contact(2, "B", "Bruno Meyer");
-        const server = serve({ items: [agata, bruno] });
+        const server = serve({ items: [asa, bruno] });
         renderModal();
         await openDialog();
         await screen.findByText("Bruno Meyer");
         const searchBox = screen.getByRole("searchbox", { name: enUSContacts.searchLabel });
-        fireEvent.change(searchBox, { target: { value: "AGATA" } });
-        expect(await screen.findByText("Ágata Silva", {}, { timeout: 3000 })).toBeInTheDocument();
+        fireEvent.change(searchBox, { target: { value: "ASA" } });
+        expect(await screen.findByText("Åsa Lind", {}, { timeout: 3000 })).toBeInTheDocument();
         await waitFor(() =>
             expect(
                 server
                     .callsFor("GET", `/admin/v1/orgs/${ORG}/contacts?`)
-                    .some((call) => call.url.includes("q=AGATA")),
+                    .some((call) => call.url.includes("q=ASA")),
             ).toBe(true),
         );
         fireEvent.change(searchBox, { target: { value: "000002" } });
