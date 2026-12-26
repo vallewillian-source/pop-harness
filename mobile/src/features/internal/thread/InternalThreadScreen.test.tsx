@@ -884,13 +884,13 @@ describe("InternalThreadScreen", () => {
         await longPressMessage("msg_origin");
         expect(screen.getByTestId("message-sheet")).toBeTruthy();
         expect(screen.getByTestId("message-sheet-reply")).toBeTruthy();
-        await fireEvent.press(screen.getByTestId("message-sheet-copy"));
+        await pressSheetItem("message-sheet-copy");
         expect(mockClipboardSetString).toHaveBeenCalledWith("Question for the team");
         expect(screen.queryByTestId("message-sheet")).toBeNull();
         expect(screen.queryByTestId("internal-composer-reply-banner")).toBeNull();
 
         await longPressMessage("msg_origin");
-        await fireEvent.press(screen.getByTestId("message-sheet-reply"));
+        await pressSheetItem("message-sheet-reply");
         expect(screen.queryByTestId("message-sheet")).toBeNull();
         expect(screen.getByTestId("internal-composer-reply-banner")).toBeTruthy();
 
@@ -1174,7 +1174,7 @@ describe("InternalThreadScreen", () => {
         await longPressMessage("msg_legacy");
         expect(screen.getByTestId("message-sheet-copy")).toBeTruthy();
         expect(screen.queryByTestId("message-sheet-reply")).toBeNull();
-        await fireEvent.press(screen.getByTestId("message-sheet-copy"));
+        await pressSheetItem("message-sheet-copy");
         expect(mockClipboardSetString).toHaveBeenCalledWith("Legacy internal text");
         expect(screen.queryByTestId("internal-composer-reply-banner")).toBeNull();
     });
@@ -1195,11 +1195,18 @@ function replyTouchEvent(pageX: number, pageY: number) {
     } as never;
 }
 
+async function pressSheetItem(testId: string) {
+    const item = screen.getByTestId(testId);
+    await fireEvent(item, "pointerDown", { nativeEvent: {} });
+    await fireEvent.press(item);
+}
+
 async function longPressMessage(messageId: string) {
     const swipe = screen.getByTestId(`internal-message-swipe-${messageId}`);
     await act(async () => {
         swipe.props.onStartShouldSetResponderCapture(replyTouchEvent(100, 300));
         await new Promise((resolve) => setTimeout(resolve, LONG_PRESS_MS + 40));
+        swipe.props.onTouchEnd?.();
     });
 }
 

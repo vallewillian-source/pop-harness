@@ -98,6 +98,26 @@ export type SwipeBlockHandle = {
 
 export const SwipeBlockContext = createContext<SwipeBlockHandle | null>(null);
 
+let activePressCount = 0;
+const activePressListeners = new Set<() => void>();
+
+function publishActivePress(): void {
+    for (const listener of activePressListeners) {
+        listener();
+    }
+}
+
+export function hasActivePress(): boolean {
+    return activePressCount > 0;
+}
+
+export function subscribeActivePress(listener: () => void): () => void {
+    activePressListeners.add(listener);
+    return () => {
+        activePressListeners.delete(listener);
+    };
+}
+
 export function useSwipeBlock(): SwipeBlockHandle | null {
     return useContext(SwipeBlockContext);
 }
@@ -150,12 +170,27 @@ export function SwipeToReply({
     const armedRef = useRef(false);
     const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const longPressPendingRef = useRef(false);
+    const pressedRef = useRef(false);
     const enabledRef = useRef(enabled);
     enabledRef.current = enabled;
     const onReplyRef = useRef(onReply);
     onReplyRef.current = onReply;
     const onLongPressRef = useRef(onLongPress);
     onLongPressRef.current = onLongPress;
+
+    const endPress = useCallback(() => {
+        if (!pressedRef.current) return;
+        pressedRef.current = false;
+        activePressCount = Math.max(0, activePressCount - 1);
+        publishActivePress();
+    }, []);
+
+    const beginPress = useCallback(() => {
+        if (pressedRef.current) return;
+        pressedRef.current = true;
+        activePressCount += 1;
+        publishActivePress();
+    }, []);
 
     const clearLongPress = useCallback(() => {
         longPressPendingRef.current = false;
@@ -165,7 +200,13 @@ export function SwipeToReply({
         }
     }, []);
 
-    useEffect(() => clearLongPress, [clearLongPress]);
+    useEffect(
+        () => () => {
+            clearLongPress();
+            endPress();
+        },
+        [clearLongPress, endPress],
+    );
 
     const blockHandle = useMemo<SwipeBlockHandle>(
         () => ({
@@ -201,6 +242,7 @@ export function SwipeToReply({
                 startRef.current = null;
                 return;
             }
+            beginPress();
             const source = pointerSourceOf(event, Platform.OS);
             startRef.current = {
                 x: point.pageX,
@@ -309,20 +351,30 @@ export function SwipeToReply({
                 }).start();
             }
             if (shouldReply) onReplyRef.current?.();
+            endPress();
         },
-        [animatedOffset, clearLongPress, reduceMotion],
+        [animatedOffset, clearLongPress, endPress, reduceMotion],
     );
 
     const handleResponderRelease = useCallback(() => finish(true), [finish]);
     const handleResponderTerminate = useCallback(() => finish(false), [finish]);
     const handleTerminationRequest = useCallback(() => !activeRef.current, []);
-    const handleTouchEnd = useCallback(() => {
+    const handlePointerEnd = useCallback(() => {
         clearLongPress();
+        endPress();
         if (activeRef.current) return;
         startRef.current = null;
         abandonedRef.current = false;
         blockedRef.current = false;
-    }, [clearLongPress]);
+    }, [clearLongPress, endPress]);
+    const handleTouchEnd = useCallback(() => {
+        clearLongPress();
+        endPress();
+        if (activeRef.current) return;
+        startRef.current = null;
+        abandonedRef.current = false;
+        blockedRef.current = false;
+    }, [clearLongPress, endPress]);
     const interactive = enabled || onLongPress !== undefined;
 
     const arrowOpacity = animatedOffset.interpolate({
@@ -357,6 +409,9 @@ export function SwipeToReply({
                 onResponderTerminationRequest={interactive ? handleTerminationRequest : undefined}
                 onTouchEnd={interactive ? handleTouchEnd : undefined}
                 onTouchCancel={interactive ? handleTouchEnd : undefined}
+                onPointerUp={interactive ? handlePointerEnd : undefined}
+                onPointerLeave={interactive ? handlePointerEnd : undefined}
+                onPointerCancel={interactive ? handlePointerEnd : undefined}
                 style={{
                     width: "100%",
                     flex: 1,

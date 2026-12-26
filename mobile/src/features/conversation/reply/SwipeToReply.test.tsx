@@ -16,6 +16,7 @@ import { setLocale } from "../../../i18n";
 import { ThemeProvider } from "../../../theme";
 import { positiveBorderWidths } from "../../../ui/testStyles";
 import {
+    hasActivePress,
     isSwipeArmed,
     LONG_PRESS_MS,
     pointerSourceOf,
@@ -330,6 +331,43 @@ describe("SwipeToReply long press", () => {
             jest.advanceTimersByTime(LONG_PRESS_MS + 10);
         });
         expect(onLongPress).toHaveBeenCalledTimes(1);
+    });
+
+    it("tracks an active press until pointer end or touch end", async () => {
+        const view = await renderSwipe();
+        expect(hasActivePress()).toBe(false);
+        await act(async () => {
+            handlers().onStartShouldSetResponderCapture(gestureEvent(100, 400));
+        });
+        expect(hasActivePress()).toBe(true);
+        await act(async () => {
+            (handlers() as Record<string, (() => void) | undefined>).onPointerUp?.();
+        });
+        expect(hasActivePress()).toBe(false);
+        await act(async () => {
+            handlers().onStartShouldSetResponderCapture(gestureEvent(100, 400));
+        });
+        expect(hasActivePress()).toBe(true);
+        await act(async () => {
+            handlers().onTouchEnd?.();
+        });
+        expect(hasActivePress()).toBe(false);
+        await view.unmount();
+    });
+
+    it("clears the long press timer on pointer up, leave and cancel", async () => {
+        jest.useFakeTimers();
+        const onLongPress = jest.fn();
+        await renderSwipe({ onLongPress });
+        for (const name of ["onPointerUp", "onPointerLeave", "onPointerCancel"] as const) {
+            await act(async () => {
+                const props = handlers() as Record<string, (() => void) | undefined>;
+                handlers().onStartShouldSetResponderCapture(gestureEvent(100, 400));
+                props[name]?.();
+                jest.advanceTimersByTime(LONG_PRESS_MS + 10);
+            });
+            expect(onLongPress).not.toHaveBeenCalled();
+        }
     });
 
     it("does not open the sheet after a completed swipe starts", async () => {
