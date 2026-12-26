@@ -91,7 +91,7 @@ fn is_other_reply_kind(kind: &ReplyKind) -> bool {
 pub const REPLY_TEXT_MAX_CHARS: usize = 600;
 pub const REPLY_THUMBNAIL_MAX_BYTES: usize = 16 * 1024;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ReplyKind {
     Text,
@@ -106,13 +106,8 @@ pub enum ReplyKind {
     Contact,
     Poll,
     #[serde(other)]
+    #[default]
     Other,
-}
-
-impl Default for ReplyKind {
-    fn default() -> Self {
-        Self::Other
-    }
 }
 
 impl ReplyKind {
@@ -439,7 +434,7 @@ impl ReplyThumbnail {
 }
 
 fn decoded_base64_len(data: &str) -> Option<usize> {
-    if data.is_empty() || data.len() % 4 != 0 {
+    if data.is_empty() || !data.len().is_multiple_of(4) {
         return None;
     }
     let padding = data.bytes().rev().take_while(|byte| *byte == b'=').count();
@@ -762,6 +757,7 @@ impl fmt::Debug for Handshake {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[allow(clippy::large_enum_variant)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum HostMessage {
     Handshake(Handshake),
@@ -780,6 +776,7 @@ pub enum HostMessage {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[allow(clippy::large_enum_variant)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum PluginMessage {
     HandshakeOk {
@@ -853,6 +850,7 @@ pub trait EventSink: Send + Sync + 'static {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+#[allow(clippy::large_enum_variant)]
 pub enum IntegrationEvent {
     Inbound(InboundEvent),
     State(StateEvent),
