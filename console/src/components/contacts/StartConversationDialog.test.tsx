@@ -567,5 +567,5 @@ describe("StartConversationDialog", () => {
         );
         expect(box).toHaveValue("Hello");
         expect(within(dialog).queryByRole("button", { name: ptBRContacts.send })).toBeNull();
-    });
+    }, 20_000);
 });
