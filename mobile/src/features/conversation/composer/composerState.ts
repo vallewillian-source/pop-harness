@@ -1,3 +1,5 @@
+import type { ReplyTarget } from "@console/replies/types";
+
 export const LIMIT_SEND_BYTES = 16 * 1024;
 export const COUNTER_FROM = 3500;
 export const WHATSAPP_CUT_CHARS = 4000;
@@ -100,4 +102,34 @@ export function sendLabelKey(input: { reopenOnSend: boolean; aiActive: boolean }
 
 export function sendButtonVisible(input: { closed: boolean; reopenOnSend: boolean }): boolean {
     return !input.closed || input.reopenOnSend;
+}
+
+export type ComposerDraft = {
+    text: string;
+    reply: ReplyTarget | null;
+};
+
+const drafts = new Map<string, ComposerDraft>();
+
+export function composerDraftForKey(key: string): ComposerDraft {
+    const stored = drafts.get(key);
+    if (stored === undefined) return { text: "", reply: null };
+    return { text: stored.text, reply: stored.reply };
+}
+
+export function storeComposerDraft(key: string, draft: ComposerDraft): void {
+    if (key === "") return;
+    if (draft.text === "" && draft.reply === null) {
+        drafts.delete(key);
+        return;
+    }
+    drafts.set(key, { text: draft.text, reply: draft.reply });
+}
+
+export function clearComposerDraft(key: string): void {
+    drafts.delete(key);
+}
+
+export function resetComposerDrafts(): void {
+    drafts.clear();
 }

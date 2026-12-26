@@ -390,6 +390,7 @@ describe("AttachmentTray", () => {
             status: "uploading",
             progress: 42,
             caption: "",
+            replyToMessageId: null,
             reason: null,
             ...overrides,
         };
@@ -494,5 +495,115 @@ describe("AttachmentTray", () => {
             </ThemeProvider>,
         );
         expect(screen.getByText(translate("conversation.files.queueFull"))).toBeTruthy();
+    });
+});
+
+describe("useAttachmentQueue reply quoting", () => {
+    it("quotes only the first of several files and keeps the quote on retry", async () => {
+        const requests: Array<{ name: string; replyToMessageId: string | null }> = [];
+        let failuresLeft = 1;
+        const onUpload: AttachmentUploadHandler = async (request) => {
+            requests.push({
+                name: request.file.name,
+                replyToMessageId: request.replyToMessageId ?? null,
+            });
+            if (request.file.name === "first.pdf" && failuresLeft > 0) {
+                failuresLeft -= 1;
+                throw new ConversationFileError(0, "network", "offline");
+            }
+        };
+        const onReplyConsumed = jest.fn();
+        const { result } = await renderHook(
+            () =>
+                useAttachmentQueue({
+                    ...baseQueueOptions,
+                    replyToMessageId: "msg_quote",
+                    onUpload,
+                    onReplyConsumed,
+                }),
+            { wrapper },
+        );
+        await act(async () => {
+            result.current.addFiles([
+                picked({ name: "first.pdf" }),
+                picked({ name: "second.pdf" }),
+            ]);
+        });
+        let sent = true;
+        await act(async () => {
+            sent = await result.current.send();
+        });
+        expect(sent).toBe(false);
+        expect(requests).toEqual([{ name: "first.pdf", replyToMessageId: "msg_quote" }]);
+        expect(result.current.items[0]).toMatchObject({
+            status: "failed",
+            replyToMessageId: "msg_quote",
+        });
+        expect(result.current.items[1]).toMatchObject({
+            status: "queued",
+            replyToMessageId: null,
+        });
+        expect(onReplyConsumed).not.toHaveBeenCalled();
+        const failedId = result.current.items[0]?.id ?? "";
+        await act(async () => {
+            result.current.retry(failedId);
+        });
+        await waitFor(() => expect(result.current.items).toHaveLength(0));
+        expect(requests).toEqual([
+            { name: "first.pdf", replyToMessageId: "msg_quote" },
+            { name: "first.pdf", replyToMessageId: "msg_quote" },
+            { name: "second.pdf", replyToMessageId: null },
+        ]);
+        expect(onReplyConsumed).toHaveBeenCalledTimes(1);
+        expect(onReplyConsumed).toHaveBeenCalledWith("msg_quote");
+    });
+
+    it("does not quote the second file when the first one succeeded", async () => {
+        const requests: Array<{ name: string; replyToMessageId: string | null }> = [];
+        let secondFailures = 1;
+        const onUpload: AttachmentUploadHandler = async (request) => {
+            requests.push({
+                name: request.file.name,
+                replyToMessageId: request.replyToMessageId ?? null,
+            });
+            if (request.file.name === "second.pdf" && secondFailures > 0) {
+                secondFailures -= 1;
+                throw new ConversationFileError(0, "network", "offline");
+            }
+        };
+        const onReplyConsumed = jest.fn();
+        const { result } = await renderHook(
+            () =>
+                useAttachmentQueue({
+                    ...baseQueueOptions,
+                    replyToMessageId: "msg_quote",
+                    onUpload,
+                    onReplyConsumed,
+                }),
+            { wrapper },
+        );
+        await act(async () => {
+            result.current.addFiles([
+                picked({ name: "first.pdf" }),
+                picked({ name: "second.pdf" }),
+            ]);
+        });
+        let sent = true;
+        await act(async () => {
+            sent = await result.current.send();
+        });
+        expect(sent).toBe(false);
+        expect(requests).toEqual([
+            { name: "first.pdf", replyToMessageId: "msg_quote" },
+            { name: "second.pdf", replyToMessageId: null },
+        ]);
+        expect(onReplyConsumed).toHaveBeenCalledWith("msg_quote");
+        const failedId = result.current.items[0]?.id ?? "";
+        await act(async () => {
+            result.current.retry(failedId);
+        });
+        await waitFor(() => expect(result.current.items).toHaveLength(0));
+        expect(requests[2]).toEqual({ name: "second.pdf", replyToMessageId: null });
+        expect(onReplyConsumed).toHaveBeenCalledTimes(1);
     });
 });

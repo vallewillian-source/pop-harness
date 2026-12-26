@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { View } from "react-native";
+import { BackHandler, Keyboard, Platform, View } from "react-native";
+import * as Clipboard from "expo-clipboard";
 import { useFocusEffect, useLocalSearchParams, usePathname, useRouter } from "expo-router";
 import { audioSession } from "@console/media/audioSession";
 import { isGroupPeer, normalizeAvatarVersion } from "@console/api/avatars";
@@ -18,7 +19,7 @@ import {
     parseMessageUpdatedEvent,
     type OrgEvent,
 } from "@console/api/events";
-import { loadMessages } from "@console/api/conversation";
+import { loadMessages, type ConversationMessage } from "@console/api/conversation";
 import {
     patchConversationAgentAvatar,
     patchConversationAvatar,
@@ -28,6 +29,7 @@ import {
     conversationAbilities,
     conversationOwner,
     isAiActive,
+    messageSide,
     turnIsStreaming,
 } from "@console/components/inbox/conversationData";
 import {
@@ -36,6 +38,8 @@ import {
     useRunningTurn,
 } from "@console/components/inbox/useConversation";
 import { useReadMarker } from "@console/components/inbox/useReadMarker";
+import { targetFromMessage } from "@console/replies/replyTarget";
+import type { ReplyTarget } from "@console/replies/types";
 import { ConversationComposerSlot } from "../../../../../src/features/conversation/composer";
 import {
     CONTROL_STRIP_HEIGHT,
@@ -48,7 +52,9 @@ import {
     channelLabelKey,
     conversationDisplayName,
 } from "../../../../../src/features/conversation/header";
+import { MessageSheet } from "../../../../../src/features/conversation/reply/MessageSheet";
 import { ConversationTimeline } from "../../../../../src/features/conversation/timeline";
+import type { ReplyConversationMessage } from "../../../../../src/features/conversation/timeline/ConversationMessage";
 import {
     memberLineOwnerId,
     sameActor,
@@ -58,6 +64,7 @@ import { useSession } from "../../../../../src/session";
 import { useOrgEventsContext } from "../../../../../src/shell";
 import { spacing, useTheme } from "../../../../../src/theme";
 import { Button, EmptyState, Skeleton } from "../../../../../src/ui";
+import { useKeyboardOpen } from "../../../../../src/ui/useKeyboardOpen";
 
 function turnIdOf(event: OrgEvent): string | null {
     const rawPayload = event.data["payload"];
@@ -146,6 +153,8 @@ export default function ConversationScreen() {
 
     const [openMarker, setOpenMarker] = useState<string | null>(null);
     const [openUnread, setOpenUnread] = useState(0);
+    const [sheetMessage, setSheetMessage] = useState<ReplyConversationMessage | null>(null);
+    const keyboardOpen = useKeyboardOpen();
     const openCaptured = useRef<string | null>(null);
     useEffect(() => {
         if (conversation === null) return;
@@ -397,6 +406,27 @@ export default function ConversationScreen() {
         );
     }, [router, orgId, conversationId, insideInternalLine]);
 
+    useEffect(() => {
+        setSheetMessage(null);
+    }, [conversationId]);
+
+    useEffect(() => {
+        if (Platform.OS === "web") return;
+        const subscription = BackHandler.addEventListener("hardwareBackPress", () => {
+            if (sheetMessage !== null) {
+                setSheetMessage(null);
+                return true;
+            }
+            if (keyboardOpen) {
+                Keyboard.dismiss();
+                return true;
+            }
+            goBack();
+            return true;
+        });
+        return () => subscription.remove();
+    }, [goBack, keyboardOpen, sheetMessage]);
+
     const control = useConversationControl({
         orgId,
         conversationId,
@@ -407,6 +437,16 @@ export default function ConversationScreen() {
         onMessageSent: messageState.append,
         onRefresh: messageState.refresh,
     });
+    const canComposeReply = control.canReply && (!control.closed || control.reopenOnSend);
+    const replyTargetForMessage = useCallback(
+        (message: ConversationMessage): ReplyTarget => {
+            const side = messageSide(message);
+            const fallback =
+                side === "in" ? clientName : side === "agent" ? agentName : actorName;
+            return targetFromMessage(message, { fallbackAuthorName: fallback });
+        },
+        [actorName, agentName, clientName],
+    );
 
     if (detail.loading && conversation === null) {
         return (
@@ -566,8 +606,29 @@ export default function ConversationScreen() {
                 optimistic={control.optimistic}
                 onRetryOptimistic={control.retry}
                 isOwnerPersonalLine={isOwnerPersonalLine}
+                onReply={canComposeReply ? control.setReplyTarget : undefined}
+                onOpenSheet={setSheetMessage}
             />
-            <ConversationComposerSlot control={control} />
+            <ConversationComposerSlot
+                control={control}
+                currentMemberId={actorId}
+                isOwnerPersonalLine={isOwnerPersonalLine}
+            />
+            <MessageSheet
+                visible={sheetMessage !== null}
+                canReply={canComposeReply && sheetMessage?.can_reply === true}
+                canCopy={(sheetMessage?.text?.trim() ?? "") !== ""}
+                onReply={() => {
+                    if (sheetMessage === null) return;
+                    control.setReplyTarget(replyTargetForMessage(sheetMessage));
+                }}
+                onCopy={() => {
+                    if (sheetMessage === null) return;
+                    const text = sheetMessage.text ?? "";
+                    void Clipboard.setStringAsync(text).catch(() => undefined);
+                }}
+                onClose={() => setSheetMessage(null)}
+            />
         </View>
     );
 }

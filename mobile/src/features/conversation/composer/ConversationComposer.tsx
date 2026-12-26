@@ -1,6 +1,7 @@
 import { useCallback, useRef } from "react";
 import { View } from "react-native";
 import { ConversationFileError, resolveMaxFileBytes } from "@console/api/conversationFiles";
+import type { ReplyTarget } from "@console/replies/types";
 import { useUiConfig } from "../../../core/uiConfig";
 import { useI18n } from "../../../i18n";
 import { spacing, useTheme } from "../../../theme";
@@ -12,6 +13,7 @@ import {
     type AttachmentUploadHandler,
 } from "../../messaging/AttachmentTray";
 import { uploadConversationAttachment } from "../../messaging/attachmentUpload";
+import { ReplyBanner } from "../reply/ReplyBanner";
 import {
     characterCount,
     composerCanSend,
@@ -42,6 +44,11 @@ export type ConversationComposerProps = {
     orgId?: string;
     conversationId?: string;
     onUploadFile?: AttachmentUploadHandler;
+    replyTarget?: ReplyTarget | null;
+    onCancelReply?: () => void;
+    onReplyConsumed?: (replyToMessageId: string) => void;
+    currentMemberId?: string | null;
+    isOwnerPersonalLine?: boolean;
     testID?: string;
 };
 
@@ -63,6 +70,11 @@ export function ConversationComposer({
     orgId,
     conversationId,
     onUploadFile,
+    replyTarget = null,
+    onCancelReply,
+    onReplyConsumed,
+    currentMemberId = null,
+    isOwnerPersonalLine = false,
     testID = "conversation-composer",
 }: ConversationComposerProps) {
     const { translate } = useI18n();
@@ -95,6 +107,7 @@ export function ConversationComposer({
                 file: request.file,
                 clientMessageId: request.clientMessageId,
                 caption: request.caption,
+                replyToMessageId: request.replyToMessageId ?? null,
                 onProgress: request.onProgress,
                 signal: request.signal,
             });
@@ -106,6 +119,7 @@ export function ConversationComposer({
         maxFileBytes,
         resetKey: `${orgId ?? ""}:${conversationId ?? ""}`,
         text: draft,
+        replyToMessageId: replyTarget?.message_id ?? null,
         onUpload: upload,
         onSendText: (text) => {
             if (readOnly) return false;
@@ -115,6 +129,7 @@ export function ConversationComposer({
         onTextConsumed: (sentText) => {
             if (draftRef.current.trim() === sentText.trim()) onDraftChange("");
         },
+        onReplyConsumed,
     });
     const queueEmpty = queue.items.length === 0;
     const queueReady = !queueEmpty && queue.hasFiles && !queue.hasRejected;
@@ -202,6 +217,17 @@ export function ConversationComposer({
                     </Button>
                 </Surface>
             ) : null}
+            {!readOnly && replyTarget !== null ? (
+                <View style={{ paddingHorizontal: spacing.md, paddingTop: spacing.sm }}>
+                    <ReplyBanner
+                        testID={`${testID}-reply-banner`}
+                        reply={replyTarget}
+                        currentMemberId={currentMemberId}
+                        isOwnerPersonalLine={isOwnerPersonalLine}
+                        onCancel={() => onCancelReply?.()}
+                    />
+                </View>
+            ) : null}
             <AttachmentTray
                 testID={`${testID}-tray`}
                 items={queue.items}
@@ -239,6 +265,7 @@ export function ConversationComposer({
                 attachTestID={`${testID}-attach`}
                 readOnly={readOnly}
                 readOnlyNotice={resolvedHint}
+                focusRequest={replyTarget?.message_id ?? null}
             />
         </View>
     );

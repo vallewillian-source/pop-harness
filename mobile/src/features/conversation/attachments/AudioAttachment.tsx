@@ -21,6 +21,7 @@ import { IconAlertCircle, IconAudio, IconMic, IconPause, IconPlay } from "../../
 import { controlBackground, radii, spacing, useTheme } from "../../../theme";
 import { AppText } from "../../../ui";
 import { focusRing, useFocusRing } from "../../../ui/focus";
+import { useSwipeBlock } from "../reply/SwipeToReply";
 import { downloadAttachmentSource } from "./attachmentSource";
 import { useAudioEngine } from "./audioPlayer";
 import { attachmentTranscriptState, attachmentTranscriptText } from "./types";
@@ -84,6 +85,7 @@ export function AudioAttachment({
     const [expanded, setExpanded] = useState(false);
     const [progressWidth, setProgressWidth] = useState(0);
     const [downloading, setDownloading] = useState(false);
+    const swipeBlock = useSwipeBlock();
     const toggleFocus = useFocusRing();
     const progressFocus = useFocusRing();
     const actionFocus = useFocusRing();
@@ -256,6 +258,9 @@ export function AudioAttachment({
     return (
         <View
             testID={`attachment-audio-section-${attachment.id}`}
+            onTouchStart={() => swipeBlock?.block()}
+            onTouchEnd={() => swipeBlock?.unblock()}
+            onTouchCancel={() => swipeBlock?.unblock()}
             style={{
                 width,
                 maxWidth: AUDIO_PLAYER_MAX_WIDTH,

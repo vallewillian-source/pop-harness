@@ -2,11 +2,15 @@ import { useCallback, useEffect, useMemo, useRef } from "react";
 import { FlatList, View } from "react-native";
 import type { MessageAvatarVersions } from "@console/api/avatars";
 import type { ConversationMessage as Message } from "@console/api/conversation";
+import { messageSide } from "@console/components/inbox/conversationData";
+import { targetFromMessage } from "@console/replies/replyTarget";
+import type { ReplyTarget } from "@console/replies/types";
 import { useI18n } from "../../../i18n";
 import { IconRefresh } from "../../../icons";
 import { radii, spacing, useTheme } from "../../../theme";
 import { AppText, Button, EmptyState, Skeleton, Toast } from "../../../ui";
 import type { OptimisticMessage } from "../control";
+import { ReplyQuote } from "../reply/ReplyQuote";
 import {
     useMessageJump,
     type JumpNoticeState,
@@ -15,6 +19,7 @@ import {
     ConversationMessageItem,
     StreamingMessageRow,
     SystemEventRow,
+    type ReplyConversationMessage,
 } from "./ConversationMessage";
 import {
     buildTimelineRows,
@@ -51,7 +56,8 @@ export type ConversationTimelineProps = {
     optimistic?: readonly OptimisticMessage[];
     onRetryOptimistic?: (id: string) => void;
     isOwnerPersonalLine?: boolean;
-    onReply?: (message: Message) => void;
+    onReply?: (target: ReplyTarget) => void;
+    onOpenSheet?: (message: ReplyConversationMessage) => void;
 };
 
 function noticeTextKey(state: JumpNoticeState): string {
@@ -110,9 +116,13 @@ function UnreadDivider({ count }: { count: number }) {
 function OptimisticRow({
     item,
     onRetry,
+    currentMemberId,
+    isOwnerPersonalLine,
 }: {
     item: OptimisticMessage;
     onRetry?: (id: string) => void;
+    currentMemberId?: string | null;
+    isOwnerPersonalLine?: boolean;
 }) {
     const { translate } = useI18n();
     const { tokens } = useTheme();
@@ -130,10 +140,18 @@ function OptimisticRow({
                     paddingHorizontal: spacing.lg,
                     borderRadius: radii.button,
                     backgroundColor: failed ? tokens.popDangerSoft : tokens.popSuccessSoft,
-                    gap: spacing.xs,
+                    gap: item.reply ? spacing.sm : spacing.xs,
                     opacity: failed ? 1 : 0.72,
                 }}
             >
+                {item.reply ? (
+                    <ReplyQuote
+                        testID={`conversation-composer-optimistic-quote-${item.id}`}
+                        reply={item.reply}
+                        currentMemberId={currentMemberId ?? null}
+                        isOwnerPersonalLine={isOwnerPersonalLine === true}
+                    />
+                ) : null}
                 <AppText
                     testID={`conversation-composer-optimistic-text-${item.id}`}
                     variant="bodyMd"
@@ -188,8 +206,18 @@ export function ConversationTimeline({
     onRetryOptimistic,
     isOwnerPersonalLine = false,
     onReply,
+    onOpenSheet,
 }: ConversationTimelineProps) {
     const { translate, locale } = useI18n();
+    const replyTargetFor = useCallback(
+        (message: Message): ReplyTarget => {
+            const side = messageSide(message);
+            const fallback =
+                side === "in" ? names.client : side === "agent" ? names.agent : names.actor;
+            return targetFromMessage(message, { fallbackAuthorName: fallback });
+        },
+        [names],
+    );
 
     const data = useMemo<RenderRow[]>(() => {
         const rows = buildTimelineRows({
@@ -349,7 +377,14 @@ export function ConversationTimeline({
                         return <SystemEventRow message={item.message} locale={locale} />;
                     }
                     if (item.kind === "optimistic") {
-                        return <OptimisticRow item={item.item} onRetry={onRetryOptimistic} />;
+                        return (
+                            <OptimisticRow
+                                item={item.item}
+                                onRetry={onRetryOptimistic}
+                                currentMemberId={viewerId}
+                                isOwnerPersonalLine={isOwnerPersonalLine}
+                            />
+                        );
                     }
                     if (item.kind === "streaming") {
                         return streaming === null ? null : (
@@ -380,7 +415,12 @@ export function ConversationTimeline({
                             locale={locale}
                             currentMemberId={viewerId}
                             isOwnerPersonalLine={isOwnerPersonalLine}
-                            onReply={onReply}
+                            onReply={
+                                onReply === undefined
+                                    ? undefined
+                                    : (message) => onReply(replyTargetFor(message))
+                            }
+                            onOpenSheet={onOpenSheet}
                             onQuotePress={(reply) => jump.jumpToReply(reply)}
                             highlighted={jump.highlightedMessageId === item.message.id}
                             highlightOpacity={jump.highlightOpacity}

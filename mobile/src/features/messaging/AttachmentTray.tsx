@@ -30,6 +30,7 @@ export type AttachmentUploadRequest = {
     file: PickedAttachment;
     clientMessageId: string;
     caption: string;
+    replyToMessageId?: string | null;
     onProgress: (percent: number) => void;
     signal: AbortSignal;
 };
@@ -42,6 +43,7 @@ export type ConversationUploadInput = {
     file: PickedAttachment;
     clientMessageId: string;
     caption?: string;
+    replyToMessageId?: string | null;
     ifMatch?: number;
     onProgress?: UploadProgressHandler;
     signal?: AbortSignal;
@@ -68,6 +70,7 @@ export type AttachmentQueueItem = {
     status: AttachmentQueueStatus;
     progress: number;
     caption: string;
+    replyToMessageId: string | null;
     reason: AttachmentQueueReason | null;
 };
 
@@ -131,9 +134,11 @@ export type UseAttachmentQueueOptions = {
     maxFileBytes: number;
     resetKey?: string;
     text: string;
+    replyToMessageId?: string | null;
     onUpload: AttachmentUploadHandler;
     onSendText?: (text: string) => boolean | Promise<boolean>;
     onTextConsumed?: (sentText: string) => void;
+    onReplyConsumed?: (replyToMessageId: string) => void;
 };
 
 export type AttachmentQueueState = {
@@ -197,9 +202,11 @@ export function useAttachmentQueue({
     maxFileBytes,
     resetKey = "",
     text,
+    replyToMessageId = null,
     onUpload,
     onSendText,
     onTextConsumed,
+    onReplyConsumed,
 }: UseAttachmentQueueOptions): AttachmentQueueState {
     const [items, setItems] = useState<AttachmentQueueItem[]>([]);
     const [uploading, setUploading] = useState(false);
@@ -219,6 +226,20 @@ export function useAttachmentQueue({
     onSendTextRef.current = onSendText;
     const onTextConsumedRef = useRef(onTextConsumed);
     onTextConsumedRef.current = onTextConsumed;
+    const replyToMessageIdRef = useRef(replyToMessageId);
+    replyToMessageIdRef.current = replyToMessageId;
+    const usedReplyRef = useRef<string | null>(null);
+    const lastReplyPropRef = useRef<string | null>(replyToMessageId);
+    if (lastReplyPropRef.current !== replyToMessageId) {
+        lastReplyPropRef.current = replyToMessageId;
+        if (replyToMessageId === null || usedReplyRef.current !== replyToMessageId) {
+            usedReplyRef.current = null;
+        }
+    } else if (replyToMessageId === null) {
+        usedReplyRef.current = null;
+    }
+    const onReplyConsumedRef = useRef(onReplyConsumed);
+    onReplyConsumedRef.current = onReplyConsumed;
 
     const commitItems = useCallback((next: AttachmentQueueItem[]) => {
         itemsRef.current = next;
@@ -282,6 +303,7 @@ export function useAttachmentQueue({
                     status: reason === null ? "queued" : "rejected",
                     progress: 0,
                     caption: "",
+                    replyToMessageId: null,
                     reason,
                 });
             }
@@ -332,11 +354,24 @@ export function useAttachmentQueue({
             characters >= 1 && characters <= CAPTION_MAX_CHARS ? rawText : "";
         const trailingText = characters > CAPTION_MAX_CHARS ? rawText : "";
         const firstId = pending[0]?.id ?? null;
-        const prepared = itemsRef.current.map((item) =>
-            item.id === firstId && captionText !== ""
-                ? { ...item, caption: captionText }
-                : item,
-        );
+        const replyId =
+            replyToMessageIdRef.current !== null &&
+            replyToMessageIdRef.current !== usedReplyRef.current
+                ? replyToMessageIdRef.current
+                : null;
+        const prepared = itemsRef.current.map((item) => {
+            if (item.id !== firstId) return item;
+            return {
+                ...item,
+                caption: captionText !== "" ? captionText : item.caption,
+                replyToMessageId:
+                    item.replyToMessageId !== null
+                        ? item.replyToMessageId
+                        : replyId !== null && replyId !== ""
+                          ? replyId
+                          : null,
+            };
+        });
         commitItems(prepared);
         setUploadingSafe(true);
         let aborted = false;
@@ -365,6 +400,7 @@ export function useAttachmentQueue({
                     file: item.file,
                     clientMessageId: item.clientMessageId,
                     caption,
+                    replyToMessageId: item.replyToMessageId,
                     signal: controller.signal,
                     onProgress: (percent) => {
                         const clamped = Math.min(100, Math.max(0, Math.round(percent)));
@@ -379,6 +415,10 @@ export function useAttachmentQueue({
                 });
                 controllersRef.current.delete(itemId);
                 commitItems(itemsRef.current.filter((candidate) => candidate.id !== itemId));
+                if (item.replyToMessageId !== null && item.replyToMessageId !== "") {
+                    usedReplyRef.current = item.replyToMessageId;
+                    onReplyConsumedRef.current?.(item.replyToMessageId);
+                }
                 if (itemId === firstId && captionText !== "") {
                     onTextConsumedRef.current?.(captionText);
                 }

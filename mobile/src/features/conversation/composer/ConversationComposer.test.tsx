@@ -646,3 +646,68 @@ describe("ConversationComposer", () => {
         }
     });
 });
+
+describe("ConversationComposer reply banner", () => {
+    const reply = {
+        message_id: "msg_1",
+        author: { kind: "contact", id: null, name: "Ana Paula", participant_number: null },
+        kind: "text",
+        text: "Tem em azul?",
+        duration_ms: null,
+        file_name: null,
+        protected: false,
+        thumbnail: null,
+    };
+
+    it("places the banner above the buttons and the field and focuses the field", async () => {
+        await render(
+            <StatefulComposer
+                initialDraft="Answer"
+                replyTarget={reply}
+                onCancelReply={jest.fn()}
+            />,
+        );
+        const tree = JSON.stringify(screen.toJSON());
+        const bannerIndex = tree.indexOf("conversation-composer-reply-banner");
+        const barIndex = tree.indexOf("conversation-composer-field");
+        const buttonsIndex = tree.indexOf("conversation-composer-attach");
+        expect(bannerIndex).toBeGreaterThanOrEqual(0);
+        expect(bannerIndex).toBeLessThan(buttonsIndex);
+        expect(bannerIndex).toBeLessThan(barIndex);
+        const banner = screen.getByTestId("conversation-composer-reply-banner");
+        expect(flattenedStyle(banner.props.style)).toMatchObject({
+            backgroundColor: darkTokens.popSurfaceCard,
+            borderRadius: 14,
+        });
+        expect(screen.getByTestId("conversation-composer-context")).toBeTruthy();
+        expect(screen.getByTestId("conversation-composer-input").props.value).toBe("Answer");
+    });
+
+    it("cancels only the quote and keeps the typed text", async () => {
+        const onCancelReply = jest.fn();
+        await render(
+            <StatefulComposer
+                initialDraft="Keep typing"
+                replyTarget={reply}
+                onCancelReply={onCancelReply}
+            />,
+        );
+        await fireEvent.press(screen.getByTestId("conversation-composer-reply-banner-cancel"));
+        expect(onCancelReply).toHaveBeenCalledTimes(1);
+        expect(screen.getByTestId("conversation-composer-input").props.value).toBe(
+            "Keep typing",
+        );
+    });
+
+    it("hides the banner in the read-only composer", async () => {
+        await render(
+            <StatefulComposer
+                replyTarget={reply}
+                onCancelReply={jest.fn()}
+                canReply={false}
+            />,
+        );
+        expect(screen.queryByTestId("conversation-composer-reply-banner")).toBeNull();
+        expect(screen.getByTestId("conversation-composer-readonly")).toBeTruthy();
+    });
+});

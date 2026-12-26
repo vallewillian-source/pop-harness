@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
     ActivityIndicator,
     Platform,
@@ -60,6 +60,7 @@ export type MessageBarProps = {
     onStop?: () => void;
     readOnly?: boolean;
     readOnlyNotice?: string;
+    focusRequest?: string | number | null;
     testID?: string;
     inputTestID?: string;
     attachTestID?: string;
@@ -104,6 +105,7 @@ export function MessageBar({
     onStop,
     readOnly = false,
     readOnlyNotice,
+    focusRequest,
     testID = "message-bar",
     inputTestID,
     attachTestID,
@@ -122,6 +124,15 @@ export function MessageBar({
         selection,
         onSelectionChange,
     });
+    const focusInput = bar.focus;
+    const handledFocusRequest = useRef<string | number | null>(null);
+    useEffect(() => {
+        if (focusRequest === undefined || focusRequest === null || focusRequest === "") return;
+        if (handledFocusRequest.current === focusRequest) return;
+        handledFocusRequest.current = focusRequest;
+        if (readOnly) return;
+        focusInput();
+    }, [focusInput, focusRequest, readOnly]);
     const [emojiOpen, setEmojiOpen] = useState(false);
     const restoreAfterEmojiRef = useRef(false);
     const resolvedInputTestID = inputTestID ?? `${testID}-input`;

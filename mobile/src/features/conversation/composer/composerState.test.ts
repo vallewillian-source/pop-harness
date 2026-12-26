@@ -1,16 +1,21 @@
+import type { ReplyTarget } from "@console/replies/types";
 import {
     COUNTER_FROM,
     LIMIT_SEND_BYTES,
     WHATSAPP_CUT_CHARS,
+    clearComposerDraft,
     characterCount,
     composerCanSend,
     composerHint,
     composerLocked,
     composerPlaceholderKey,
     composerShowCounter,
+    composerDraftForKey,
     composerTooLong,
     composerWhatsappWarning,
     messageByteLength,
+    resetComposerDrafts,
+    storeComposerDraft,
     sendButtonVisible,
     sendLabelKey,
 } from "./composerState";
@@ -144,5 +149,46 @@ describe("composerState", () => {
         expect(composerWhatsappWarning("whatsapp", "a".repeat(LIMIT_SEND_BYTES + 1))).toBe(
             false,
         );
+    });
+});
+
+function replyTarget(messageId = "msg_1"): ReplyTarget {
+    return {
+        message_id: messageId,
+        author: { kind: "contact", id: null, name: "Ana", participant_number: null },
+        kind: "text",
+        text: "Quoted",
+        duration_ms: null,
+        file_name: null,
+        protected: false,
+        thumbnail: null,
+    };
+}
+
+describe("composer drafts per conversation", () => {
+    beforeEach(() => {
+        resetComposerDrafts();
+    });
+
+    it("keeps text and quoted reply per conversation", () => {
+        storeComposerDraft("conv_a", { text: "Half typed", reply: replyTarget("msg_a") });
+        storeComposerDraft("conv_b", { text: "Other", reply: null });
+        expect(composerDraftForKey("conv_a")).toEqual({
+            text: "Half typed",
+            reply: replyTarget("msg_a"),
+        });
+        expect(composerDraftForKey("conv_b")).toEqual({ text: "Other", reply: null });
+        expect(composerDraftForKey("conv_c")).toEqual({ text: "", reply: null });
+        clearComposerDraft("conv_a");
+        expect(composerDraftForKey("conv_a")).toEqual({ text: "", reply: null });
+    });
+
+    it("drops empty drafts and resets all conversations", () => {
+        storeComposerDraft("conv_a", { text: "", reply: null });
+        expect(composerDraftForKey("conv_a")).toEqual({ text: "", reply: null });
+        storeComposerDraft("conv_a", { text: "", reply: replyTarget() });
+        expect(composerDraftForKey("conv_a").reply?.message_id).toBe("msg_1");
+        resetComposerDrafts();
+        expect(composerDraftForKey("conv_a")).toEqual({ text: "", reply: null });
     });
 });

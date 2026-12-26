@@ -496,3 +496,43 @@ describe("MessageBar", () => {
         expect(blocked.props.accessibilityState).toEqual({ disabled: true, busy: false });
     });
 });
+
+describe("MessageBar reply focus", () => {
+    it("focuses the field when focusRequest changes", async () => {
+        const view = await render(
+            wrap(
+                <MessageBar
+                    {...baseProps({ value: "Hello", contextLine: "Replying as B Operator" })}
+                />,
+            ),
+        );
+        expect(screen.queryByTestId("message-bar-context")).toBeNull();
+        await view.rerender(
+            wrap(
+                <MessageBar
+                    {...baseProps({
+                        value: "Hello",
+                        contextLine: "Replying as B Operator",
+                        focusRequest: "msg_1",
+                    })}
+                />,
+            ),
+        );
+        expect(screen.getByTestId("message-bar-context")).toBeTruthy();
+        await view.unmount();
+        const locked = await render(
+            wrap(
+                <MessageBar
+                    {...baseProps({
+                        value: "Hello",
+                        contextLine: "Read only",
+                        readOnly: true,
+                        focusRequest: "msg_2",
+                    })}
+                />,
+            ),
+        );
+        expect(screen.queryByTestId("message-bar-context")).toBeNull();
+        await locked.unmount();
+    });
+});

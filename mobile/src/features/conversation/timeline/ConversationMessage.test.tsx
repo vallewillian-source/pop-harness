@@ -4,7 +4,7 @@ jest.mock("@console/platform", () =>
 
 import "../../../markdown/testEsm";
 import "../../../ui/testMocks";
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import type { ConversationMessage } from "@console/api/conversation";
 import { setToken } from "@console/api/client";
 import {
@@ -14,6 +14,7 @@ import {
 } from "@console/replies/fixtures";
 import { replySummary } from "@console/replies/replySummary";
 import type { MessageReply } from "@console/replies/types";
+import { LONG_PRESS_MS } from "../reply/SwipeToReply";
 import { I18nProvider, setLocale, translate } from "../../../i18n";
 import { darkTokens, ThemeProvider } from "../../../theme";
 import { flattenedStyle } from "../../../ui/testStyles";
@@ -687,5 +688,130 @@ describe("ConversationMessageItem reply compositions R1 to R8", () => {
             expect(screen.queryByTestId(`conversation-message-quote-note-msg_delivery_${String(delivery)}`)).toBeNull();
             await view.unmount();
         }
+    });
+});
+
+function swipeEvent(pageX: number, pageY: number) {
+    const point = {
+        pageX,
+        pageY,
+        identifier: 1,
+        target: 1,
+        timestamp: 1,
+        locationX: pageX,
+        locationY: pageY,
+    };
+    return {
+        nativeEvent: { pageX, pageY, touches: [point], changedTouches: [point] },
+    } as never;
+}
+
+describe("ConversationMessageItem reply gestures and accessibility", () => {
+    it("exposes the Reply accessibility action on the bubble and calls onReply", async () => {
+        const onReply = jest.fn();
+        const value = message({ id: "msg_a11y", text: "Reply to me", can_reply: true });
+        await renderMessage(value, { onReply });
+        const bubble = screen.getByTestId("conversation-message-bubble-msg_a11y");
+        expect(bubble.props.accessibilityActions).toEqual([
+            { name: "reply", label: "Reply" },
+        ]);
+        await act(async () => {
+            bubble.props.onAccessibilityAction({ nativeEvent: { actionName: "reply" } });
+        });
+        expect(onReply).toHaveBeenCalledWith(value);
+        const order = testIdOrder();
+        expect(order.indexOf("conversation-message-author-msg_a11y")).toBeLessThan(
+            order.indexOf("conversation-message-text-msg_a11y"),
+        );
+    });
+
+    it("hides every reply action when the server omits can_reply", async () => {
+        const onReply = jest.fn();
+        const onOpenSheet = jest.fn();
+        const value = message({ id: "msg_old", text: "Legacy server", can_reply: undefined });
+        await renderMessage(value, { onReply, onOpenSheet });
+        const bubble = screen.getByTestId("conversation-message-bubble-msg_old");
+        expect(bubble.props.accessibilityActions).toBeUndefined();
+        expect(bubble.props.onAccessibilityAction).toBeUndefined();
+        const swipe = screen.getByTestId("conversation-message-swipe-msg_old");
+        await act(async () => {
+            swipe.props.onStartShouldSetResponderCapture(swipeEvent(100, 300));
+            expect(swipe.props.onMoveShouldSetResponder(swipeEvent(200, 300))).toBe(false);
+        });
+        expect(onReply).not.toHaveBeenCalled();
+        expect(onOpenSheet).not.toHaveBeenCalled();
+    });
+
+    it("has no gesture handlers at all when nothing can be done with the message", async () => {
+        const value = message({ id: "msg_none", text: null, attachments: null });
+        await renderMessage(value, { onOpenSheet: jest.fn() });
+        const swipe = screen.getByTestId("conversation-message-swipe-msg_none");
+        expect(swipe.props.onStartShouldSetResponderCapture).toBeUndefined();
+        expect(swipe.props.onMoveShouldSetResponder).toBeUndefined();
+    });
+
+    it("replies after dragging past 56 px on a replyable message", async () => {
+        const onReply = jest.fn();
+        const value = message({ id: "msg_drag", text: "Drag me", can_reply: true });
+        await renderMessage(value, { onReply });
+        const swipe = screen.getByTestId("conversation-message-swipe-msg_drag");
+        await act(async () => {
+            swipe.props.onStartShouldSetResponderCapture(swipeEvent(100, 300));
+            expect(swipe.props.onMoveShouldSetResponder(swipeEvent(113, 300))).toBe(true);
+            swipe.props.onResponderGrant();
+            swipe.props.onResponderMove(swipeEvent(168, 300));
+            swipe.props.onResponderRelease();
+        });
+        expect(onReply).toHaveBeenCalledWith(value);
+    });
+
+    it("opens the sheet after a 450 ms long press", async () => {
+        jest.useFakeTimers();
+        try {
+            const onOpenSheet = jest.fn();
+            const value = message({ id: "msg_long", text: "Hold me", can_reply: true });
+            await renderMessage(value, { onOpenSheet });
+            const swipe = screen.getByTestId("conversation-message-swipe-msg_long");
+            await act(async () => {
+                swipe.props.onStartShouldSetResponderCapture(swipeEvent(100, 300));
+                jest.advanceTimersByTime(LONG_PRESS_MS);
+            });
+            expect(onOpenSheet).toHaveBeenCalledWith(value);
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
+    it("does not start a swipe that touches the audio player bar", async () => {
+        const onReply = jest.fn();
+        const value = message({
+            id: "msg_audio_drag",
+            text: null,
+            can_reply: true,
+            attachments: [
+                {
+                    id: "att_audio",
+                    name: "voice.ogg",
+                    mime: "audio/ogg",
+                    size_bytes: 1200,
+                    url: null,
+                    kind: "audio",
+                    media_state: "ready",
+                    voice: true,
+                    duration_ms: 42000,
+                    transcription_status: "none",
+                },
+            ],
+        });
+        await renderMessage(value, { onReply });
+        const audio = screen.getByTestId("attachment-audio-section-att_audio");
+        const swipe = screen.getByTestId("conversation-message-swipe-msg_audio_drag");
+        await act(async () => {
+            swipe.props.onStartShouldSetResponderCapture(swipeEvent(100, 300));
+            audio.props.onTouchStart();
+            expect(swipe.props.onMoveShouldSetResponder(swipeEvent(200, 300))).toBe(false);
+            audio.props.onTouchEnd();
+        });
+        expect(onReply).not.toHaveBeenCalled();
     });
 });

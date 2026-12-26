@@ -9,9 +9,15 @@ const ZERO_INSETS: EdgeInsets = { top: 0, right: 0, bottom: 0, left: 0 };
 
 export type ConversationComposerSlotProps = {
     control: ConversationControl;
+    currentMemberId?: string | null;
+    isOwnerPersonalLine?: boolean;
 };
 
-export function ConversationComposerSlot({ control }: ConversationComposerSlotProps) {
+export function ConversationComposerSlot({
+    control,
+    currentMemberId = null,
+    isOwnerPersonalLine = false,
+}: ConversationComposerSlotProps) {
     const { tokens } = useTheme();
     const insets = useContext(SafeAreaInsetsContext) ?? ZERO_INSETS;
     return (
@@ -40,6 +46,11 @@ export function ConversationComposerSlot({ control }: ConversationComposerSlotPr
                 orgId={control.orgId}
                 conversationId={control.conversationId}
                 onUploadFile={control.uploadFile}
+                replyTarget={control.replyTarget}
+                onCancelReply={control.clearReplyTarget}
+                onReplyConsumed={control.consumeReplyTarget}
+                currentMemberId={currentMemberId}
+                isOwnerPersonalLine={isOwnerPersonalLine}
             />
         </View>
     );

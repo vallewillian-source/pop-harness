@@ -28,6 +28,7 @@ import {
 } from "../attachments";
 import { ReactionPill } from "../reactions";
 import { ReplyQuote } from "../reply/ReplyQuote";
+import { SwipeToReply } from "../reply/SwipeToReply";
 import { formatTimelineTime } from "./timelineRows";
 
 export type ReplyConversationMessage = Message & ReplyFields;
@@ -48,6 +49,7 @@ export type ConversationMessageItemProps = {
     currentMemberId?: string | null;
     isOwnerPersonalLine?: boolean;
     onReply?: (message: Message) => void;
+    onOpenSheet?: (message: ReplyConversationMessage) => void;
     onQuotePress?: (reply: MessageReply) => void;
     highlighted?: boolean;
     highlightOpacity?: Animated.Value | number;
@@ -73,6 +75,8 @@ export function ConversationMessageItem({
     locale,
     currentMemberId = null,
     isOwnerPersonalLine = false,
+    onReply,
+    onOpenSheet,
     onQuotePress,
     highlighted = false,
     highlightOpacity = 1,
@@ -155,6 +159,10 @@ export function ConversationMessageItem({
               : { uri: avatarUrl };
 
     const reply = message.reply ?? null;
+    const replyEnabled = message.can_reply === true && onReply !== undefined;
+    const canCopy = rawText !== "";
+    const sheetAvailable = onOpenSheet !== undefined && (replyEnabled || canCopy);
+    const openSheet = sheetAvailable ? () => onOpenSheet?.(message) : undefined;
 
     return (
         <View
@@ -182,6 +190,13 @@ export function ConversationMessageItem({
                     }}
                 />
             ) : null}
+            <SwipeToReply
+                testID={`conversation-message-swipe-${message.id}`}
+                enabled={replyEnabled}
+                onReply={replyEnabled ? () => onReply?.(message) : undefined}
+                onLongPress={openSheet}
+                alignRight={alignRight}
+            >
             <View
                 testID={`conversation-message-container-${message.id}`}
                 style={{
@@ -194,6 +209,21 @@ export function ConversationMessageItem({
             >
                 <View
                     testID={`conversation-message-bubble-${message.id}`}
+                    accessibilityActions={
+                        replyEnabled
+                            ? [{ name: "reply", label: translate("conversation.reply.action") }]
+                            : undefined
+                    }
+                    onAccessibilityAction={
+                        replyEnabled
+                            ? (event) => {
+                                  const actionName = (
+                                      event.nativeEvent as { actionName?: string }
+                                  ).actionName;
+                                  if (actionName === "reply") onReply?.(message);
+                              }
+                            : undefined
+                    }
                     onLayout={
                         hasAttachments
                             ? (event) => {
@@ -354,6 +384,7 @@ export function ConversationMessageItem({
                     />
                 ) : null}
             </View>
+            </SwipeToReply>
         </View>
     );
 }
