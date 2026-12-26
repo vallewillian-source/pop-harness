@@ -1382,7 +1382,7 @@ async fn multipart_outgoing_media_types_with_quote_match_bytes() {
 }
 
 #[tokio::test]
-async fn integration_sends_text_and_files_with_quote_while_capability_stays_false() {
+async fn integration_sends_text_and_files_with_quote_and_declares_reply() {
     let dir = TempDir::new("integration");
     let _ = dir.write("doc.pdf", FILE_BYTES);
     let (url, received) = server(vec![
@@ -1394,7 +1394,7 @@ async fn integration_sends_text_and_files_with_quote_while_capability_stays_fals
     ]);
     let channel = channel(&url, dir.path());
     let manifest = channel.manifest().expect("manifest");
-    assert!(!manifest.capabilities.reply);
+    assert!(manifest.capabilities.reply);
 
     let mut text_reply = reply(ReplyKind::Text);
     text_reply.text = Some("the quoted text".to_owned());

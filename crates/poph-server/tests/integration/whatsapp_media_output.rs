@@ -8,11 +8,11 @@ use std::time::{Duration, Instant, SystemTime};
 use axum::Json;
 use axum::Router;
 use axum::extract::{Path as AxumPath, State};
-use axum::http::HeaderMap;
 use axum::http::header::CONTENT_TYPE;
-use axum::routing::post;
+use axum::http::{HeaderMap, StatusCode};
+use axum::routing::{get, post};
 use base64::Engine as _;
-use evolution_multipart::evolution_body;
+use evolution_multipart::{SendOutcome, evolution_body, owner_phone_body, simulate_send};
 use futures::StreamExt;
 use poph_agent::Backoff;
 use poph_evolution::{ATTACHMENT_CAP, ConfigEvolution, EvolutionClient, SECRET_HEADER};
@@ -24,10 +24,13 @@ use poph_server::whatsapp_output::{
     CONFIRMATION_WINDOW, UNCONFIRMED_REASON, WhatsAppOutput, WhatsAppOutputOptions,
 };
 use poph_store::{
-    NewAgent, NewConversation, NewOrg, NewOutboxItem, OutboxItem, OutboxLane, OutboxState, Store,
-    awaits_confirmation,
+    HumanMessage, HumanMessageOutcome, NewAgent, NewAttachmentFile, NewChannelInboxItem,
+    NewConversation, NewHumanFile, NewOrg, NewOutboxItem, OutboxItem, OutboxLane, OutboxState,
+    ReplyDelivery, Store, awaits_confirmation,
 };
-use poph_types::{AgentId, ConversationId, HarnessConfig, IntegrationId, OrgId, Secret, TurnId};
+use poph_types::{
+    AgentId, ConversationId, HarnessConfig, IntegrationId, MessageId, OrgId, Secret, TurnId,
+};
 use reqwest::Client;
 use serde_json::{Value, json};
 use tokio::sync::Notify;
@@ -35,6 +38,7 @@ use tokio::sync::Notify;
 const KEY: &str = "chave-evo-midia-saida";
 const SECRET: &str = "segredo-webhook-midia-saida";
 const INSTANCE: &str = "loja";
+const OWNER_JID: &str = "5511000000002@s.whatsapp.net";
 const PHONE: &str = "5511999990100";
 
 const TRANSPARENT_PNG_BASE64: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
@@ -58,6 +62,8 @@ impl Gate {
 struct SendRecord {
     route: String,
     content_type: String,
+    status: u16,
+    quoted: Option<Value>,
     body: Value,
 }
 
@@ -67,12 +73,16 @@ struct FakeEvolution {
     gate: Option<Gate>,
 }
 
+async fn fetch_instances() -> Json<Value> {
+    Json(owner_phone_body(INSTANCE, OWNER_JID))
+}
+
 async fn evolution_handler(
     State(fake): State<FakeEvolution>,
     AxumPath((route, _instance)): AxumPath<(String, String)>,
     headers: HeaderMap,
     request: axum::extract::Request,
-) -> Json<Value> {
+) -> (StatusCode, Json<Value>) {
     const COLLECT_LIMIT: usize = 4 * 1024 * 1024;
     let mut collected = Vec::new();
     let mut stream = request.into_body().into_data_stream();
@@ -89,6 +99,11 @@ async fn evolution_handler(
     } else {
         Value::Null
     };
+    let outcome = if collected.len() < COLLECT_LIMIT {
+        simulate_send(&headers, &collected)
+    } else {
+        SendOutcome::WithoutQuote
+    };
     let content_type = headers
         .get(CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
@@ -102,17 +117,28 @@ async fn evolution_handler(
         sends.push(SendRecord {
             route: route.clone(),
             content_type,
+            status: outcome.status(),
+            quoted: outcome.quoted().cloned(),
             body,
         });
         sends.len()
     };
+    if let SendOutcome::Rejected { status, reason } = outcome {
+        return (
+            StatusCode::from_u16(status).expect("rejected status"),
+            Json(json!({"message": reason})),
+        );
+    }
     if route == "sendMedia"
         && let Some(gate) = fake.gate.clone()
     {
         gate.entered.notify_one();
         gate.release.notified().await;
     }
-    Json(json!({"key": {"id": format!("MSG-MEDIA-{position}")}}))
+    (
+        StatusCode::OK,
+        Json(json!({"key": {"id": format!("MSG-MEDIA-{position}")}})),
+    )
 }
 
 async fn start_fake_evolution(
@@ -124,6 +150,7 @@ async fn start_fake_evolution(
     };
     let router = Router::new()
         .route("/message/{route}/{instance}", post(evolution_handler))
+        .route("/instance/fetchInstances", get(fetch_instances))
         .with_state(fake.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
@@ -298,6 +325,116 @@ impl Harness {
             )
             .expect("enqueues the outbox item")
             .1
+    }
+
+    fn customer_message(
+        &self,
+        conversation: ConversationId,
+        external_id: &str,
+        text: &str,
+    ) -> MessageId {
+        let integration = self.channels[0].integration;
+        let event = json!({
+            "integration": integration.to_string(),
+            "external_id": external_id,
+            "peer": PHONE,
+            "sender": null,
+            "text": text,
+            "attachments": [],
+            "occurred_at": 1,
+            "metadata": {
+                "canal": "whatsapp",
+                "remote_jid": format!("{PHONE}@s.whatsapp.net"),
+                "from_me": false,
+                "grupo": false,
+                "instance": INSTANCE,
+            }
+        });
+        let received = self
+            .store
+            .inbox()
+            .receive_from_channel(
+                self.org,
+                NewChannelInboxItem {
+                    integration_id: integration,
+                    channel: "whatsapp".to_owned(),
+                    external_id: external_id.to_owned(),
+                    peer: PHONE.to_owned(),
+                    event_json: event.to_string(),
+                    text: text.to_owned(),
+                    attachments: Vec::new(),
+                    customer_name: Some("Ana".to_owned()),
+                },
+            )
+            .expect("receives the customer message");
+        assert_eq!(
+            received.message.conversation_id, conversation,
+            "the customer message lands in the conversation of the peer"
+        );
+        received.message.id
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn human_file(
+        &self,
+        conversation: ConversationId,
+        client_message_id: &str,
+        name: &str,
+        mime: &str,
+        bytes: &[u8],
+        caption: &str,
+        reply: Option<MessageId>,
+    ) -> HumanMessage {
+        let sha = format!(
+            "{:064x}",
+            bytes.len() + name.len() + client_message_id.len() + 1
+        );
+        let relative = format!("{}/{sha}", self.org);
+        let path = self.blobs.join(&relative);
+        fs::create_dir_all(path.parent().expect("blob parent")).expect("blob folder");
+        fs::write(&path, bytes).expect("writes the blob");
+        let outcome = self
+            .store
+            .messages()
+            .record_human_file(
+                self.org,
+                conversation,
+                NewHumanFile {
+                    client_message_id,
+                    author_id: "user:ana",
+                    author_name: "Ana",
+                    caption,
+                    file: NewAttachmentFile {
+                        name,
+                        mime,
+                        size_bytes: bytes.len() as u64,
+                        sha256: &sha,
+                        blob_path: &relative,
+                        extracted_text: None,
+                        extraction_status: "skipped",
+                    },
+                    stored_at: Some(self.store.now()),
+                },
+                reply,
+            )
+            .expect("records the human file");
+        match outcome {
+            HumanMessageOutcome::Stored(human) => *human,
+            other => panic!("expected stored human file, got {other:?}"),
+        }
+    }
+
+    fn delivery(
+        &self,
+        conversation: ConversationId,
+        message_id: MessageId,
+    ) -> Option<ReplyDelivery> {
+        self.store
+            .replies()
+            .load_for_messages(self.org, conversation, &[message_id])
+            .expect("loads the reply")
+            .get(&message_id)
+            .and_then(|reply| reply.delivery)
     }
 
     fn file_payload(
@@ -788,6 +925,135 @@ async fn transparent_png_is_composed_on_white_and_original_is_kept() {
         .filter(|name| name.starts_with(".prepared-"))
         .collect();
     assert!(leftovers.is_empty(), "temporary files left: {leftovers:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn media_file_reply_keeps_the_quote_when_the_png_is_prepared() {
+    let h = Harness::new(
+        "reply-png",
+        Duration::from_secs(10),
+        CONFIRMATION_WINDOW,
+        false,
+        true,
+    )
+    .await;
+    let conversation = h.conversation(PHONE);
+    let target = h.customer_message(conversation, "WA-TARGET-PNG", "customer original");
+    let original = transparent_png();
+    let reply = h.human_file(
+        conversation,
+        "reply-png-1",
+        "photo.png",
+        "image/png",
+        &original,
+        "look here",
+        Some(target),
+    );
+
+    let report = h
+        .output
+        .cycle_lane(OutboxLane::Media)
+        .await
+        .expect("media cycle");
+
+    assert_eq!(report.sent, 1, "{report:?}");
+    assert_eq!(h.state(&reply.outbox).state, OutboxState::Sent);
+    let sends = h.sends();
+    assert_eq!(sends.len(), 1);
+    assert_eq!(sends[0].route, "sendMedia");
+    assert_eq!(sends[0].status, 200);
+    assert!(
+        sends[0].content_type.starts_with("multipart/form-data"),
+        "{}",
+        sends[0].content_type
+    );
+    let quoted = sends[0]
+        .quoted
+        .as_ref()
+        .expect("the simulator accepted the quote");
+    assert_eq!(quoted["key"]["id"], "WA-TARGET-PNG");
+    assert_eq!(
+        quoted["key"]["remoteJid"],
+        format!("{PHONE}@s.whatsapp.net")
+    );
+    assert_eq!(
+        quoted["key"]["participant"],
+        format!("{PHONE}@s.whatsapp.net")
+    );
+    assert_eq!(quoted["message"]["conversation"], "customer original");
+    assert_eq!(sends[0].body["fileName"], "photo.jpg");
+    assert_eq!(sends[0].body["mimetype"], "image/jpeg");
+    assert!(sends[0].body.get("quoted").is_none());
+    assert_eq!(
+        sends[0].body["quoted[key][id]"], "WA-TARGET-PNG",
+        "the quote travels in nested fields"
+    );
+    let keys: Vec<&String> = sends[0]
+        .body
+        .as_object()
+        .expect("multipart fields")
+        .keys()
+        .collect();
+    assert!(
+        keys.iter()
+            .all(|key| !key.to_ascii_lowercase().contains("fromme")),
+        "{keys:?}"
+    );
+    let encoded = sends[0].body["media"].as_str().expect("multipart media");
+    let sent = base64::engine::general_purpose::STANDARD
+        .decode(encoded)
+        .expect("decodes media");
+    assert!(sent.starts_with(&[0xff, 0xd8]), "JPEG bytes");
+    assert_eq!(
+        h.delivery(conversation, reply.message.id),
+        Some(ReplyDelivery::Sent)
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn media_send_without_reply_has_no_quoted_fields() {
+    let h = Harness::new(
+        "plain-media",
+        Duration::from_secs(10),
+        CONFIRMATION_WINDOW,
+        false,
+        false,
+    )
+    .await;
+    let conversation = h.conversation(PHONE);
+    let (_, payload) = h.file_payload(
+        "manual.pdf",
+        "application/pdf",
+        b"%PDF-1.4\n%%EOF\n",
+        &"9".repeat(64),
+        None,
+    );
+    let item = h.enqueue(conversation, 0, "file", payload);
+
+    let report = h
+        .output
+        .cycle_lane(OutboxLane::Media)
+        .await
+        .expect("media cycle");
+
+    assert_eq!(report.sent, 1, "{report:?}");
+    assert_eq!(h.state(&item).state, OutboxState::Sent);
+    let sends = h.sends();
+    assert_eq!(sends.len(), 1);
+    assert_eq!(sends[0].status, 200);
+    assert!(sends[0].quoted.is_none());
+    assert_eq!(sends[0].body["mediatype"], "document");
+    assert_eq!(sends[0].body["fileName"], "manual.pdf");
+    let keys: Vec<&String> = sends[0]
+        .body
+        .as_object()
+        .expect("multipart fields")
+        .keys()
+        .collect();
+    assert!(
+        keys.iter().all(|key| !key.starts_with("quoted")),
+        "plain media carries no quoted fields: {keys:?}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]

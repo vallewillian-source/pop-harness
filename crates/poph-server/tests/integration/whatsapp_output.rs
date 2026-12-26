@@ -12,21 +12,26 @@ use axum::Router;
 use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
-use axum::routing::post;
-use evolution_multipart::evolution_body;
+use axum::routing::{get, post};
+use evolution_multipart::{SendOutcome, evolution_body, owner_phone_body, simulate_send};
 use poph_agent::Backoff;
 use poph_evolution::{ATTACHMENT_CAP, ConfigEvolution, EvolutionClient};
 use poph_server::evolution::{EvolutionChannel, EvolutionRuntime, WhatsAppResolver};
 use poph_server::whatsapp_output::{WhatsAppOutput, WhatsAppOutputOptions};
 use poph_store::{
-    NewAgent, NewConversation, NewOrg, NewOutboxItem, OutboxItem, OutboxState, Store,
+    HumanMessage, HumanMessageOutcome, NewAgent, NewAttachmentFile, NewChannelInboxItem,
+    NewConversation, NewHumanFile, NewHumanMessage, NewOrg, NewOutboxItem, OutboxItem, OutboxState,
+    ReplyDelivery, Store,
 };
-use poph_types::{ConversationId, HarnessConfig, IntegrationId, OrgId, Secret, TurnId};
+use poph_types::{ConversationId, HarnessConfig, IntegrationId, MessageId, OrgId, Secret, TurnId};
 use serde_json::{Value, json};
 
 const KEY: &str = "chave-evo-saida-26c-teste";
 const PHONE: &str = "5511999990000";
+const OWNER_JID: &str = "5511000000001@s.whatsapp.net";
 const CAP: u64 = ATTACHMENT_CAP;
+
+static BLOB_SEQUENCE: AtomicUsize = AtomicUsize::new(0);
 
 fn captured_logs() -> Arc<Mutex<Vec<u8>>> {
     crate::common::logs::captured_debug()
@@ -36,6 +41,8 @@ fn captured_logs() -> Arc<Mutex<Vec<u8>>> {
 struct Record {
     path: String,
     apikey: Option<String>,
+    status: u16,
+    quoted: Option<Value>,
     body: Value,
 }
 
@@ -46,29 +53,46 @@ struct FakeEvolution {
     calls: Arc<AtomicUsize>,
 }
 
+async fn fetch_instances() -> Json<Value> {
+    Json(owner_phone_body("loja", OWNER_JID))
+}
+
 async fn send_fake(
     State(evo): State<FakeEvolution>,
     Path(instance): Path<String>,
     headers: HeaderMap,
-    body: Bytes,
+    raw: Bytes,
 ) -> (StatusCode, Json<Value>) {
-    let body = evolution_body(&headers, &body);
+    let body = evolution_body(&headers, &raw);
+    let outcome = simulate_send(&headers, &raw);
     evo.calls.fetch_add(1, Ordering::SeqCst);
     let apikey = headers
         .get("apikey")
         .and_then(|value| value.to_str().ok())
         .map(str::to_owned);
-    evo.records.lock().unwrap().push(Record {
-        path: format!("instancia={instance}"),
-        apikey,
-        body,
-    });
+    let position = {
+        let mut records = evo.records.lock().unwrap();
+        records.push(Record {
+            path: format!("instancia={instance}"),
+            apikey,
+            status: outcome.status(),
+            quoted: outcome.quoted().cloned(),
+            body,
+        });
+        records.len()
+    };
+    if let SendOutcome::Rejected { status, reason } = outcome {
+        return (
+            StatusCode::from_u16(status).expect("rejected status"),
+            Json(json!({"message": reason})),
+        );
+    }
     let (status, response) = evo
         .script
         .lock()
         .unwrap()
         .pop_front()
-        .unwrap_or((200, json!({"key": {"id": "MSG-SAIDA-1"}})));
+        .unwrap_or((200, json!({"key": {"id": format!("MSG-SAIDA-{position}")}})));
     (
         StatusCode::from_u16(status).expect("script status"),
         Json(response),
@@ -86,6 +110,7 @@ async fn start_fake_evolution(
     let router = Router::new()
         .route("/message/sendText/{instance}", post(send_fake))
         .route("/message/sendMedia/{instance}", post(send_fake))
+        .route("/instance/fetchInstances", get(fetch_instances))
         .with_state(evo.clone());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
@@ -314,6 +339,159 @@ impl Scenario {
         fs::create_dir_all(path.parent().unwrap()).expect("pasta do blob");
         fs::write(&path, bytes).expect("grava o blob");
         relative
+    }
+
+    fn integration(&self) -> IntegrationId {
+        self.store
+            .conversations()
+            .get(self.org, self.wa_conversation)
+            .expect("reads the WhatsApp conversation")
+            .integration_id
+            .expect("the WhatsApp conversation has an integration")
+    }
+
+    fn customer_message(&self, external_id: &str, text: &str) -> MessageId {
+        let peer = PHONE;
+        let integration = self.integration();
+        let event = json!({
+            "integration": integration.to_string(),
+            "external_id": external_id,
+            "peer": peer,
+            "sender": null,
+            "text": text,
+            "attachments": [],
+            "occurred_at": 1,
+            "metadata": {
+                "canal": "whatsapp",
+                "remote_jid": format!("{peer}@s.whatsapp.net"),
+                "from_me": false,
+                "grupo": false,
+                "instance": "loja",
+            }
+        });
+        self.store
+            .inbox()
+            .receive_from_channel(
+                self.org,
+                NewChannelInboxItem {
+                    integration_id: integration,
+                    channel: "whatsapp".to_owned(),
+                    external_id: external_id.to_owned(),
+                    peer: peer.to_owned(),
+                    event_json: event.to_string(),
+                    text: text.to_owned(),
+                    attachments: Vec::new(),
+                    customer_name: Some("Ana".to_owned()),
+                },
+            )
+            .expect("receives the customer message")
+            .message
+            .id
+    }
+
+    fn human_message(
+        &self,
+        client_message_id: &str,
+        text: &str,
+        reply: Option<MessageId>,
+    ) -> HumanMessage {
+        let sent = format!("**[Ana]**:\n{text}");
+        let outcome = self
+            .store
+            .messages()
+            .register_response_human_message(
+                self.org,
+                self.wa_conversation,
+                NewHumanMessage {
+                    client_message_id,
+                    raw_text: text,
+                    sent_text: &sent,
+                    author_id: "user:ana",
+                    author_name: "Ana",
+                    attachment_ids: &[],
+                },
+                reply,
+            )
+            .expect("registers the human message");
+        match outcome {
+            HumanMessageOutcome::Stored(human) => *human,
+            other => panic!("expected stored human message, got {other:?}"),
+        }
+    }
+
+    fn human_file(
+        &self,
+        client_message_id: &str,
+        name: &str,
+        mime: &str,
+        bytes: &[u8],
+        caption: &str,
+        reply: Option<MessageId>,
+    ) -> HumanMessage {
+        let sha = format!("{:064x}", BLOB_SEQUENCE.fetch_add(1, Ordering::SeqCst) + 1);
+        let relative = self.write_blob(&sha, bytes);
+        let outcome = self
+            .store
+            .messages()
+            .record_human_file(
+                self.org,
+                self.wa_conversation,
+                NewHumanFile {
+                    client_message_id,
+                    author_id: "user:ana",
+                    author_name: "Ana",
+                    caption,
+                    file: NewAttachmentFile {
+                        name,
+                        mime,
+                        size_bytes: bytes.len() as u64,
+                        sha256: &sha,
+                        blob_path: &relative,
+                        extracted_text: None,
+                        extraction_status: "skipped",
+                    },
+                    stored_at: Some(self.store.now()),
+                },
+                reply,
+            )
+            .expect("records the human file");
+        match outcome {
+            HumanMessageOutcome::Stored(human) => *human,
+            other => panic!("expected stored human file, got {other:?}"),
+        }
+    }
+
+    fn set_attachment_kind(&self, message_id: MessageId, kind: &str) {
+        let conn = rusqlite::Connection::open(self.store.harness_path()).expect("opens sqlite");
+        conn.execute(
+            "UPDATE attachments SET kind = ?3 WHERE org_id = ?1 AND message_id = ?2",
+            rusqlite::params![self.org.to_string(), message_id.to_string(), kind],
+        )
+        .expect("updates the attachment kind");
+    }
+
+    fn delivery(&self, message_id: MessageId) -> Option<ReplyDelivery> {
+        self.store
+            .replies()
+            .load_for_messages(self.org, self.wa_conversation, &[message_id])
+            .expect("loads the reply")
+            .get(&message_id)
+            .and_then(|reply| reply.delivery)
+    }
+
+    fn message_updated_payloads(&self, message_id: MessageId) -> Vec<Value> {
+        let wanted = message_id.to_string();
+        self.store
+            .org_events()
+            .list_since(self.org, None, 1000)
+            .expect("lists org events")
+            .into_iter()
+            .filter(|event| event.kind == "message.updated")
+            .map(|event| serde_json::from_str::<Value>(&event.payload).expect("event payload"))
+            .filter(|payload| {
+                payload.get("message_id").and_then(Value::as_str) == Some(wanted.as_str())
+            })
+            .collect()
     }
 }
 
@@ -988,6 +1166,518 @@ async fn channel_created_after_output_built_gets_pending_reply_sent() {
 
     evo_task.abort();
     let _ = fs::remove_dir_all(&folder);
+}
+
+#[tokio::test]
+async fn text_reply_sends_quote_and_marks_delivery_sent() {
+    let scenario = Scenario::new("reply-text", Instance::Normal, vec![]).await;
+    let target = scenario.customer_message("WA-TARGET-1", "customer original");
+    let reply = scenario.human_message("client-reply-1", "answer", Some(target));
+
+    let report = scenario.output.cycle().await.expect("cycle");
+
+    assert_eq!(report.sent, 1, "{report:?}");
+    assert_eq!(scenario.state(&reply.outbox).state, OutboxState::Sent);
+    let records = scenario.records();
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].status, 200);
+    let quoted = records[0]
+        .quoted
+        .as_ref()
+        .expect("the simulator accepted the quote");
+    assert_eq!(quoted["key"]["id"], "WA-TARGET-1");
+    assert_eq!(
+        quoted["key"]["remoteJid"],
+        format!("{PHONE}@s.whatsapp.net")
+    );
+    assert_eq!(
+        quoted["key"]["participant"],
+        format!("{PHONE}@s.whatsapp.net")
+    );
+    assert!(quoted["key"].get("fromMe").is_none());
+    assert_eq!(quoted["message"]["conversation"], "customer original");
+    assert_eq!(
+        scenario.delivery(reply.message.id),
+        Some(ReplyDelivery::Sent)
+    );
+    let updated = scenario.message_updated_payloads(reply.message.id);
+    assert_eq!(updated.len(), 1, "{updated:?}");
+    assert_eq!(updated[0].as_object().expect("object").len(), 1);
+    assert_eq!(
+        updated[0],
+        json!({"message_id": reply.message.id.to_string()})
+    );
+}
+
+#[tokio::test]
+async fn quote_text_is_what_was_sent_with_the_attendant_prefix() {
+    let scenario = Scenario::new("reply-prefix", Instance::Normal, vec![]).await;
+    let original = scenario.human_message("client-original", "local answer", None);
+    scenario.output.cycle().await.expect("first cycle");
+    assert_eq!(scenario.state(&original.outbox).state, OutboxState::Sent);
+    let first_id = scenario
+        .store
+        .outbox()
+        .external_id(scenario.org, original.outbox.id)
+        .expect("reads the external id")
+        .expect("the first send has an id");
+    assert_eq!(first_id, "MSG-SAIDA-1");
+
+    let reply = scenario.human_message(
+        "client-reply-own",
+        "reply to own",
+        Some(original.message.id),
+    );
+    let report = scenario.output.cycle().await.expect("second cycle");
+
+    assert_eq!(report.sent, 1, "{report:?}");
+    let records = scenario.records();
+    assert_eq!(records.len(), 2);
+    assert!(records[0].body.get("quoted").is_none());
+    assert_eq!(records[1].status, 200);
+    let quoted = records[1]
+        .quoted
+        .as_ref()
+        .expect("the simulator accepted the quote");
+    assert_eq!(quoted["key"]["id"], first_id);
+    assert_eq!(quoted["key"]["participant"], OWNER_JID);
+    assert_eq!(
+        quoted["message"]["conversation"],
+        "**[Ana]**:\nlocal answer"
+    );
+    assert!(records[1].body["quoted"]["key"].get("fromMe").is_none());
+    assert_eq!(
+        scenario.delivery(reply.message.id),
+        Some(ReplyDelivery::Sent)
+    );
+}
+
+#[tokio::test]
+async fn reply_to_message_still_in_queue_resolves_its_address_when_sending() {
+    let scenario = Scenario::new(
+        "reply-queued",
+        Instance::Normal,
+        vec![
+            (200, json!({"key": {"id": "MSG-ORIGINAL-1"}})),
+            (200, json!({"key": {"id": "MSG-REPLY-2"}})),
+        ],
+    )
+    .await;
+    let original = scenario.human_message("client-orig-queue", "first message", None);
+    let reply = scenario.human_message("client-reply-queue", "answer", Some(original.message.id));
+    assert!(
+        scenario
+            .store
+            .outbox()
+            .blocked_by_earlier(scenario.org, reply.outbox.id)
+            .expect("checks queue order")
+    );
+    assert!(
+        !scenario
+            .store
+            .outbox()
+            .blocked_by_earlier(scenario.org, original.outbox.id)
+            .expect("checks queue order")
+    );
+
+    let report = scenario.output.cycle().await.expect("cycle");
+
+    assert_eq!(report.sent, 2, "{report:?}");
+    let records = scenario.records();
+    assert_eq!(records.len(), 2);
+    assert!(records[0].body.get("quoted").is_none());
+    assert_eq!(records[0].status, 200);
+    assert_eq!(
+        scenario
+            .store
+            .outbox()
+            .external_id(scenario.org, original.outbox.id)
+            .expect("reads original id")
+            .as_deref(),
+        Some("MSG-ORIGINAL-1")
+    );
+    let quoted = records[1]
+        .quoted
+        .as_ref()
+        .expect("the simulator accepted the quote");
+    assert_eq!(quoted["key"]["id"], "MSG-ORIGINAL-1");
+    assert_eq!(
+        quoted["message"]["conversation"],
+        "**[Ana]**:\nfirst message"
+    );
+    assert_eq!(
+        scenario.delivery(reply.message.id),
+        Some(ReplyDelivery::Sent)
+    );
+}
+
+#[tokio::test]
+async fn reply_to_previous_failure_sends_without_quote_and_marks_skipped() {
+    let scenario = Scenario::new(
+        "reply-failed-target",
+        Instance::Normal,
+        vec![(400, json!({"message": "invalid number"}))],
+    )
+    .await;
+    let original = scenario.human_message("client-orig-failed", "will fail", None);
+    let reply = scenario.human_message("client-reply-failed", "answer", Some(original.message.id));
+
+    let report = scenario.output.cycle().await.expect("cycle");
+
+    assert_eq!(report.permanent_failures, 1, "{report:?}");
+    assert_eq!(report.sent, 1, "{report:?}");
+    assert_eq!(scenario.state(&original.outbox).state, OutboxState::Failed);
+    assert_eq!(scenario.state(&reply.outbox).state, OutboxState::Sent);
+    let records = scenario.records();
+    assert_eq!(records.len(), 2);
+    assert_eq!(records[1].status, 200);
+    assert!(records[1].quoted.is_none());
+    assert!(records[1].body.get("quoted").is_none());
+    assert_eq!(
+        scenario.delivery(reply.message.id),
+        Some(ReplyDelivery::Skipped)
+    );
+    let updated = scenario.message_updated_payloads(reply.message.id);
+    assert_eq!(
+        updated,
+        vec![json!({"message_id": reply.message.id.to_string()})]
+    );
+}
+
+#[tokio::test]
+async fn transient_failure_retry_resolves_the_quote_again() {
+    let scenario = Scenario::new(
+        "reply-retry",
+        Instance::Normal,
+        vec![(500, json!({"message": "unavailable"}))],
+    )
+    .await;
+    let target = scenario.customer_message("WA-TARGET-RETRY", "customer original");
+    let reply = scenario.human_message("client-reply-retry", "answer", Some(target));
+
+    let first = scenario.output.cycle().await.expect("first cycle");
+
+    assert_eq!(first.transient_failures, 1, "{first:?}");
+    assert_eq!(scenario.state(&reply.outbox).state, OutboxState::Sending);
+    assert_eq!(
+        scenario.delivery(reply.message.id),
+        Some(ReplyDelivery::Pending)
+    );
+    assert!(
+        scenario
+            .message_updated_payloads(reply.message.id)
+            .is_empty()
+    );
+    let records = scenario.records();
+    assert_eq!(records.len(), 1);
+    assert!(records[0].quoted.is_some());
+
+    tokio::time::sleep(Duration::from_millis(30)).await;
+    let second = scenario.output.cycle().await.expect("second cycle");
+
+    assert_eq!(second.sent, 1, "{second:?}");
+    assert_eq!(scenario.state(&reply.outbox).state, OutboxState::Sent);
+    assert_eq!(
+        scenario.delivery(reply.message.id),
+        Some(ReplyDelivery::Sent)
+    );
+    let records = scenario.records();
+    assert_eq!(records.len(), 2);
+    let quoted = records[1]
+        .quoted
+        .as_ref()
+        .expect("the retry keeps the quote");
+    assert_eq!(quoted["key"]["id"], "WA-TARGET-RETRY");
+    assert_eq!(quoted["message"]["conversation"], "customer original");
+    assert_eq!(
+        scenario.message_updated_payloads(reply.message.id),
+        vec![json!({"message_id": reply.message.id.to_string()})]
+    );
+}
+
+#[tokio::test]
+async fn item_left_sending_by_a_crash_still_quotes_on_retry() {
+    let scenario = Scenario::new("reply-crash", Instance::Normal, vec![]).await;
+    let target = scenario.customer_message("WA-TARGET-CRASH", "customer original");
+    let reply = scenario.human_message("client-reply-crash", "answer", Some(target));
+    scenario
+        .store
+        .outbox()
+        .start_send(scenario.org, reply.outbox.id)
+        .expect("marks the item as sending");
+    assert_eq!(
+        scenario.delivery(reply.message.id),
+        Some(ReplyDelivery::Pending)
+    );
+
+    let report = scenario.output.cycle().await.expect("cycle");
+
+    assert_eq!(report.sent, 1, "{report:?}");
+    let records = scenario.records();
+    let quoted = records[0]
+        .quoted
+        .as_ref()
+        .expect("the retry keeps the quote");
+    assert_eq!(quoted["key"]["id"], "WA-TARGET-CRASH");
+    assert_eq!(
+        scenario.delivery(reply.message.id),
+        Some(ReplyDelivery::Sent)
+    );
+}
+
+#[tokio::test]
+async fn split_text_parts_only_the_first_carries_the_quote() {
+    let scenario = Scenario::new("reply-split", Instance::Normal, vec![]).await;
+    let target = scenario.customer_message("WA-TARGET-SPLIT", "customer original");
+    let reply = scenario.human_message("client-reply-split", "first part", Some(target));
+    let (_, second) = scenario
+        .store
+        .outbox()
+        .enqueue(
+            scenario.org,
+            NewOutboxItem {
+                conversation_id: scenario.wa_conversation,
+                turn_id: reply.outbox.turn_id,
+                seq: reply.outbox.seq + 1,
+                kind: "text".to_owned(),
+                content_json: json!({"text": "second part"}).to_string(),
+            },
+        )
+        .expect("queues the second part");
+
+    let report = scenario.output.cycle().await.expect("cycle");
+
+    assert_eq!(report.sent, 2, "{report:?}");
+    assert_eq!(scenario.state(&reply.outbox).state, OutboxState::Sent);
+    assert_eq!(scenario.state(&second).state, OutboxState::Sent);
+    let records = scenario.records();
+    assert_eq!(records.len(), 2);
+    let quoted = records[0].quoted.as_ref().expect("the first part quotes");
+    assert_eq!(quoted["key"]["id"], "WA-TARGET-SPLIT");
+    assert!(records[1].quoted.is_none());
+    assert!(records[1].body.get("quoted").is_none());
+    assert!(
+        records[1].body["text"]
+            .as_str()
+            .is_some_and(|text| text.contains("second part"))
+    );
+    assert_eq!(
+        scenario.delivery(reply.message.id),
+        Some(ReplyDelivery::Sent)
+    );
+    assert_eq!(
+        scenario.message_updated_payloads(reply.message.id),
+        vec![json!({"message_id": reply.message.id.to_string()})]
+    );
+}
+
+#[tokio::test]
+async fn text_reply_quotes_each_media_kind_from_the_queue() {
+    struct Case {
+        kind: &'static str,
+        name: &'static str,
+        mime: &'static str,
+        message_key: &'static str,
+    }
+    let cases = [
+        Case {
+            kind: "text",
+            name: "",
+            mime: "",
+            message_key: "conversation",
+        },
+        Case {
+            kind: "image",
+            name: "photo.png",
+            mime: "image/png",
+            message_key: "imageMessage",
+        },
+        Case {
+            kind: "video",
+            name: "clip.mp4",
+            mime: "video/mp4",
+            message_key: "videoMessage",
+        },
+        Case {
+            kind: "audio",
+            name: "voice.ogg",
+            mime: "audio/ogg",
+            message_key: "audioMessage",
+        },
+        Case {
+            kind: "document",
+            name: "manual.pdf",
+            mime: "application/pdf",
+            message_key: "documentMessage",
+        },
+        Case {
+            kind: "sticker",
+            name: "sticker.webp",
+            mime: "image/webp",
+            message_key: "stickerMessage",
+        },
+    ];
+    for case in cases {
+        let scenario =
+            Scenario::new(&format!("quote-{}", case.kind), Instance::Normal, vec![]).await;
+        let original = if case.kind == "text" {
+            scenario.human_message("orig-text", "local text", None)
+        } else {
+            let original = scenario.human_file(
+                &format!("orig-{}", case.kind),
+                case.name,
+                case.mime,
+                b"opaque media bytes",
+                "original caption",
+                None,
+            );
+            if case.kind == "sticker" {
+                scenario.set_attachment_kind(original.message.id, "sticker");
+            }
+            original
+        };
+        let reply = scenario.human_message(
+            &format!("reply-{}", case.kind),
+            "the answer",
+            Some(original.message.id),
+        );
+
+        let report = scenario.output.cycle().await.expect("cycle");
+
+        assert_eq!(report.sent, 2, "{}: {report:?}", case.kind);
+        let records = scenario.records();
+        assert_eq!(records.len(), 2, "{}", case.kind);
+        assert_eq!(records[0].status, 200, "{}", case.kind);
+        assert!(records[0].quoted.is_none(), "{}", case.kind);
+        assert_eq!(records[1].status, 200, "{}", case.kind);
+        let quoted = records[1]
+            .quoted
+            .as_ref()
+            .unwrap_or_else(|| panic!("{}: the reply must quote", case.kind));
+        assert_eq!(quoted["key"]["id"], "MSG-SAIDA-1", "{}", case.kind);
+        assert!(
+            quoted["message"].get(case.message_key).is_some(),
+            "{}: expected {} in {quoted}",
+            case.kind,
+            case.message_key
+        );
+        assert_eq!(
+            scenario.delivery(reply.message.id),
+            Some(ReplyDelivery::Sent),
+            "{}",
+            case.kind
+        );
+    }
+}
+
+#[tokio::test]
+async fn file_reply_sends_the_quote_in_multipart_for_each_media_type() {
+    let scenario = Scenario::new("reply-media-out", Instance::Normal, vec![]).await;
+    let target = scenario.customer_message("WA-TARGET-MEDIA-OUT", "customer original");
+    let cases = [
+        ("img", "photo.png", "image/png", b"not-a-png".as_slice()),
+        ("vid", "clip.mp4", "video/mp4", b"mp4-bytes".as_slice()),
+        ("aud", "voice.ogg", "audio/ogg", b"ogg-bytes".as_slice()),
+        (
+            "doc",
+            "manual.pdf",
+            "application/pdf",
+            b"%PDF-1.4 test".as_slice(),
+        ),
+        (
+            "sticker",
+            "sticker.webp",
+            "image/webp",
+            b"webp-bytes".as_slice(),
+        ),
+    ];
+    let mut replies = Vec::new();
+    for (index, (label, name, mime, bytes)) in cases.iter().enumerate() {
+        replies.push((
+            *name,
+            scenario.human_file(
+                &format!("reply-file-{index}"),
+                name,
+                mime,
+                bytes,
+                &format!("caption {label}"),
+                Some(target),
+            ),
+        ));
+    }
+
+    let report = scenario.output.cycle().await.expect("cycle");
+
+    assert_eq!(report.sent, cases.len() as u32, "{report:?}");
+    let records = scenario.records();
+    assert_eq!(records.len(), cases.len());
+    for (name, reply) in &replies {
+        let record = records
+            .iter()
+            .find(|record| record.body["fileName"] == *name)
+            .unwrap_or_else(|| panic!("missing send for {name}"));
+        assert_eq!(record.status, 200, "{name}");
+        let quoted = record
+            .quoted
+            .as_ref()
+            .unwrap_or_else(|| panic!("{name}: the multipart reply must quote"));
+        assert_eq!(quoted["key"]["id"], "WA-TARGET-MEDIA-OUT", "{name}");
+        assert_eq!(
+            quoted["message"]["conversation"], "customer original",
+            "{name}"
+        );
+        assert!(record.body.get("quoted").is_none(), "{name}");
+        let keys: Vec<&String> = record
+            .body
+            .as_object()
+            .expect("multipart fields")
+            .keys()
+            .collect();
+        assert!(
+            keys.iter()
+                .all(|key| !key.to_ascii_lowercase().contains("fromme")),
+            "{name}: {keys:?}"
+        );
+        assert_eq!(
+            record.body["quoted[key][id]"], "WA-TARGET-MEDIA-OUT",
+            "{name}"
+        );
+        assert_eq!(
+            record.body["quoted[key][remoteJid]"],
+            format!("{PHONE}@s.whatsapp.net"),
+            "{name}"
+        );
+        assert_eq!(
+            record.body["quoted[key][participant]"],
+            format!("{PHONE}@s.whatsapp.net"),
+            "{name}"
+        );
+        assert_eq!(
+            record.body["quoted[message][conversation]"], "customer original",
+            "{name}"
+        );
+        assert_eq!(
+            scenario.delivery(reply.message.id),
+            Some(ReplyDelivery::Sent),
+            "{name}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn send_without_reply_keeps_the_same_body() {
+    let scenario = Scenario::new("plain-body", Instance::Normal, vec![]).await;
+    scenario.text("plain message");
+
+    scenario.output.cycle().await.expect("cycle");
+
+    let records = scenario.records();
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].status, 200);
+    assert_eq!(
+        records[0].body,
+        json!({"number": PHONE, "text": "plain message"})
+    );
 }
 
 #[tokio::test]

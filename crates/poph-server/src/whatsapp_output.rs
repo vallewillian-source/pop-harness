@@ -8,11 +8,14 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use poph_agent::Backoff;
 use poph_agent::entry_output::SendFailure;
-use poph_agent::queue_integration::{command_item, idempotency_key};
+use poph_agent::queue_integration::{
+    OutboundCitation, command_item_with_reply, idempotency_key, outbound_citation,
+};
 use poph_evolution::{AttachmentSource, DiskBlobs, WhatsAppEvolution};
 use poph_files::FileConfig;
 use poph_store::{
-    OutboxItem, OutboxLane, Store, StoreError, awaiting_confirmation_deadline, awaits_confirmation,
+    OutboxItem, OutboxLane, ReplyDelivery, Store, StoreError, awaiting_confirmation_deadline,
+    awaits_confirmation,
 };
 use poph_types::{OrgId, OutboundCommand, OutboxId, SendFile};
 
@@ -370,7 +373,15 @@ impl WhatsAppOutput {
             );
             return Ok(());
         };
-        let command = match command_item(&item, &peer, &idempotency_key(&item)) {
+        let citation = if matches!(item.kind.as_str(), "text" | "file") {
+            outbound_citation(&self.store, org, &item)?
+        } else {
+            None
+        };
+        let reply = citation
+            .as_ref()
+            .and_then(|citation| citation.reply.clone());
+        let command = match command_item_with_reply(&item, &peer, &idempotency_key(&item), reply) {
             Ok(command) => command,
             Err(failure) => {
                 self.store
@@ -393,7 +404,7 @@ impl WhatsAppOutput {
         let command = match command {
             OutboundCommand::File(file) => {
                 return self
-                    .process_media(org, item, channel, file, attempt, report)
+                    .process_media(org, item, channel, file, attempt, citation, report)
                     .await;
             }
             other => other,
@@ -401,7 +412,15 @@ impl WhatsAppOutput {
 
         match channel.send_with_receipt(command).await {
             Ok(external_id) => {
-                self.record_sent(org, id, conversation_id, kind, external_id, report)?;
+                self.record_sent(
+                    org,
+                    id,
+                    conversation_id,
+                    kind,
+                    external_id,
+                    citation.as_ref(),
+                    report,
+                )?;
             }
             Err(error) if error.is_transient() => {
                 let failure = SendFailure::transient(error.to_string());
@@ -441,6 +460,7 @@ impl WhatsAppOutput {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn record_sent(
         &self,
         org: OrgId,
@@ -448,12 +468,33 @@ impl WhatsAppOutput {
         conversation_id: poph_types::ConversationId,
         kind: &'static str,
         external_id: Option<String>,
+        citation: Option<&OutboundCitation>,
         report: &mut WhatsAppOutputReport,
     ) -> Result<(), StoreError> {
         self.store
             .outbox()
             .confirm_send_with_id(org, id, external_id.as_deref())?;
         self.clear_retry(id);
+        if let Some(citation) = citation {
+            let delivery = if citation.reply.is_some() {
+                ReplyDelivery::Sent
+            } else {
+                ReplyDelivery::Skipped
+            };
+            if let Err(error) =
+                self.store
+                    .replies()
+                    .mark_delivery(org, citation.message_id, delivery)
+            {
+                tracing::warn!(
+                    target: "poph_server::saida_whatsapp",
+                    outbox_id = %id,
+                    conversation_id = %conversation_id,
+                    reason = %error,
+                    "WhatsApp outbox item sent, but the reply delivery could not be marked"
+                );
+            }
+        }
         report.sent += 1;
         tracing::info!(
             target: "poph_server::saida_whatsapp",
@@ -466,6 +507,7 @@ impl WhatsAppOutput {
         Ok(())
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn process_media(
         &self,
         org: OrgId,
@@ -473,6 +515,7 @@ impl WhatsAppOutput {
         channel: Arc<WhatsAppEvolution>,
         file: SendFile,
         attempt: u32,
+        citation: Option<OutboundCitation>,
         report: &mut WhatsAppOutputReport,
     ) -> Result<(), StoreError> {
         let id = item.id;
@@ -480,7 +523,15 @@ impl WhatsAppOutput {
         let kind = kind_label(&item.kind);
         match self.send_media(&channel, file, org).await {
             Ok(external_id) => {
-                self.record_sent(org, id, conversation_id, kind, external_id, report)?;
+                self.record_sent(
+                    org,
+                    id,
+                    conversation_id,
+                    kind,
+                    external_id,
+                    citation.as_ref(),
+                    report,
+                )?;
             }
             Err(MediaFailure::UnknownOutcome(reason)) => {
                 let window_ms =
@@ -556,7 +607,7 @@ impl WhatsAppOutput {
                 sha256: file.sha256.clone(),
                 blob_ref: prepared.relative.clone(),
                 caption: file.caption.clone(),
-                reply: None,
+                reply: file.reply.clone(),
             },
             None => file,
         };

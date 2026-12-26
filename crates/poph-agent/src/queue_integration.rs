@@ -3,12 +3,13 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use poph_store::{
-    Conversation, ConversationStatus, NewConversation, OutboxItem, Page, Received, Store,
+    Conversation, ConversationStatus, NewConversation, OutboundReference, OutboxItem, Page,
+    Received, ReplyDelivery, ReplyKind as StoredReplyKind, ReplySummary, Store, StoreError,
 };
 use poph_types::{
     AgentId, ConversationId, EventSink, InboundEvent, Integration, IntegrationError,
-    IntegrationEvent, IntegrationId, OrgId, OutboundCommand, Presence, SendFile, SendText,
-    SetPresence, StateEvent,
+    IntegrationEvent, IntegrationId, MessageId, OrgId, OutboundCommand, OutboundReply, Presence,
+    ReplyKind, ReplyThumbnail, SendFile, SendText, SetPresence, StateEvent,
 };
 use serde_json::Value;
 use tokio::sync::mpsc;
@@ -37,6 +38,81 @@ impl SendByChannel {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutboundCitation {
+    pub message_id: MessageId,
+    pub reply: Option<OutboundReply>,
+}
+
+pub fn outbound_citation(
+    store: &Store,
+    org: OrgId,
+    item: &OutboxItem,
+) -> Result<Option<OutboundCitation>, StoreError> {
+    let Some(message_id) = store.outbox().citation_message_id(org, item.id)? else {
+        return Ok(None);
+    };
+    let reply = store
+        .replies()
+        .outbound_reference(org, message_id)?
+        .map(outbound_reply);
+    Ok(Some(OutboundCitation { message_id, reply }))
+}
+
+fn outbound_reply(reference: OutboundReference) -> OutboundReply {
+    let OutboundReference {
+        external_id,
+        chat_address,
+        author_address,
+        from_account,
+        summary,
+        ..
+    } = reference;
+    let ReplySummary {
+        author_name,
+        kind,
+        text,
+        duration_ms,
+        file_name,
+        mime,
+        thumbnail,
+        ..
+    } = summary;
+    OutboundReply {
+        external_id,
+        chat_address: Some(chat_address),
+        from_account,
+        author_address,
+        author_name,
+        kind: wire_reply_kind(kind),
+        text: (!text.is_empty()).then_some(text),
+        duration_ms,
+        file_name,
+        mime,
+        thumbnail: thumbnail.map(|thumbnail| ReplyThumbnail {
+            mime: thumbnail.mime,
+            data: thumbnail.data,
+        }),
+    }
+}
+
+fn wire_reply_kind(kind: StoredReplyKind) -> ReplyKind {
+    match kind {
+        StoredReplyKind::Text => ReplyKind::Text,
+        StoredReplyKind::Image => ReplyKind::Image,
+        StoredReplyKind::Video => ReplyKind::Video,
+        StoredReplyKind::Gif => ReplyKind::Gif,
+        StoredReplyKind::Sticker => ReplyKind::Sticker,
+        StoredReplyKind::Voice => ReplyKind::Voice,
+        StoredReplyKind::Audio => ReplyKind::Audio,
+        StoredReplyKind::Document => ReplyKind::Document,
+        StoredReplyKind::Location => ReplyKind::Location,
+        StoredReplyKind::Contact => ReplyKind::Contact,
+        StoredReplyKind::Poll => ReplyKind::Poll,
+        StoredReplyKind::Other => ReplyKind::Other,
+    }
+}
+
 impl OutputTransport for SendByChannel {
     fn send(&self, item: OutboxItem) -> SendFuture {
         let store = Arc::clone(&self.store);
@@ -44,13 +120,46 @@ impl OutputTransport for SendByChannel {
         Box::pin(async move {
             let peer = peer_of_conversation(&store, &item)?;
             let idempotency = idempotency_key(&item);
-            let command = command_item(&item, &peer, &idempotency)?;
+            let supports_reply = channel
+                .manifest()
+                .is_some_and(|manifest| manifest.capabilities.reply);
+            let citation = if supports_reply && matches!(item.kind.as_str(), "text" | "file") {
+                outbound_citation(&store, item.org_id, &item).map_err(|error| {
+                    SendFailure::definitive(format!("could not read the reply target: {error}"))
+                })?
+            } else {
+                None
+            };
+            let reply = citation
+                .as_ref()
+                .and_then(|citation| citation.reply.clone());
+            let command = command_item_with_reply(&item, &peer, &idempotency, reply)?;
             let result = match &command {
                 OutboundCommand::Text(c) => channel.send_text(c.clone()).await,
                 OutboundCommand::File(c) => channel.send_file(c.clone()).await,
                 OutboundCommand::Presence(c) => channel.set_presence(c.clone()).await,
             };
-            result.map_err(|error| failure(&error))
+            result.map_err(|error| failure(&error))?;
+            if let Some(citation) = citation {
+                let delivery = if citation.reply.is_some() {
+                    ReplyDelivery::Sent
+                } else {
+                    ReplyDelivery::Skipped
+                };
+                if let Err(error) =
+                    store
+                        .replies()
+                        .mark_delivery(item.org_id, citation.message_id, delivery)
+                {
+                    tracing::warn!(
+                        org = %item.org_id,
+                        message_id = %citation.message_id,
+                        reason = %error,
+                        "the reply delivery could not be marked after the channel send"
+                    );
+                }
+            }
+            Ok(())
         })
     }
 }
@@ -82,6 +191,15 @@ pub fn command_item(
     peer: &str,
     idempotency: &str,
 ) -> std::result::Result<OutboundCommand, SendFailure> {
+    command_item_with_reply(item, peer, idempotency, None)
+}
+
+pub fn command_item_with_reply(
+    item: &OutboxItem,
+    peer: &str,
+    idempotency: &str,
+    reply: Option<OutboundReply>,
+) -> std::result::Result<OutboundCommand, SendFailure> {
     let value: Value = serde_json::from_str(&item.content_json).map_err(|error| {
         SendFailure::definitive(format!("invalid output item payload: {error}"))
     })?;
@@ -95,7 +213,7 @@ pub fn command_item(
                 idempotency: idempotency.to_owned(),
                 peer: peer.to_owned(),
                 text: text.to_owned(),
-                reply: None,
+                reply,
             }))
         }
         "file" => {
@@ -126,7 +244,7 @@ pub fn command_item(
                     .get("caption")
                     .and_then(Value::as_str)
                     .map(str::to_owned),
-                reply: None,
+                reply,
             }))
         }
         "presence" => {
@@ -561,5 +679,280 @@ mod tests {
             ..event
         };
         assert_eq!(attachments_json(&without), "[]");
+    }
+
+    use std::path::PathBuf;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    use poph_store::{
+        HumanMessage, HumanMessageOutcome, NewAgent, NewChannelInboxItem, NewConversation,
+        NewHumanMessage, NewOrg, ReplyDelivery,
+    };
+    use poph_types::{
+        Capabilities, ChannelLimits, CommandFuture, Health, HealthFuture, IntegrationState,
+        JsonSchema, Manifest, PROTOCOL_VERSION, ReplyKind,
+    };
+
+    #[derive(Clone)]
+    struct CaptureChannel {
+        reply: bool,
+        texts: Arc<Mutex<Vec<SendText>>>,
+    }
+
+    impl CaptureChannel {
+        fn new(reply: bool) -> Self {
+            Self {
+                reply,
+                texts: Arc::new(Mutex::new(Vec::new())),
+            }
+        }
+
+        fn build_manifest(&self) -> Manifest {
+            Manifest {
+                name: "Capture".to_owned(),
+                kind: "eco".to_owned(),
+                version: "0.1.0".to_owned(),
+                protocol: PROTOCOL_VERSION,
+                capabilities: Capabilities {
+                    text: true,
+                    file_out: true,
+                    reply: self.reply,
+                    ..Capabilities::default()
+                },
+                limits: ChannelLimits::default(),
+                configuration: JsonSchema::empty(),
+                secrets: JsonSchema::empty(),
+            }
+        }
+    }
+
+    impl Integration for CaptureChannel {
+        fn manifest(&self) -> Option<Manifest> {
+            Some(self.build_manifest())
+        }
+
+        fn state(&self) -> IntegrationState {
+            IntegrationState::Ready
+        }
+
+        fn send_text(&self, command: SendText) -> CommandFuture {
+            let texts = Arc::clone(&self.texts);
+            Box::pin(async move {
+                texts.lock().unwrap().push(command);
+                Ok(())
+            })
+        }
+
+        fn send_file(&self, _command: SendFile) -> CommandFuture {
+            Box::pin(async { Ok(()) })
+        }
+
+        fn set_presence(&self, _command: SetPresence) -> CommandFuture {
+            Box::pin(async { Ok(()) })
+        }
+
+        fn health(&self) -> HealthFuture {
+            Box::pin(async { Ok(Health::ok("capture")) })
+        }
+    }
+
+    struct PluginReplyScenario {
+        folder: PathBuf,
+        store: Arc<Store>,
+        org: OrgId,
+        conversation: ConversationId,
+        reply: HumanMessage,
+    }
+
+    impl PluginReplyScenario {
+        fn new(label: &str) -> Self {
+            let stamp = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|elapsed| elapsed.as_nanos())
+                .unwrap_or(0);
+            let folder = std::env::temp_dir().join(format!(
+                "poph-queue-reply-{label}-{}-{stamp}",
+                std::process::id()
+            ));
+            let _ = std::fs::remove_dir_all(&folder);
+            std::fs::create_dir_all(&folder).expect("creates the test folder");
+            let store = Arc::new(
+                Store::open_at(&folder.join("harness.db"), &folder.join("rag.db"))
+                    .expect("opens the database"),
+            );
+            let org = store
+                .orgs()
+                .create(NewOrg {
+                    name: "Plugin Reply Org".to_owned(),
+                    slug: format!("plugin-reply-{label}"),
+                    config_json: String::new(),
+                })
+                .expect("creates the org")
+                .id;
+            let agent = store
+                .agents()
+                .create(
+                    org,
+                    NewAgent {
+                        name: "Plugin Reply Agent".to_owned(),
+                        slug: format!("plugin-reply-agent-{label}"),
+                        ..NewAgent::default()
+                    },
+                )
+                .expect("creates the agent")
+                .id;
+            let integration: IntegrationId = store
+                .create_integration(org, agent, "whatsapp".to_owned(), "active".to_owned())
+                .expect("creates the integration")
+                .id
+                .parse()
+                .expect("integration id");
+            let conversation = store
+                .conversations()
+                .create(
+                    org,
+                    NewConversation {
+                        agent_id: agent,
+                        integration_id: Some(integration),
+                        channel: "whatsapp".to_owned(),
+                        external_peer: Some("5511999990000".to_owned()),
+                        target_department: None,
+                    },
+                )
+                .expect("creates the conversation")
+                .id;
+            let event = serde_json::json!({
+                "integration": integration.to_string(),
+                "external_id": "WA-PLUGIN-TARGET",
+                "peer": "5511999990000",
+                "sender": null,
+                "text": "customer original",
+                "attachments": [],
+                "occurred_at": 1,
+                "metadata": {
+                    "canal": "whatsapp",
+                    "remote_jid": "5511999990000@s.whatsapp.net",
+                    "from_me": false,
+                    "grupo": false,
+                    "instance": "loja",
+                }
+            });
+            let target = store
+                .inbox()
+                .receive_from_channel(
+                    org,
+                    NewChannelInboxItem {
+                        integration_id: integration,
+                        channel: "whatsapp".to_owned(),
+                        external_id: "WA-PLUGIN-TARGET".to_owned(),
+                        peer: "5511999990000".to_owned(),
+                        event_json: event.to_string(),
+                        text: "customer original".to_owned(),
+                        attachments: Vec::new(),
+                        customer_name: Some("Ana".to_owned()),
+                    },
+                )
+                .expect("receives the target message")
+                .message
+                .id;
+            let outcome = store
+                .messages()
+                .register_response_human_message(
+                    org,
+                    conversation,
+                    NewHumanMessage {
+                        client_message_id: "plugin-reply-1",
+                        raw_text: "answer",
+                        sent_text: "**[Ana]**:\nanswer",
+                        author_id: "user:ana",
+                        author_name: "Ana",
+                        attachment_ids: &[],
+                    },
+                    Some(target),
+                )
+                .expect("registers the reply message");
+            let reply = match outcome {
+                HumanMessageOutcome::Stored(human) => *human,
+                other => panic!("expected stored human message, got {other:?}"),
+            };
+            Self {
+                folder,
+                store,
+                org,
+                conversation,
+                reply,
+            }
+        }
+
+        fn delivery(&self) -> Option<ReplyDelivery> {
+            self.store
+                .replies()
+                .load_for_messages(self.org, self.conversation, &[self.reply.message.id])
+                .expect("loads the reply")
+                .get(&self.reply.message.id)
+                .and_then(|reply| reply.delivery)
+        }
+    }
+
+    impl Drop for PluginReplyScenario {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.folder);
+        }
+    }
+
+    #[tokio::test]
+    async fn plugin_with_reply_capability_gets_the_quote_and_marks_delivery_sent() {
+        let scenario = PluginReplyScenario::new("with-reply");
+        let channel = CaptureChannel::new(true);
+        let transport = SendByChannel::new(Arc::clone(&scenario.store), Arc::new(channel.clone()));
+
+        transport
+            .send(scenario.reply.outbox.clone())
+            .await
+            .expect("sends through the plugin");
+
+        let texts = channel.texts.lock().unwrap();
+        assert_eq!(texts.len(), 1);
+        assert_eq!(texts[0].peer, "5511999990000");
+        assert_eq!(texts[0].text, "**[Ana]**:\nanswer");
+        let reply = texts[0]
+            .reply
+            .as_ref()
+            .expect("the capable plugin receives the quote");
+        assert_eq!(reply.external_id, "WA-PLUGIN-TARGET");
+        assert_eq!(reply.text.as_deref(), Some("customer original"));
+        assert_eq!(reply.kind, ReplyKind::Text);
+        assert_eq!(
+            reply.chat_address.as_deref(),
+            Some("5511999990000@s.whatsapp.net")
+        );
+        assert_eq!(reply.author_address.as_deref(), Some("5511999990000"));
+        assert!(!reply.from_account);
+        assert_eq!(scenario.delivery(), Some(ReplyDelivery::Sent));
+    }
+
+    #[tokio::test]
+    async fn plugin_without_reply_capability_gets_the_unchanged_command() {
+        let scenario = PluginReplyScenario::new("without-reply");
+        let channel = CaptureChannel::new(false);
+        let transport = SendByChannel::new(Arc::clone(&scenario.store), Arc::new(channel.clone()));
+
+        transport
+            .send(scenario.reply.outbox.clone())
+            .await
+            .expect("sends through the plugin");
+
+        let texts = channel.texts.lock().unwrap();
+        assert_eq!(texts.len(), 1);
+        assert_eq!(
+            texts[0],
+            SendText {
+                idempotency: idempotency_key(&scenario.reply.outbox),
+                peer: "5511999990000".to_owned(),
+                text: "**[Ana]**:\nanswer".to_owned(),
+                reply: None,
+            }
+        );
+        assert_eq!(scenario.delivery(), Some(ReplyDelivery::Pending));
     }
 }

@@ -43,8 +43,8 @@ pub use products::{
 };
 pub use providers::{Providers, ResolvedProvider};
 pub use queue_integration::{
-    ConversationChannel, EntryReport, InboxChannel, ResolverConversation, SendByChannel,
-    command_item, idempotency_key,
+    ConversationChannel, EntryReport, InboxChannel, OutboundCitation, ResolverConversation,
+    SendByChannel, command_item, command_item_with_reply, idempotency_key, outbound_citation,
 };
 pub use summary::{Summary, SummaryOptions};
 pub use turn::{AssistantCaller, AssistantQueryError, assistant_query};
