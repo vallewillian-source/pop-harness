@@ -6,6 +6,7 @@ import type {
     ConversationMessage as Message,
 } from "../../api/conversation";
 import { forceLocale } from "../../i18n";
+import { catalogText } from "../../media/mediaText";
 import { replyFixturesR, type ReplyResponseKind } from "../../replies/fixtures";
 import { replySummary } from "../../replies/replySummary";
 import { targetFromMessage } from "../../replies/replyTarget";
@@ -254,6 +255,26 @@ describe("response rules R", () => {
             expect(card.contains(pill)).toBe(false);
             expect(quote.contains(pill)).toBe(false);
         }
+    });
+});
+
+describe("conversation message reply delivery notice", () => {
+    it("shows the E3 notice after the content only when delivery is skipped", () => {
+        forceLocale("pt-BR");
+        const reply = { ...replyFixturesR[0]!.reply, delivery: "skipped" as const };
+        const skipped = build({ reply }, { reactions: controls(), onReply: vi.fn() });
+        const notice = skipped.container.querySelector(".poph-reply-skipped") as HTMLElement;
+        expect(notice).not.toBeNull();
+        expect(notice.textContent).toBe(catalogText("pt-BR", "conversation.reply.notDelivered"));
+        const quote = skipped.container.querySelector(".poph-reply-quote") as HTMLElement;
+        expect(quote.contains(notice)).toBe(false);
+        const card = skipped.container.querySelector(".poph-conv-msg__card") as HTMLElement;
+        expect(card.lastElementChild).toBe(notice);
+        expect(notice.compareDocumentPosition(quote) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+        skipped.unmount();
+
+        const delivered = build({ reply: { ...reply, delivery: "sent" } }, { reactions: controls() });
+        expect(delivered.container.querySelector(".poph-reply-skipped")).toBeNull();
     });
 });
 

@@ -5,7 +5,7 @@ import {
     type MouseEvent as ReactMouseEvent,
     type PointerEvent as ReactPointerEvent,
 } from "react";
-import { SofaAvatar, SofaButton, SofaIcon, SofaSkeleton } from "@sofacoding/sofa-ui";
+import { IconInfo, SofaAvatar, SofaButton, SofaIcon, SofaSkeleton } from "@sofacoding/sofa-ui";
 import type { AvatarKind, MessageAvatarVersions } from "../../api/avatars";
 import { normalizeAvatarVersion } from "../../api/avatars";
 import type { ConversationAttachment, ConversationMessage } from "../../api/conversation";
@@ -706,6 +706,12 @@ export function ConversationMessage({
                             orgId={orgId}
                             conversationId={conversationId}
                         />
+                        {reply?.delivery === "skipped" && (
+                            <p className="poph-reply-skipped">
+                                <IconInfo size={12} aria-hidden="true" />
+                                <span>{t("conversation.reply.notDelivered")}</span>
+                            </p>
+                        )}
                     </article>
                     {(reactions !== undefined || hasMenu) && (
                         <div className="poph-conv-msg__actions">
