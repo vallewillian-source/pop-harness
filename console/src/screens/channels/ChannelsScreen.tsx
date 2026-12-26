@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import {
     SofaBanner,
@@ -25,6 +25,8 @@ import { SiteDrawer } from "../../components/channels/SiteDrawer";
 import { ElementDrawer } from "../../components/channels/ElementDrawer";
 import { DisconnectDialog } from "../../components/channels/DisconnectDialog";
 import { SchemaDrawer } from "../../components/channels/SchemaDrawer";
+import { ChannelContactsModal } from "../../components/contacts/ChannelContactsModal";
+import { listContactSources, type ContactSource } from "../../api/contacts";
 import {
     ownerName,
     useChannelsData,
@@ -64,6 +66,29 @@ export function ChannelsScreen() {
     const [disconnectError, setDisconnectError] = useState("");
     const [notice, setNotice] = useState("");
     const [noticeTone, setNoticeTone] = useState<"info" | "success" | "danger">("success");
+    const [contactSources, setContactSources] = useState<ContactSource[]>([]);
+    const [contactChannel, setContactChannel] = useState<ContactSource | null>(null);
+
+    useEffect(() => {
+        let active = true;
+        const controller = new AbortController();
+        listContactSources(orgId, { signal: controller.signal })
+            .then((items) => {
+                if (active) setContactSources(items);
+            })
+            .catch(() => {
+                if (active) setContactSources([]);
+            });
+        return () => {
+            active = false;
+            controller.abort();
+        };
+    }, [orgId]);
+
+    const contactSourceIds = useMemo(
+        () => contactSources.map((source) => source.integration_id),
+        [contactSources],
+    );
 
     const base = `/orgs/${encodeURIComponent(orgId)}`;
 
@@ -173,6 +198,18 @@ export function ChannelsScreen() {
 
     const openTechnical = (connection: WhatsappConnection) => {
         setWhatsappDrawer(connection);
+    };
+
+    const openContacts = (integrationId: string) => {
+        const found = contactSources.find((source) => source.integration_id === integrationId);
+        if (found !== undefined) setContactChannel(found);
+    };
+
+    const reconnectContactChannel = () => {
+        const current = contactChannel;
+        setContactChannel(null);
+        if (current === null) return;
+        navigate(connectPath({ integration: current.integration_id, step: 2 }));
     };
 
     const whatsappTotal = channels.whatsappChannels.filter((item) => item.connected).length;
@@ -286,6 +323,8 @@ export function ChannelsScreen() {
                     onSchema={openSchema}
                     onOpenElementAdvanced={() => navigate(elementPath)}
                     onOpenElement={openElement}
+                    contactSourceIds={contactSourceIds}
+                    onOpenContacts={openContacts}
                 />
             ) : (
                 <EssentialChannels
@@ -306,6 +345,8 @@ export function ChannelsScreen() {
                     onOpenSite={openSite}
                     onCopySite={(site) => void copySite(site)}
                     onOpenElement={openElement}
+                    contactSourceIds={contactSourceIds}
+                    onOpenContacts={openContacts}
                 />
             )}
 
@@ -375,6 +416,19 @@ export function ChannelsScreen() {
                 onOpenChange={setSchemaOpen}
                 onSaved={() => savedIntegration()}
             />
+
+            {contactChannel !== null && (
+                <ChannelContactsModal
+                    open
+                    onOpenChange={(open) => {
+                        if (!open) setContactChannel(null);
+                    }}
+                    orgId={orgId}
+                    source={contactChannel}
+                    canWrite={canWrite}
+                    onReconnect={reconnectContactChannel}
+                />
+            )}
         </div>
     );
 }

@@ -2,6 +2,11 @@ import { contacts as ptBRContacts } from "../pt-BR/contacts";
 
 export const contacts: Record<keyof typeof ptBRContacts, string> = {
     title: "Contacts",
+    modalTitle: "Contacts · {channel}",
+    searchLabel: "Search contacts",
+    clearSearchField: "Clear search field",
+    listLabel: "Contact list",
+    letterIndex: "Letter index",
     orgOption: "Organization contacts",
     personalOption: "My WhatsApp",
     searchPlaceholder: "Search by name or phone",

@@ -105,6 +105,8 @@ export type EssentialChannelsProps = {
     onOpenSite: (site: SiteConnection) => void;
     onCopySite: (site: SiteConnection) => void;
     onOpenElement: () => void;
+    contactSourceIds?: readonly string[];
+    onOpenContacts?: (integrationId: string) => void;
 };
 
 function isPendingConnection(connection: WhatsappConnection): boolean {
@@ -129,6 +131,8 @@ export function EssentialChannels({
     onOpenSite,
     onCopySite,
     onOpenElement,
+    contactSourceIds = [],
+    onOpenContacts,
 }: EssentialChannelsProps) {
     const { translate: t } = useI18n();
     const navigate = useNavigate();
@@ -144,6 +148,9 @@ export function EssentialChannels({
     const elementConnected = matrix?.connected === true;
     const first = whatsappChannels[0];
     const firstPending = first !== undefined && isPendingConnection(first);
+    const hasContacts = (integrationId: string): boolean =>
+        contactSourceIds.includes(integrationId) && onOpenContacts !== undefined;
+    const singleHasContacts = first !== undefined && hasContacts(first.integration.id);
 
     const conflictFor = (connection: WhatsappConnection): { channelName: string } | null => {
         if (!connection.connected) return null;
@@ -265,6 +272,8 @@ export function EssentialChannels({
                                 onReconnect={onReconnect}
                                 onDisconnect={onDisconnect}
                                 onDiscard={requestDiscard}
+                                hasContacts={hasContacts(first.integration.id)}
+                                onOpenContacts={onOpenContacts}
                             />
                         </div>
                     )}
@@ -283,6 +292,8 @@ export function EssentialChannels({
                                     onReconnect={onReconnect}
                                     onDisconnect={onDisconnect}
                                     onDiscard={requestDiscard}
+                                    hasContacts={hasContacts(connection.integration.id)}
+                                    onOpenContacts={onOpenContacts}
                                 />
                             ))}
                             <SofaButton
@@ -308,6 +319,17 @@ export function EssentialChannels({
                         <div className="poph-ch-card__actions">
                             {first.connected ? (
                                 <>
+                                    {singleHasContacts && (
+                                        <SofaButton
+                                            variant="secondary"
+                                            size="sm"
+                                            onClick={() =>
+                                                onOpenContacts?.(first.integration.id)
+                                            }
+                                        >
+                                            {t("contacts.title")}
+                                        </SofaButton>
+                                    )}
                                     <SofaButton
                                         variant="secondary"
                                         size="sm"
@@ -335,6 +357,17 @@ export function EssentialChannels({
                                     >
                                         {t("channels.reconnect")}
                                     </SofaButton>
+                                    {singleHasContacts && (
+                                        <SofaButton
+                                            variant="secondary"
+                                            size="sm"
+                                            onClick={() =>
+                                                onOpenContacts?.(first.integration.id)
+                                            }
+                                        >
+                                            {t("contacts.title")}
+                                        </SofaButton>
+                                    )}
                                     <SofaButton
                                         variant="subtle"
                                         size="sm"
@@ -596,6 +629,8 @@ function ConnectionRow({
     onReconnect,
     onDisconnect,
     onDiscard,
+    hasContacts,
+    onOpenContacts,
 }: {
     connection: WhatsappConnection;
     pending: boolean;
@@ -606,10 +641,19 @@ function ConnectionRow({
     onReconnect: (connection: WhatsappConnection) => void;
     onDisconnect?: (connection: WhatsappConnection) => void;
     onDiscard: (connection: WhatsappConnection) => void;
+    hasContacts?: boolean;
+    onOpenContacts?: (integrationId: string) => void;
 }) {
     const { translate: t } = useI18n();
     const phone = formatPhone(connection.phone) || t("whatsapp.noPhone");
     const menuItems: SofaMenuItemSpec[] = [];
+    if (hasContacts === true && onOpenContacts !== undefined) {
+        menuItems.push({
+            id: "contacts",
+            label: t("contacts.title"),
+            onSelect: () => onOpenContacts(connection.integration.id),
+        });
+    }
     if (pending) {
         menuItems.push({
             id: "continue",
@@ -719,6 +763,15 @@ function ConnectionRow({
                             >
                                 {t("channels.discardConnection")}
                             </SofaButton>
+                            {hasContacts === true && onOpenContacts !== undefined && (
+                                <SofaButton
+                                    variant="secondary"
+                                    size="sm"
+                                    onClick={() => onOpenContacts(connection.integration.id)}
+                                >
+                                    {t("contacts.title")}
+                                </SofaButton>
+                            )}
                         </>
                     ) : (
                         <>
@@ -729,6 +782,15 @@ function ConnectionRow({
                                     onClick={() => onReconnect(connection)}
                                 >
                                     {t("channels.reconnect")}
+                                </SofaButton>
+                            )}
+                            {hasContacts === true && onOpenContacts !== undefined && (
+                                <SofaButton
+                                    variant="secondary"
+                                    size="sm"
+                                    onClick={() => onOpenContacts(connection.integration.id)}
+                                >
+                                    {t("contacts.title")}
                                 </SofaButton>
                             )}
                             <SofaButton

@@ -1,5 +1,10 @@
 export const contacts = {
     title: "Contatos",
+    modalTitle: "Contatos · {channel}",
+    searchLabel: "Buscar contatos",
+    clearSearchField: "Limpar campo de busca",
+    listLabel: "Lista de contatos",
+    letterIndex: "Índice de letras",
     orgOption: "Contatos da organização",
     personalOption: "Meu WhatsApp",
     searchPlaceholder: "Buscar por nome ou telefone",

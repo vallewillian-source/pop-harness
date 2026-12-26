@@ -53,6 +53,8 @@ export type AdvancedChannelsProps = {
     onSchema: (row: Row) => void;
     onOpenElementAdvanced: () => void;
     onOpenElement: () => void;
+    contactSourceIds?: readonly string[];
+    onOpenContacts?: (integrationId: string) => void;
 };
 
 export function AdvancedChannels({
@@ -67,6 +69,8 @@ export function AdvancedChannels({
     onSchema,
     onOpenElementAdvanced,
     onOpenElement,
+    contactSourceIds = [],
+    onOpenContacts,
 }: AdvancedChannelsProps) {
     const { translate: t } = useI18n();
     const [manifests, setManifests] = useState<Record<string, PluginManifest | null>>({});
@@ -243,6 +247,17 @@ export function AdvancedChannels({
                                         label: t("channels.schema"),
                                         onSelect: () => onSchema(row),
                                     },
+                                    ...(contactSourceIds.includes(row.integration.id) &&
+                                    onOpenContacts !== undefined
+                                        ? [
+                                              {
+                                                  id: "contacts",
+                                                  label: t("contacts.title"),
+                                                  onSelect: () =>
+                                                      onOpenContacts(row.integration.id),
+                                              },
+                                          ]
+                                        : []),
                                 ]}
                                 trigger={
                                     <SofaIconButton
@@ -258,7 +273,7 @@ export function AdvancedChannels({
                 },
             }),
         ],
-        [manifests, t, onSchema, whatsappChannels],
+        [manifests, t, onSchema, whatsappChannels, contactSourceIds, onOpenContacts],
     );
 
     return (
@@ -342,13 +357,31 @@ export function AdvancedChannels({
                                 <p className="poph-ch-adv__card-line">
                                     {`${ownerName(connection.owner) ?? t("channels.noOwner")} · ${connection.state}`}
                                 </p>
-                                <SofaButton
-                                    variant="subtle"
-                                    size="sm"
-                                    onClick={() => onManageWhatsapp(connection)}
-                                >
-                                    {t("channels.inspect")}
-                                </SofaButton>
+                                <div className="poph-ch-adv__number-actions">
+                                    <SofaButton
+                                        variant="subtle"
+                                        size="sm"
+                                        onClick={() => onManageWhatsapp(connection)}
+                                    >
+                                        {t("channels.inspect")}
+                                    </SofaButton>
+                                    {contactSourceIds.includes(
+                                        connection.integration.id,
+                                    ) &&
+                                        onOpenContacts !== undefined && (
+                                            <SofaButton
+                                                variant="subtle"
+                                                size="sm"
+                                                onClick={() =>
+                                                    onOpenContacts(
+                                                        connection.integration.id,
+                                                    )
+                                                }
+                                            >
+                                                {t("contacts.title")}
+                                            </SofaButton>
+                                        )}
+                                </div>
                             </div>
                         ))
                     )}
