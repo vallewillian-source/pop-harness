@@ -10,7 +10,6 @@ export const contacts: Record<keyof typeof ptBRContacts, string> = {
     orgOption: "Organization contacts",
     personalOption: "My WhatsApp",
     searchPlaceholder: "Search by name or phone",
-    searchLabel: "Search contacts",
     clearSearch: "Clear search",
     pagePrevious: "Previous page",
     pageNext: "Next page",
