@@ -176,6 +176,68 @@ describe("conversation file uploads", () => {
         expect(message.attachments?.[0]?.name).toBe("sheet.xlsx");
     });
 
+    it("uploads a WhatsApp file with the reply target in the multipart body", async () => {
+        const pending = uploadConversationFile({
+            orgId: "org_1",
+            conversationId: "conv_1",
+            file: uploadFile(),
+            clientMessageId: "cmsg_reply",
+            caption: "Here is the exam",
+            replyToMessageId: "msg_origin",
+        });
+        const xhr = FakeXHR.instances[0];
+        const form = xhr?.body as FormData;
+        expect(form.get("reply_to_message_id")).toBe("msg_origin");
+        xhr?.respond(201, {
+            message: { id: "msg_1", attachments: [] },
+            outbox: { id: "out_1", state: "pending" },
+            conversation: { id: "conv_1" },
+            transferred: true,
+            repeated: false,
+        });
+        await pending;
+    });
+
+    it("omits reply_to_message_id when the send has no citation", async () => {
+        const pending = uploadConversationFile({
+            orgId: "org_1",
+            conversationId: "conv_1",
+            file: uploadFile(),
+            clientMessageId: "cmsg_plain",
+        });
+        const xhr = FakeXHR.instances[0];
+        const form = xhr?.body as FormData;
+        expect(form.get("reply_to_message_id")).toBeNull();
+        xhr?.respond(201, {
+            message: { id: "msg_1", attachments: [] },
+            outbox: { id: "out_1", state: "pending" },
+            conversation: { id: "conv_1" },
+            transferred: true,
+            repeated: false,
+        });
+        await pending;
+    });
+
+    it("maps reply_target_not_found to a typed error", async () => {
+        const pending = uploadConversationFile({
+            orgId: "org_1",
+            conversationId: "conv_1",
+            file: uploadFile(),
+            clientMessageId: "cmsg_gone",
+            replyToMessageId: "msg_gone",
+        });
+        FakeXHR.instances[0]?.respond(404, {
+            code: "reply_target_not_found",
+            message: "the message to reply to was not found in this conversation",
+            details: null,
+        });
+        await expect(pending).rejects.toMatchObject({
+            name: "ConversationFileError",
+            status: 404,
+            code: "reply_target_not_found",
+        });
+    });
+
     it("maps server error codes to typed errors", async () => {
         const cases: Array<{
             status: number;

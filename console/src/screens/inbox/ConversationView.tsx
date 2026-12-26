@@ -11,7 +11,10 @@ import {
     sendHumanMessage,
     takeoverConversation,
     transferConversation,
+    isReplyTargetNotFoundError,
     type ConversationAttachment,
+    type ConversationMessage,
+    type ReplySendOutcome,
 } from "../../api/conversation";
 import {
     ORG_EVENT_AGENT_AVATAR,
@@ -48,6 +51,7 @@ import { ConversationHeader } from "../../components/inbox/ConversationHeader";
 import { ConversationTimeline } from "../../components/inbox/ConversationTimeline";
 import { InboxRightPanel } from "../../components/inbox/InboxRightPanel";
 import { useReadMarker } from "../../components/inbox/useReadMarker";
+import { useDraftReply } from "../../components/inbox/useDrafts";
 import { useReactions } from "../../components/inbox/reactions/useReactions";
 import {
     ConversationSkeleton,
@@ -72,10 +76,13 @@ import {
     isAiActive,
     isDevicePaused,
     isVersionConflict,
+    messageSide,
     newClientMessageId,
     parseAttachments,
     turnIsStreaming,
 } from "../../components/inbox/conversationData";
+import { targetFromMessage } from "../../replies/replyTarget";
+import type { ReplyFields, ReplySummaryContext, ReplyTarget } from "../../replies/types";
 import {
     useConversationDetail,
     useConversationMessages,
@@ -113,6 +120,7 @@ export function ConversationView() {
 
     const actorId = session?.user?.id ?? null;
     const actorName = session?.user?.display_name ?? "";
+    const { setReply } = useDraftReply(conversationId);
 
     const detail = useConversationDetail(orgId, conversationId);
     const conversation = detail.conversation;
@@ -258,6 +266,58 @@ export function ConversationView() {
             : (departments.find((item) => item.id === departmentId)?.name ?? "");
     const groupConversation =
         conversation !== null && isGroupPeer(conversation.external_peer);
+    const replyContext = useMemo<ReplySummaryContext>(
+        () => ({
+            currentMemberId: actorId,
+            isOwnerPersonalLine: conversation !== null && memberLineOwnerId(conversation) !== null,
+        }),
+        [actorId, conversation],
+    );
+    useEffect(() => {
+        const onKeyDown = (event: globalThis.KeyboardEvent) => {
+            if (!event.altKey || event.ctrlKey || event.metaKey) return;
+            const key = typeof event.key === "string" ? event.key.toLowerCase() : "";
+            if (event.code !== "KeyR" && key !== "r") return;
+            if (event.defaultPrevented) return;
+            const list = messages.messages as Array<ConversationMessage & ReplyFields>;
+            const active = document.activeElement as HTMLElement | null;
+            const focusedRow =
+                active !== null && typeof active.closest === "function"
+                    ? active.closest("[data-message-id]")
+                    : null;
+            const focusedId = focusedRow?.getAttribute("data-message-id") ?? null;
+            let chosen: (ConversationMessage & ReplyFields) | null = null;
+            if (focusedId !== null) {
+                const focused = list.find((message) => message.id === focusedId) ?? null;
+                if (
+                    focused === null ||
+                    focused.can_reply !== true ||
+                    messageSide(focused) === "system"
+                ) {
+                    return;
+                }
+                chosen = focused;
+            } else {
+                for (let index = list.length - 1; index >= 0; index -= 1) {
+                    const candidate = list[index];
+                    if (candidate === undefined) continue;
+                    if (candidate.direction !== "in") continue;
+                    if (messageSide(candidate) === "system") continue;
+                    if (candidate.can_reply !== true) continue;
+                    chosen = candidate;
+                    break;
+                }
+            }
+            if (chosen === null) return;
+            event.preventDefault();
+            const side = messageSide(chosen);
+            const fallback =
+                side === "in" ? clientName : side === "agent" ? agentName : actorName;
+            setReply(targetFromMessage(chosen, { fallbackAuthorName: fallback }));
+        };
+        window.addEventListener("keydown", onKeyDown);
+        return () => window.removeEventListener("keydown", onKeyDown);
+    }, [actorName, agentName, clientName, messages.messages, setReply]);
     const channel = conversation === null ? null : channelKey(conversation.channel);
     const channelLabel =
         conversation === null
@@ -483,7 +543,10 @@ export function ConversationView() {
         [detail, refresh, t],
     );
 
-    const send = async (text: string): Promise<boolean> => {
+    const send = async (
+        text: string,
+        replyToMessageId?: string,
+    ): Promise<ReplySendOutcome> => {
         const previous = pendingClientId.current;
         const clientMessageId =
             previous !== null && previous.text === text ? previous.id : newClientMessageId();
@@ -497,6 +560,9 @@ export function ConversationView() {
                 text: text,
                 clientMessageId: clientMessageId,
                 ifMatch: versionRef.current,
+                ...(replyToMessageId === undefined
+                    ? {}
+                    : { replyToMessageId }),
             });
             pendingClientId.current = null;
             versionRef.current = sent.conversation.version;
@@ -507,6 +573,7 @@ export function ConversationView() {
             refresh();
             return true;
         } catch (failure) {
+            if (isReplyTargetNotFoundError(failure)) return "reply_target_not_found";
             if (isVersionConflict(failure)) {
                 setSendConflict(true);
             } else {
@@ -529,6 +596,9 @@ export function ConversationView() {
                 clientMessageId: request.clientMessageId,
                 caption: request.caption,
                 ifMatch: versionRef.current,
+                ...(request.replyToMessageId === undefined
+                    ? {}
+                    : { replyToMessageId: request.replyToMessageId }),
                 onProgress: request.onProgress,
                 signal: request.signal,
             });
@@ -715,6 +785,7 @@ export function ConversationView() {
                 }
                 names={{ client: clientName, agent: agentName, actor: actorName }}
                 isOwnerPersonalLine={conversation !== null && memberLineOwnerId(conversation) !== null}
+                onReply={(target: ReplyTarget) => setReply(target)}
                 reactions={{
                     onChoose: reactions.choose,
                     onRetry: reactions.retry,
@@ -743,6 +814,7 @@ export function ConversationView() {
                 onReload={reloadAfterConflict}
                 onSend={send}
                 onUploadFile={uploadFile}
+                replyContext={replyContext}
                 draftKey={conversationId}
                 channel={conversation.channel}
             />

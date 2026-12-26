@@ -524,6 +524,7 @@ export type ConversationMessageProps = {
     replyContext?: ReplySummaryContext;
     onReply?: (target: ReplyTarget) => void;
     onJump?: (reply: MessageReply) => void;
+    showActions?: boolean;
 };
 
 export function ConversationMessage({
@@ -542,6 +543,7 @@ export function ConversationMessage({
     replyContext,
     onReply,
     onJump,
+    showActions = false,
 }: ConversationMessageProps) {
     const { translate: t, locale } = useI18n();
     const [layer, setLayer] = useState<"none" | "quick" | "picker">("none");
@@ -595,7 +597,7 @@ export function ConversationMessage({
         if (!canReply || onReply === undefined) return;
         onReply(targetFromMessage(message, { fallbackAuthorName: replyFallbackName }));
     };
-    const hasMenu = reactions !== undefined || canReply;
+    const hasMenu = reactions !== undefined || canReply || showActions;
     const onRowDoubleClick = (event: ReactMouseEvent<HTMLLIElement>) => {
         if (!canReply) return;
         const selection =

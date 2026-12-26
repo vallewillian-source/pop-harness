@@ -169,7 +169,15 @@ export type SendMessageInput = {
     clientMessageId: string;
     attachmentIds?: string[];
     ifMatch?: number;
+    replyToMessageId?: string;
 };
+
+export type ReplySendOutcome = boolean | "reply_target_not_found";
+
+export function isReplyTargetNotFoundError(error: unknown): boolean {
+    const record = error as { code?: unknown } | null;
+    return typeof record?.code === "string" && record.code === "reply_target_not_found";
+}
 
 export function messagesPath(org: string, conversationId: string): string {
     return `${conversationPath(org, conversationId)}/messages`;
@@ -211,15 +219,19 @@ export async function sendHumanMessage(
     conversationId: string,
     input: SendMessageInput,
 ): Promise<SentMessage> {
+    const body: Record<string, unknown> = {
+        text: input.text,
+        client_message_id: input.clientMessageId,
+        attachment_ids: input.attachmentIds ?? [],
+    };
+    if (input.replyToMessageId !== undefined && input.replyToMessageId !== "") {
+        body["reply_to_message_id"] = input.replyToMessageId;
+    }
     return request<SentMessage>(messagesPath(org, conversationId), {
         method: "POST",
         headers:
             input.ifMatch === undefined ? undefined : { "if-match": String(input.ifMatch) },
-        body: JSON.stringify({
-            text: input.text,
-            client_message_id: input.clientMessageId,
-            attachment_ids: input.attachmentIds ?? [],
-        }),
+        body: JSON.stringify(body),
     });
 }
 

@@ -18,7 +18,8 @@ export type AttachmentQueueReason =
     | { kind: "storage_unavailable" }
     | { kind: "upload_failed" }
     | { kind: "queue_full" }
-    | { kind: "not_confirmed" };
+    | { kind: "not_confirmed" }
+    | { kind: "reply_target_not_found" };
 
 export type AttachmentQueueStatus = "queued" | "rejected" | "uploading" | "failed";
 
@@ -38,6 +39,7 @@ export type AttachmentUploadRequest = {
     file: File;
     clientMessageId: string;
     caption: string;
+    replyToMessageId?: string;
     onProgress: (percent: number) => void;
     signal: AbortSignal;
 };
@@ -49,9 +51,12 @@ export type UseAttachmentQueueOptions = {
     maxFileBytes: number;
     resetKey?: string;
     text: string;
+    replyToMessageId?: string | null;
     onUpload: AttachmentUploadHandler;
-    onSendText?: (text: string) => Promise<boolean>;
+    onSendText?: (text: string) => Promise<boolean | "reply_target_not_found">;
     onTextConsumed?: (sentText: string) => void;
+    onReplyConsumed?: () => void;
+    onReplyTargetGone?: () => void;
 };
 
 export type AttachmentQueueState = {
@@ -86,6 +91,7 @@ function failureReason(error: unknown, fallbackLimit: number): AttachmentQueueRe
     if (code === "file_type_not_accepted") return { kind: "type_not_accepted" };
     if (code === "storage_unavailable") return { kind: "storage_unavailable" };
     if (code === "send_not_confirmed") return { kind: "not_confirmed" };
+    if (code === "reply_target_not_found") return { kind: "reply_target_not_found" };
     return { kind: "upload_failed" };
 }
 
@@ -107,6 +113,8 @@ function reasonText(
             return t("conversation.files.queueFull");
         case "not_confirmed":
             return t("conversation.media.send.unconfirmed");
+        case "reply_target_not_found":
+            return t("conversation.reply.targetGone");
     }
 }
 
@@ -123,9 +131,12 @@ export function useAttachmentQueue({
     maxFileBytes,
     resetKey = "",
     text,
+    replyToMessageId = null,
     onUpload,
     onSendText,
     onTextConsumed,
+    onReplyConsumed,
+    onReplyTargetGone,
 }: UseAttachmentQueueOptions): AttachmentQueueState {
     const [items, setItems] = useState<AttachmentQueueItem[]>([]);
     const [uploading, setUploading] = useState(false);
@@ -144,6 +155,12 @@ export function useAttachmentQueue({
     onSendTextRef.current = onSendText;
     const onTextConsumedRef = useRef(onTextConsumed);
     onTextConsumedRef.current = onTextConsumed;
+    const replyToMessageIdRef = useRef(replyToMessageId);
+    replyToMessageIdRef.current = replyToMessageId;
+    const onReplyConsumedRef = useRef(onReplyConsumed);
+    onReplyConsumedRef.current = onReplyConsumed;
+    const onReplyTargetGoneRef = useRef(onReplyTargetGone);
+    onReplyTargetGoneRef.current = onReplyTargetGone;
 
     const commitItems = useCallback((next: AttachmentQueueItem[]) => {
         itemsRef.current = next;
@@ -242,6 +259,7 @@ export function useAttachmentQueue({
             characters >= 1 && characters <= CAPTION_MAX_CHARS ? rawText : "";
         const trailingText = characters > CAPTION_MAX_CHARS ? rawText : "";
         const firstId = pending[0]?.id ?? null;
+        const replyId = replyToMessageIdRef.current?.trim() || null;
         const prepared = itemsRef.current.map((item) =>
             item.id === firstId && captionText !== ""
                 ? { ...item, caption: captionText }
@@ -271,7 +289,7 @@ export function useAttachmentQueue({
                 ),
             );
             try {
-                await onUploadRef.current({
+                const uploadRequest: AttachmentUploadRequest = {
                     file: item.file,
                     clientMessageId: item.clientMessageId,
                     caption,
@@ -286,11 +304,16 @@ export function useAttachmentQueue({
                             ),
                         );
                     },
-                });
+                };
+                if (itemId === firstId && replyId !== null) {
+                    uploadRequest.replyToMessageId = replyId;
+                }
+                await onUploadRef.current(uploadRequest);
                 controllersRef.current.delete(itemId);
                 commitItems(itemsRef.current.filter((candidate) => candidate.id !== itemId));
-                if (itemId === firstId && captionText !== "") {
-                    onTextConsumedRef.current?.(captionText);
+                if (itemId === firstId) {
+                    if (replyId !== null) onReplyConsumedRef.current?.();
+                    if (captionText !== "") onTextConsumedRef.current?.(captionText);
                 }
             } catch (error) {
                 controllersRef.current.delete(itemId);
@@ -306,13 +329,16 @@ export function useAttachmentQueue({
                             : candidate,
                     ),
                 );
+                if (reason.kind === "reply_target_not_found") {
+                    onReplyTargetGoneRef.current?.();
+                }
                 failed = true;
                 break;
             }
         }
         if (!aborted && !failed && trailingText !== "") {
             const sent = (await onSendTextRef.current?.(trailingText)) ?? false;
-            if (sent) onTextConsumedRef.current?.(trailingText);
+            if (sent === true) onTextConsumedRef.current?.(trailingText);
             else failed = true;
         }
         setUploadingSafe(false);

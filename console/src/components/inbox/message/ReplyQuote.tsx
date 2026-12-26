@@ -43,9 +43,10 @@ export type ReplyQuoteProps = {
     reply: MessageReply | ReplyTarget;
     context?: ReplySummaryContext;
     onJump?: (reply: MessageReply | ReplyTarget) => void;
+    lineClamp?: number;
 };
 
-export function ReplyQuote({ reply, context, onJump }: ReplyQuoteProps) {
+export function ReplyQuote({ reply, context, onJump, lineClamp }: ReplyQuoteProps) {
     const { translate: t, locale } = useI18n();
     const summary = replySummary(reply, locale, context);
     const interactive = onJump !== undefined && !summary.isUnavailable;
@@ -56,7 +57,9 @@ export function ReplyQuote({ reply, context, onJump }: ReplyQuoteProps) {
     const className = `poph-reply-quote${interactive ? " poph-reply-quote--interactive" : ""}${
         summary.isUnavailable ? " poph-reply-quote--unavailable" : ""
     }`;
-    const lineStyle = { "--poph-reply-lines": summary.lineClamp } as CSSProperties;
+    const lineStyle = {
+        "--poph-reply-lines": lineClamp ?? summary.lineClamp,
+    } as CSSProperties;
     const content = (
         <>
             <span className="poph-reply-quote__bar" aria-hidden="true" />

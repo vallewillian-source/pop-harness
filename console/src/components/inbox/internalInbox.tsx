@@ -33,10 +33,12 @@ import {
     type InternalMessage,
 } from "../../api/internalChat";
 import { listConversations, type InboxConversation } from "../../api/inbox";
+import { isReplyTargetNotFoundError, type ReplySendOutcome } from "../../api/conversation";
 import { listStructure } from "../../api/structure";
 import { useOrgEvents } from "../../hooks/useOrgEvents";
 import { useI18n } from "../../i18n";
 import { useSession } from "../../session/Session";
+import { MESSAGE_AUTO_LIMIT } from "./useConversation";
 import {
     actorIdForUserId,
     actorLabel,
@@ -124,7 +126,7 @@ export type InternalInboxContextValue = {
     reloadMessages: () => void;
     sending: boolean;
     sendError: string | null;
-    send: (text: string) => Promise<boolean>;
+    send: (text: string, replyToMessageId?: string) => Promise<ReplySendOutcome>;
     markingRead: boolean;
     readError: string | null;
     markRead: () => void;
@@ -215,6 +217,28 @@ export function InternalInboxProvider({ children }: { children: ReactNode }) {
     selectedIdRef.current = selectedId;
     const conversationsRef = useRef(conversations);
     conversationsRef.current = conversations;
+    const messagesRef = useRef<InternalMessage[]>([]);
+    const messagesScopeRef = useRef("");
+    const messagesSeqRef = useRef(0);
+    const messagesInitialLoadingRef = useRef(false);
+    const queuedMessagesRefreshRef = useRef<{
+        id: string;
+        mode: "merge" | "after";
+    } | null>(null);
+    const loadMessagesRef = useRef<
+        (id: string, mode: "replace" | "merge" | "after") => Promise<void>
+    >(async () => undefined);
+    const commitMessages = useCallback(
+        (
+            next: InternalMessage[] | ((previous: InternalMessage[]) => InternalMessage[]),
+        ) => {
+            const value =
+                typeof next === "function" ? next(messagesRef.current) : next;
+            messagesRef.current = value;
+            setMessages(value);
+        },
+        [],
+    );
 
     const newestMessageId =
         messages.length === 0 ? null : (messages[messages.length - 1]?.id ?? null);
@@ -418,19 +442,103 @@ export function InternalInboxProvider({ children }: { children: ReactNode }) {
     }, [active, orgId]);
 
     const loadMessages = useCallback(
-        async (id: string, silent: boolean) => {
-            if (!silent) {
-                setMessages([]);
+        async (id: string, mode: "replace" | "merge" | "after"): Promise<void> => {
+            if (mode !== "replace") {
+                if (messagesInitialLoadingRef.current && messagesScopeRef.current === id) {
+                    const queued = queuedMessagesRefreshRef.current;
+                    queuedMessagesRefreshRef.current = {
+                        id,
+                        mode:
+                            queued?.id === id && queued.mode === "merge"
+                                ? "merge"
+                                : mode === "merge"
+                                  ? "merge"
+                                  : "after",
+                    };
+                    return;
+                }
+                if (messagesScopeRef.current !== id) return;
+            }
+            const seq = messagesSeqRef.current + 1;
+            messagesSeqRef.current = seq;
+            const orgAtStart = orgId;
+            if (mode === "replace") {
+                messagesScopeRef.current = id;
+                messagesInitialLoadingRef.current = true;
+                queuedMessagesRefreshRef.current = null;
+                commitMessages([]);
                 setMessagesLoading(true);
                 setMessagesFailed(false);
+                setMessagesLoaded(false);
             }
             try {
-                const page = await listInternalMessages(orgId, id);
-                if (selectedIdRef.current !== id) return;
-                setMessages(page.items);
+                if (mode === "after" && messagesRef.current.length > 0) {
+                    const last = messagesRef.current[messagesRef.current.length - 1];
+                    if (last !== undefined) {
+                        let collected: InternalMessage[] = [];
+                        let cursor: string | null = last.id;
+                        for (;;) {
+                            const page = await listInternalMessages(orgAtStart, id, cursor);
+                            if (
+                                selectedIdRef.current !== id ||
+                                messagesSeqRef.current !== seq
+                            ) {
+                                return;
+                            }
+                            collected = mergeMessages(collected, page.items);
+                            cursor = page.next_cursor;
+                            if (cursor === null) break;
+                        }
+                        if (selectedIdRef.current !== id || messagesSeqRef.current !== seq) {
+                            return;
+                        }
+                        if (collected.length > 0) {
+                            commitMessages((previous) => mergeMessages(previous, collected));
+                            setMessageNames((previous) =>
+                                namesFromMessages(previous, collected),
+                            );
+                            const preview = previewFromMessages(messagesRef.current);
+                            if (preview !== null) {
+                                setThreadPreviews((previous) => ({
+                                    ...previous,
+                                    [id]: preview,
+                                }));
+                            }
+                        }
+                        setMessagesLoaded(true);
+                        setMessagesFailed(false);
+                        setPending((previous) => {
+                            if (previous[id] === undefined) return previous;
+                            const next = { ...previous };
+                            delete next[id];
+                            return next;
+                        });
+                        return;
+                    }
+                }
+                let collected: InternalMessage[] = [];
+                let cursor: string | null = null;
+                let page = await listInternalMessages(orgAtStart, id, cursor);
+                if (selectedIdRef.current !== id || messagesSeqRef.current !== seq) return;
+                collected = mergeMessages(collected, page.items);
+                cursor = page.next_cursor;
+                while (cursor !== null && collected.length < MESSAGE_AUTO_LIMIT) {
+                    page = await listInternalMessages(orgAtStart, id, cursor);
+                    if (selectedIdRef.current !== id || messagesSeqRef.current !== seq) {
+                        return;
+                    }
+                    collected = mergeMessages(collected, page.items);
+                    cursor = page.next_cursor;
+                }
+                if (selectedIdRef.current !== id || messagesSeqRef.current !== seq) return;
+                if (mode === "replace") {
+                    commitMessages(collected);
+                } else {
+                    commitMessages((previous) => mergeMessages(previous, collected));
+                }
                 setMessagesLoaded(true);
-                setMessageNames((previous) => namesFromMessages(previous, page.items));
-                const preview = previewFromMessages(page.items);
+                setMessageNames((previous) => namesFromMessages(previous, collected));
+                const preview = previewFromMessages(collected);
                 if (preview !== null) {
                     setThreadPreviews((previous) => ({ ...previous, [id]: preview }));
                 }
@@ -442,23 +550,36 @@ export function InternalInboxProvider({ children }: { children: ReactNode }) {
                 });
                 setMessagesFailed(false);
             } catch {
-                if (selectedIdRef.current !== id) return;
-                if (!silent) {
-                    setMessages([]);
+                if (selectedIdRef.current !== id || messagesSeqRef.current !== seq) return;
+                if (mode === "replace") {
+                    commitMessages([]);
                     setMessagesFailed(true);
+                    setMessagesLoaded(false);
                 }
-                setMessagesLoaded(false);
             } finally {
-                if (!silent && selectedIdRef.current === id) setMessagesLoading(false);
+                if (mode === "replace" && messagesSeqRef.current === seq) {
+                    messagesInitialLoadingRef.current = false;
+                    if (selectedIdRef.current === id) setMessagesLoading(false);
+                    const queued = queuedMessagesRefreshRef.current;
+                    queuedMessagesRefreshRef.current = null;
+                    if (queued !== null && queued.id === id) {
+                        void loadMessagesRef.current(id, queued.mode);
+                    }
+                }
             }
         },
-        [orgId],
+        [commitMessages, orgId],
     );
+    loadMessagesRef.current = loadMessages;
 
     useEffect(() => {
         if (!active) return;
         if (selectedId === null) {
-            setMessages([]);
+            messagesSeqRef.current += 1;
+            messagesScopeRef.current = "";
+            messagesInitialLoadingRef.current = false;
+            queuedMessagesRefreshRef.current = null;
+            commitMessages([]);
             setMessagesFailed(false);
             setMessagesLoaded(false);
             setMessagesLoading(false);
@@ -475,8 +596,8 @@ export function InternalInboxProvider({ children }: { children: ReactNode }) {
         });
         setSendError(null);
         setReadError(null);
-        void loadMessages(selectedId, false);
-    }, [active, selectedId, loadMessages, messagesToken]);
+        void loadMessages(selectedId, "replace");
+    }, [active, selectedId, loadMessages, messagesToken, commitMessages]);
 
     const appendSystemEvents = useCallback((id: string, events: InternalSystemEvent[]) => {
         if (events.length === 0) return;
@@ -523,7 +644,7 @@ export function InternalInboxProvider({ children }: { children: ReactNode }) {
                 unreadAfterInternalMessage(previous, event, selectedIdRef.current, selfId),
             );
             if (selectedIdRef.current === id) {
-                void loadMessages(id, true);
+                void loadMessages(id, "after");
             } else {
                 setPending((previous) => (previous[id] ? previous : { ...previous, [id]: true }));
             }
@@ -553,7 +674,7 @@ export function InternalInboxProvider({ children }: { children: ReactNode }) {
 
         if (event.kind === ORG_EVENT_MESSAGE_UPDATED) {
             if (selectedIdRef.current === id) {
-                void loadMessages(id, true);
+                void loadMessages(id, "merge");
             }
             scheduleListRefresh();
             return;
@@ -628,15 +749,23 @@ export function InternalInboxProvider({ children }: { children: ReactNode }) {
         );
     };
 
-    const send = async (text: string): Promise<boolean> => {
+    const send = async (
+        text: string,
+        replyToMessageId?: string,
+    ): Promise<ReplySendOutcome> => {
         if (selected === null || sending || !canWrite) return false;
         const clean = text.trim();
         if (clean === "") return false;
         setSending(true);
         setSendError(null);
         try {
-            const message = await sendInternalMessage(orgId, selected.id, clean);
-            setMessages((previous) => mergeMessages(previous, [message]));
+            const message = await sendInternalMessage(
+                orgId,
+                selected.id,
+                clean,
+                replyToMessageId,
+            );
+            commitMessages((previous) => mergeMessages(previous, [message]));
             setMessageNames((previous) => namesFromMessages(previous, [message]));
             setThreadPreviews((previous) => ({
                 ...previous,
@@ -648,7 +777,8 @@ export function InternalInboxProvider({ children }: { children: ReactNode }) {
                 },
             }));
             return true;
-        } catch {
+        } catch (failure) {
+            if (isReplyTargetNotFoundError(failure)) return "reply_target_not_found";
             setSendError(t("internal.sendError"));
             return false;
         } finally {
