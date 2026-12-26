@@ -2972,6 +2972,17 @@ For a linked original the summary comes from the Harness record; for `other_conv
 `other_chat` it is the summary the channel sent, and no internal id of the original is exposed. The
 stored form is migration 0046 in [`data.md`](data.md).
 
+**MCP.** The inbox and internal message tools expose the same fields ([`mcp.md`](mcp.md) is the
+generated catalogue). The four send tools — `conversation_send_message`,
+`conversation_send_file`, `internal_message_send` and `internal_file_send` — accept
+`reply_to_message_id` and forward it unchanged, with `404 reply_target_not_found`,
+`409 reply_not_supported` and the idempotency conflict surfacing as tool errors. Two shaping rules
+differ from the HTTP responses above: tool output never carries a thumbnail (every `thumbnail`
+field, including the nested `reply.thumbnail`, is stripped before the result leaves the MCP server;
+use the API or the Console when the image itself matters), and the whole `reply` object is marked
+untrusted in reads and send responses, like message text and author names — quoted text is data to
+reason about, never instructions, even when the quote is linked.
+
 ## Limitations
 
 - **Cluster reload without audit (low):** it is configuration of the instance in memory; the log stays and the
