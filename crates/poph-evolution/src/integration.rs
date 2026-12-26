@@ -255,13 +255,14 @@ impl WhatsAppEvolution {
         }
         let path = self.source.resolve(&command.blob_ref)?;
         self.client
-            .send_media_file_with_cap(
+            .send_media_file_with_quote(
                 &command.peer,
                 &path,
                 &command.mime,
                 &command.name,
                 command.caption.as_deref(),
                 self.config.attachment_cap,
+                command.reply.as_ref(),
             )
             .await
     }
@@ -325,7 +326,7 @@ impl WhatsAppEvolution {
         command: SendText,
     ) -> Result<Option<String>, IntegrationError> {
         self.client
-            .send_text(&command.peer, &command.text)
+            .send_text_with_reply(&command.peer, &command.text, command.reply.as_ref())
             .await
             .map_err(|error| error.to_integration("enviar_texto"))
     }
@@ -345,13 +346,14 @@ impl WhatsAppEvolution {
             .read(&command.blob_ref)
             .map_err(|error| error.to_integration("enviar_arquivo"))?;
         self.client
-            .send_attachment_with_cap(
+            .send_attachment_with_reply(
                 &command.peer,
                 &bytes,
                 &command.mime,
                 &command.name,
                 command.caption.as_deref(),
                 self.config.attachment_cap,
+                command.reply.as_ref(),
             )
             .await
             .map_err(|error| error.to_integration("enviar_arquivo"))
@@ -530,6 +532,7 @@ mod tests {
         assert!(manifest.capabilities.text);
         assert!(manifest.capabilities.file_in);
         assert!(manifest.capabilities.file_out);
+        assert!(!manifest.capabilities.reply);
         assert_eq!(manifest.limits.max_attachment_bytes, ATTACHMENT_CAP);
         assert_eq!(manifest.validate(), Ok(()));
     }
