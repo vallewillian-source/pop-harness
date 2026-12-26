@@ -283,5 +283,9 @@ system errors stay in the server log.
   (`poph-agent/src/queue_integration.rs`, `docs/guides/channel-plugin-example.md`) and is exercised by a test.
 - **Re-encryption of secrets** (`integrations.secrets_enc`) when `POPH_CIPHER_KEY` changes.
 - **Observer channel for the conversation** (Matrix): see `docs/reference/channel-contract.md` §7.
+- **Contact observation batches over stdio**: the `contacts` and `start_conversation` manifest capabilities exist
+  (see `channel-contract.md` §2), and the server-side batch contract (`ContactObservation`, sync, events, backup) is
+  in [`contacts.md`](../concepts/contacts.md), but no wire message carries a batch yet; today only the native channels
+  produce observations, inside the server.
 
 The native WhatsApp channel (HR-26) and the Console form generated from the manifest (HR-44) exist.

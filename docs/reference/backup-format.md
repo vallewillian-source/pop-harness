@@ -53,6 +53,8 @@ JSON, with whatever extension the operator wants (suggestion: `.json`). Structur
 | `flows`, `flow_revisions` (source and IR), `agent_flows` | yes |
 | `conversations`, `messages`, `attachments` (+ blob bytes), `turns`, `inbox`, `outbox`, `carts`, `cart_items` | only with `--with-conversations` |
 | `cases`, `case_events`, `flow_executions`, `flow_execution_steps`, `flow_effects` | only with `--with-conversations` |
+| `org_contacts`, `org_contact_origins`, `channel_contacts` (in this order) | only with `--with-conversations` |
+| `channel_contact_sync` (only the durable marks: `paused`, `ignore_before`) | yes, when such a row exists |
 
 Published revisions keep their numbers and are immutable on import, including when overwriting is authorized.
 Version 1 backups with conversations are imported with a Case created for each conversation.
@@ -66,6 +68,32 @@ empty in the conversations.
 the queue. It is not customer data: it is the id the channel gave the sent message. A backup made before migration
 `0011` does not have the column; the import accepts the file and leaves the id empty, with no effect on the rest of
 the queue (the item stays `sent`).
+
+**Contacts and saved names (migration `0045`).** The three contact tables travel under the same
+`--with-conversations` option as the customer history, including each contact's saved (address-book) name and its
+date (`address_book_name_at`): without the option the file carries no contacts, and the Console backup screen says
+so. `channel_contact_sync` always travels, but only with its two durable marks and only when a row has one; the
+transient sync state is rebuilt. A file without the contact tables (an older backup) still imports; a file with them
+does not import into an older version.
+
+Unlike pictures, a saved name is **not** a rebuildable cache: the avatar cache (`contact_avatars`) is excluded
+because the next view re-requests it from the integration, but no search recreates a saved name (see
+[`contacts.md`](../concepts/contacts.md)). That is why the name travels in the file while the picture does not.
+
+**Personal lines in API files.** A backup downloaded through the Console or the admin API excludes the contacts of
+personal-line channels (channels owned by a member) and records `personal_contacts_omitted` with the count at the
+top level of the document; the Console backup screen warns about it. The administrator who downloads the file
+otherwise would see, inside it, an address book that the contact privacy rules hide from every screen. A server-side export
+(`poph --offline backup export`, or a copy of the database) includes them, because whoever operates the server
+already has database access. Restoring from an API file therefore loses the personal-line saved names: the line
+owner re-reads them by pairing again with the QR code.
+
+**After the restore.** A restored channel appears as never synced, unless it was `paused` (the pause survives, even
+without conversations). Its first search only adds and updates: it never deletes a restored contact and never
+replaces a saved name, with or without a known line number and even while disconnected. Importing over existing data
+recognizes contacts by channel and key (and org contacts by identity), keeps the destination ids, and between two
+saved names the most recent `address_book_name_at` wins; a missing saved name in the file never erases one already
+stored, and an import never removes a pause.
 
 ### What does **not** go in
 

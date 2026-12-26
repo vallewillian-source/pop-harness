@@ -58,12 +58,25 @@ export type InboundReactionOptions = InboundBase & {
     senderTimestampMs?: number;
 };
 
+export type SinkContact = {
+    id?: string;
+    remoteJid?: string;
+    lid?: string;
+    name?: string;
+    notify?: string;
+    pushName?: string;
+    statusText?: string;
+    business?: Record<string, unknown>;
+};
+
 export type EvolutionSink = {
     url: string;
     apiKey: string;
     open(instance: string): Promise<void>;
     webhook(instance: string): Promise<WebhookCapture>;
     outbound(instance: string): Promise<OutboundRecord[]>;
+    setContacts?(instance: string, contacts: SinkContact[]): Promise<void>;
+    contactsUpsert?(instance: string, contacts: SinkContact[]): Promise<void>;
     inbound: {
         text(instance: string, options: InboundTextOptions): Promise<void>;
         image(instance: string, options?: InboundMediaOptions): Promise<void>;
@@ -96,6 +109,8 @@ type InstanceState = {
     outbound: OutboundRecord[];
     reactions: Record<string, unknown>[];
     mediaByMessageId: Map<string, { base64: string; mimetype: string; fileName?: string }>;
+    contacts: SinkContact[];
+    unknownNumbers: Set<string>;
 };
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -266,6 +281,8 @@ export async function startEvolutionSink(): Promise<EvolutionSink> {
             outbound: [],
             reactions: [],
             mediaByMessageId: new Map(),
+            contacts: [],
+            unknownNumbers: new Set(),
         };
         instances.set(name, created);
         return created;
@@ -501,10 +518,53 @@ export async function startEvolutionSink(): Promise<EvolutionSink> {
             return;
         }
 
+        if (section === "chat" && action === "checkNumberStatus" && method === "POST" && target) {
+            const state = ensureInstance(target);
+            const numbers = Array.isArray(body.numbers) ? body.numbers : [];
+            sendJson(
+                response,
+                200,
+                numbers.map((value) => {
+                    const digits = asString(value).replace(/\D/g, "");
+                    const exists = digits !== "" && !state.unknownNumbers.has(digits);
+                    return exists
+                        ? { exists: true, number: digits, jid: `${digits}@s.whatsapp.net` }
+                        : { exists: false, number: digits };
+                }),
+            );
+            return;
+        }
+
+        if (
+            (section === "chat" &&
+                (action === "fetchProfileStatus" || action === "fetchBusinessProfile") &&
+                method === "POST" &&
+                target)
+        ) {
+            const state = ensureInstance(target);
+            const wanted = asString(body.number).replace(/\D/g, "");
+            const contact = state.contacts.find((candidate) => {
+                const jid = candidate.remoteJid ?? candidate.id ?? "";
+                return jid.replace(/\D/g, "") === wanted && wanted !== "";
+            });
+            if (action === "fetchProfileStatus") {
+                sendJson(response, 200, {
+                    ...(contact?.statusText !== undefined ? { status: contact.statusText } : {}),
+                });
+            } else {
+                sendJson(response, 200, contact?.business ?? {});
+            }
+            return;
+        }
+
         if (section === "chat" && action === "findContacts" && method === "POST" && target) {
-            ensureInstance(target);
+            const state = ensureInstance(target);
             const where = asRecord(body.where);
             const remoteJid = asString(where.remoteJid);
+            if (remoteJid === "") {
+                sendJson(response, 200, state.contacts);
+                return;
+            }
             const configured = pictureOf(remoteJid);
             if (configured === null) {
                 sendJson(response, 200, [{ remoteJid }]);
@@ -797,6 +857,30 @@ export async function startEvolutionSink(): Promise<EvolutionSink> {
         return undefined;
     }
 
+    async function setContacts(instance: string, contacts: SinkContact[]): Promise<void> {
+        ensureInstance(instance).contacts = contacts.map((contact) => ({ ...contact }));
+    }
+
+    async function contactsUpsert(instance: string, contacts: SinkContact[]): Promise<void> {
+        const state = ensureInstance(instance);
+        for (const item of contacts) {
+            const key = item.remoteJid ?? item.id ?? "";
+            const index = state.contacts.findIndex(
+                (candidate) => (candidate.remoteJid ?? candidate.id ?? "") === key && key !== "",
+            );
+            if (index >= 0) {
+                state.contacts[index] = { ...state.contacts[index], ...item };
+            } else {
+                state.contacts.push({ ...item });
+            }
+        }
+        await postInbound(instance, {
+            event: "contacts.upsert",
+            instance,
+            data: contacts,
+        });
+    }
+
     async function open(instance: string): Promise<void> {
         const created = ensureInstance(instance);
         created.state = "open";
@@ -886,6 +970,8 @@ export async function startEvolutionSink(): Promise<EvolutionSink> {
         connectionUpdate,
         setOwnerNumber,
         setProfilePicture,
+        setContacts,
+        contactsUpsert,
         stop,
     };
 }

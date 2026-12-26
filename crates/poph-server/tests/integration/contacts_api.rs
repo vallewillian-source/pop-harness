@@ -3,7 +3,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use argon2::Argon2;
 use argon2::password_hash::{PasswordHasher, SaltString};
@@ -1729,6 +1729,76 @@ async fn sync_state_reports_pending_paused_completed_and_error_fields() {
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["sync"]["state"], json!("paused"));
     assert_eq!(body["sync"]["error_code"], json!("evolution_unavailable"));
+
+    drop(disable);
+    drop(base);
+}
+
+#[tokio::test]
+async fn contact_list_with_ten_thousand_contacts_keeps_p95_within_200ms() {
+    let c = Scenario::new("load-10k");
+    let org = c.org("load10k", "tenant-load10k");
+    let agent = c.agent(org.id, "load-agent", None);
+    let integration = c.company_channel(org.id, &agent, "load-instance");
+    let total: usize = 10_000;
+    for chunk_start in (0..total).step_by(200) {
+        let batch: Vec<ContactObservation> = (chunk_start..(chunk_start + 200).min(total))
+            .map(|index| {
+                let phone = format!("5511{index:07}");
+                ContactObservation {
+                    external_key: phone.clone(),
+                    phone: Some(phone),
+                    alias: None,
+                    address_book_name: AddressBookName::Keep,
+                    business_name: None,
+                    profile_name: Some(format!("Load Contact {index:05}")),
+                    details: None,
+                    source: ObservationSource::Snapshot,
+                    line_phone: None,
+                    observed_at: T0 + index as i64,
+                }
+            })
+            .collect();
+        c.store
+            .contacts()
+            .apply_observations(org.id, integration, &batch)
+            .expect("seeds load contacts");
+    }
+    let token = c.token(org.id, "load-reader");
+    let (base, disable) = serve(c.state()).await;
+    let path = list_query(org.id, &format!("integration_id={integration}&limit=200"));
+
+    for _ in 0..5 {
+        let (status, body) = call(&base, Method::GET, &path, &token, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["total"], json!(total));
+    }
+
+    let mut samples_ms: Vec<f64> = Vec::new();
+    for _ in 0..60 {
+        let started = Instant::now();
+        let (status, body) = call(&base, Method::GET, &path, &token, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        samples_ms.push(started.elapsed().as_secs_f64() * 1000.0);
+    }
+    samples_ms.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let percentile = |samples: &[f64], rank: f64| {
+        let index = ((rank * samples.len() as f64).ceil() as usize)
+            .saturating_sub(1)
+            .min(samples.len() - 1);
+        samples[index]
+    };
+    let p50 = percentile(&samples_ms, 0.50);
+    let p95 = percentile(&samples_ms, 0.95);
+    let max = samples_ms[samples_ms.len() - 1];
+    eprintln!(
+        "CTT-17 load: contacts=10000 samples={} p50={p50:.2}ms p95={p95:.2}ms max={max:.2}ms",
+        samples_ms.len()
+    );
+    assert!(
+        p95 <= 200.0,
+        "p95 {p95:.2}ms exceeds the 200ms target for 10000 contacts"
+    );
 
     drop(disable);
     drop(base);

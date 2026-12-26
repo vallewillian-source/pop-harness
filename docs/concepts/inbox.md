@@ -598,6 +598,7 @@ Each frame carries the monotonic `seq` in `id:` and the kind in `event:`; the da
 | `read.updated` | a read marker is stored | `conversation_id`, `actor_id`, `last_read_message_id` |
 | `message.reactions` | the visible reaction aggregate or `can_react` of a message changed | `conversation_id`, `message_id`, `revision` (ids only, §11) |
 | `conversation.avatar` | the stored visible contact picture version changed (new, replaced or absent) | `kind` (`contact`), `version` (opaque or `null`; §12) |
+| `contacts.changed` | a channel or org contact list changed (sync, address-book event, inbound message or refresh) | `scope` (`org` or `channel`), `integration_id` (or `null` for org scope); at most one per 5 s per channel, and for a personal line only its owner receives it ([Contacts](contacts.md)) |
 
 `after` (query) and `Last-Event-ID` (header) are cursors; the stream resumes after the greater of the
 two. The server polls the log every 200 ms and sends a keep-alive comment every 15 seconds. The feed
@@ -746,6 +747,11 @@ and both themes), then stops everything and writes `<dir>/report.json` with ever
 samples and the LLM request count. It exits 0 only when every scenario passes; screenshots in
 `<dir>/screenshots/` are labeled SIMULATED. The fake Evolution and LLM are test doubles inside the script;
 no real data, number or the 18491 stack is touched.
+
+An inbound individual message also creates or updates the sender's channel contact in the same transaction that
+stores the message, and the org contact when the channel belongs to the company; a failure there never loses the
+message. Outbound-first replies do not create an org contact until the person answers. The contact rules themselves
+are in [Contacts](contacts.md).
 
 ## 12. Contact avatars
 

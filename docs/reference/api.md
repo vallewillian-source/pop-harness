@@ -292,6 +292,14 @@ The Console and the scripts match by `code`, never by `message`.
 | GET | `…/agents/{agent_id}/test-chat/{conversation_id}/messages/{message_id}/attachments/{attachment_id}/content` | scope of the org | bytes of the attachment of a test chat message (same range and displayable MIME rules as conversation attachments) |
 | GET | `/admin/v1/orgs/{org_id}/backup` | scope of the org | snapshot file of the org (`poph-backup-org` v1) as an attachment; `?with_conversations=true` includes the history (default: no) |
 | POST | `/admin/v1/orgs/{org_id}/backup/import` | scope of the org | raw `application/json` body (cap of 64 MB) with the file from `…/backup`; rebuilds the org of the path and returns the report. Without `?overwrite=true`, it refuses (`409 import_overwrites`) when it would update an existing row |
+| GET | `/admin/v1/orgs/{org_id}/contacts` | scope of the org | org or channel contact list (`integration_id`, `q`, `offset`, `limit`); see [Contacts](#contacts) |
+| GET | `/admin/v1/orgs/{org_id}/contacts/sources` | scope of the org | visible channels with the `contacts` capability |
+| GET | `/admin/v1/orgs/{org_id}/contacts/{contact_id}` | scope of the org | contact detail (by the id a list returned) |
+| POST | `/admin/v1/orgs/{org_id}/contacts/sync` | write level on a visible channel | requests a channel sync; `202` |
+| GET | `/admin/v1/orgs/{org_id}/contacts/{contact_id}/channels` | scope of the org | channels that can talk to the contact, with `available`/`reason` |
+| POST | `/admin/v1/orgs/{org_id}/contacts/{contact_id}/conversations` | write level | starts (or reports) a conversation; `201` created, `200` repeated `client_message_id` |
+| POST | `/admin/v1/orgs/{org_id}/contacts/{contact_id}/refresh` | write level on a visible channel | refreshes stored profile details from the channel (rate-limited) |
+| GET | `/admin/v1/orgs/{org_id}/contacts/{contact_id}/avatar` | scope of the org | contact picture bytes from the avatar cache |
 | GET | `/admin/v1/orgs/{org_id}/manifests` | scope of the org | plugins declared in `[plugins].integrations`: one item per `kind` with `name`, `version` and `situation` (`ok`/`unavailable`) |
 | GET | `/admin/v1/orgs/{org_id}/manifests/{kind}` | scope of the org | manifest of the plugin declared in `[plugins].integrations`: capabilities, limits and JSON Schema of configuration and secrets |
 | GET | `/admin/v1/orgs/{org_id}/capabilities` | scope of the org | capabilities of the instance without any secret or address: `llm.configured` and `llm.default_model` (the instance `[llm]`), `search.ready` (the turn engine has the knowledge base), `handoff.native_tool` (the turn engine is built) and `contacts.available` (the instance serves the contacts read and synchronization API) |
@@ -1020,6 +1028,35 @@ Evolution operation counters `poph_calls_evolution_find_contact_picture_total` a
 Behavior, defaults, failures and the 14/20-day windows are in
 [`whatsapp-evolution.md`](../guides/whatsapp-evolution.md#contact-and-account-avatars) and
 [`configuration.md`](configuration.md#contact-avatars).
+
+### Contacts
+
+Channel contact lists, the org contact list, their details, synchronization and starting a conversation. The domain
+rules are in [`contacts.md`](../concepts/contacts.md); this section is the wire contract. `GET` routes never call the
+integration: only `sync`, `refresh` and starting a conversation have external effects. All eight operations are
+excluded from MCP (personal data, see [`mcp.md`](mcp.md)).
+
+Visibility follows the contact rules: a company channel is visible by department (or to manager/admin/reader), a
+personal line only to its owner, and the org list to whoever sees at least one origin channel. An invisible contact,
+channel or picture answers `404` (`not_found`), identical to a nonexistent one; a reader attempting `sync`,
+`refresh` or a new conversation answers `403`.
+
+| Route | Parameters | Response |
+|---|---|---|
+| `GET /admin/v1/orgs/{org_id}/contacts` | `integration_id` (absent = the org list), `q` (search, 1–100 chars after trimming; `%` and `_` are literal), `offset`, `limit` (default 100, maximum 200) | `{items, total, letters, sync}`; item `{id, name, letter, phone, avatar_version, origins: [{integration_id, label, kind}], last_contact_at}`; `letters: [{letter, count, offset}]` computed with the same visibility filter; `sync` is `null` on the org list and `{state, last_completed_at, total, hidden, error_code}` on a channel list, with `state` in `never`, `syncing`, `ok`, `error`, `paused` |
+| `GET /admin/v1/orgs/{org_id}/contacts/sources` | — | `{items: [{integration_id, label, kind, personal, status, connection_state}]}`: the visible channels that declare the `contacts` capability (the org itself is not a source; clients prepend it) |
+| `GET /admin/v1/orgs/{org_id}/contacts/{contact_id}` | — | Detail by an id a list returned: `{id, name, letter, phone, avatar_version, integration_id, origins: [{integration_id, label, kind, name, first_contact_at, last_contact_at}], first_contact_at, last_contact_at, updated_at, details, details_at, conversations}`. `details` is the stored versioned JSON or `null`; `conversations` holds up to five recent conversations the caller may see (`{id, channel, integration_id, status, last_message_at, created_at}`), and origins of invisible channels are omitted |
+| `POST /admin/v1/orgs/{org_id}/contacts/sync` | body `{integration_id}` | `202` `{requested: true}`; the sync itself runs in the background worker. Reader `403`; invisible channel `404` |
+| `GET /admin/v1/orgs/{org_id}/contacts/{contact_id}/channels` | — | `{items: [{integration_id, label, kind, personal, status, connection_state, available, open_conversation_id, reason}]}`: compatible channels that can reach the contact, disconnected or incompatible ones with `available: false` and a `reason`; `open_conversation_id` is set only when that open conversation is visible to the caller. Listing a channel here never sends anything |
+| `POST /admin/v1/orgs/{org_id}/contacts/{contact_id}/conversations` | body `{integration_id, text, client_message_id}` | `201` on creation, `200` on an identical repetition: `{conversation_id, message_id}`. Errors: `409 conversation_exists` (with `conversation_id` only when visible), `409 channel_disconnected`, `409 not_on_channel` (the peer check found no account), `409 not_compatible`, `409 idempotency_conflict` (same `client_message_id`, different content), `503 channel_check_failed` (the peer check itself failed); on any error nothing is created |
+| `POST /admin/v1/orgs/{org_id}/contacts/{contact_id}/refresh` | — | Refreshes the stored profile details from the visible connected channel and answers the detail. Data younger than 30 days is kept without an upstream call; the limits are 6 refreshes per minute and 200 per day per channel, and at the limit the stored detail is answered unchanged |
+| `GET /admin/v1/orgs/{org_id}/contacts/{contact_id}/avatar` | — | Picture bytes with the same headers and caching as the conversation avatar route, for a contact without a conversation too. An invisible contact answers `404 not_found`; a visible contact with no stored picture answers `404 avatar_unavailable` (and requests a refresh) |
+
+Search matches a substring of the name (case- and accent-insensitive) or of the phone digits. Ordering is the stored
+sort key: `A`–`Z`, then `#` last, id as tie-break; `offset` paging over it neither repeats nor skips rows while the
+list is unchanged. Changes are pushed as `contacts.changed` org events with payload
+`{"scope": "org" | "channel", "integration_id": "…" | null}` and nothing else (personal-line events go only to the
+owner).
 
 ### Operation now
 

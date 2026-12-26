@@ -41,7 +41,11 @@ blob sweep and by backup until they become `ready` or `failed`.
 ## What is never removed
 
 Knowledge base (groups and items), products and categories, the agent's file library, orgs, agents,
-instructions, integrations, tokens, departments, cart and `audit_log`.
+instructions, integrations, tokens, departments, cart and `audit_log`. Channel and org contacts
+(`channel_contacts`, `org_contacts`, `org_contact_origins`, migration `0045`) are never removed by retention
+either: they are the address book the org works from, and a saved name cannot be rebuilt after deletion (see
+[Contacts](contacts.md)). Contacts leave only with their channel, with the org, or through the deliberate
+`poph contacts purge` command.
 
 Flows and Cases (FX-34) are not removed either:
 

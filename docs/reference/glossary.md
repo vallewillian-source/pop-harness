@@ -16,6 +16,10 @@ language policy itself is stated in [`AGENTS.md`](../../AGENTS.md).
 | **Org** | A tenant. Its agents, knowledge base, products, files, integrations and tokens belong to it, and no data or setting crosses from one org to another. |
 | **Handoff** | Passing a conversation from the agent to a person, who answers in Element (Matrix) and whose replies reach the customer on the original channel. |
 | **Knowledge base** | The documents and excerpts an agent searches before answering, indexed locally and retrieved by hybrid search. |
+| **Channel contact** | One person as seen by one channel: the entry that channel's observations built, with the name each source gave it. See [`contacts.md`](../concepts/contacts.md). |
+| **Org contact** | One person across the organization's company channels. It exists only after that person sent an individual message to a company channel, and it lists every channel it was seen on as an origin. |
+| **Saved name** | The name the user gave a person in their own address book (`address_book_name`). It is not a cache: no search recreates it, so it travels in backups and is erased only by the deliberate actions listed in [`contacts.md`](../concepts/contacts.md). |
+| **Personal line** | A channel owned by one member (`owner_actor_id`). Its contacts and contact events are visible only to that owner — not to managers or administrators. |
 
 ## Names in the code and on the outside
 
