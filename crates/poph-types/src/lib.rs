@@ -33,10 +33,11 @@ pub use integration::{
     AddressBookName, CONTACT_ABOUT_MAX_CHARS, CONTACT_DESCRIPTION_MAX_CHARS,
     CONTACT_DETAILS_MAX_BYTES, CONTACT_MAX_WEBSITES, CONTACT_NAME_MAX_CHARS, Capabilities,
     ChannelLimits, CommandError, CommandFuture, ContactObservation, DeclaredPlugin, EventSink,
-    Handshake, Health, HealthFuture, HostMessage, InboundAttachment, InboundEvent, Integration,
-    IntegrationError, IntegrationEvent, IntegrationState, JsonSchema, Manifest, ObservationSource,
-    OutboundCommand, PROTOCOL_VERSION, PluginMessage, PluginsConfig, Presence, SendFile, SendText,
-    SetPresence, StateEvent, clean_contact_text,
+    Handshake, Health, HealthFuture, HostMessage, InboundAttachment, InboundEvent, InboundReply,
+    Integration, IntegrationError, IntegrationEvent, IntegrationState, JsonSchema, Manifest,
+    ObservationSource, OutboundCommand, OutboundReply, PROTOCOL_VERSION, PluginMessage,
+    PluginsConfig, Presence, REPLY_TEXT_MAX_CHARS, REPLY_THUMBNAIL_MAX_BYTES, ReplyKind,
+    ReplyThumbnail, SendFile, SendText, SetPresence, StateEvent, clean_contact_text,
 };
 pub use metrics::{
     AutoCloseMetrics, AvatarMetrics, BaseMetrics, Counter, EvolutionOperationMetrics, Gauge,
