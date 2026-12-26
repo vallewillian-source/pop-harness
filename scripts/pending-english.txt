@@ -5,6 +5,9 @@ code	6	console/src/components/SearchNotReadyBanner.test.tsx
 code	1	console/src/components/assistant/AssistantPanel.test.tsx
 code	1	console/src/extensions/directory/team/DepartmentPeoplePicker.test.tsx
 code	5	console/src/i18n/en-US/login.ts
+code	69	console/src/replies/fixtures.ts
+code	3	console/src/replies/replySummary.test.ts
+code	6	console/src/replies/replyTarget.test.ts
 code	4	console/src/screens/auth/AccountSignup.tsx
 code	2	console/src/screens/auth/plans.ts
 code	1	console/src/ui/PageHeader.screens.test.tsx
@@ -14,4 +17,5 @@ code	57	crates/poph-agent/src/risk.rs
 code	15	crates/poph-agent/src/security.rs
 code	12	crates/poph-agent/tests/guards_turn.rs
 code	1	crates/poph-server/src/api/reactions.rs
+code	1	mobile/src/features/conversation/reply/replyShared.test.ts
 docs	2	bench/adapters/poph/README.md
