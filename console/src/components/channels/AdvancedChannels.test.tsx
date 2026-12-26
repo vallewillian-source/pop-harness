@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { Agent } from "../../api/agents";
 import { FakeServer } from "../../testing/server";
 import type { WhatsappConnection } from "./channelData";
@@ -81,6 +81,10 @@ function memberConnection(
 function mount(
     channels: WhatsappConnection[],
     onManageWhatsapp: (connection: WhatsappConnection) => void = vi.fn(),
+    options: {
+        contactSourceIds?: readonly string[];
+        onOpenContacts?: (integrationId: string) => void;
+    } = {},
 ) {
     new FakeServer()
         .respond("GET", `/admin/v1/orgs/${ORG}/manifests/whatsapp`, {
@@ -101,6 +105,8 @@ function mount(
             onSchema={vi.fn()}
             onOpenElementAdvanced={vi.fn()}
             onOpenElement={vi.fn()}
+            contactSourceIds={options.contactSourceIds}
+            onOpenContacts={options.onOpenContacts}
         />,
     );
 }
@@ -161,5 +167,48 @@ describe("AdvancedChannels multiple numbers", () => {
         expect(buttons).toHaveLength(2);
         fireEvent.click(buttons[1]!);
         expect(onManage).toHaveBeenCalledWith(second);
+    });
+});
+
+describe("AdvancedChannels contacts action", () => {
+    it("shows Contacts only in the menu of the row whose channel has contacts", async () => {
+        const onOpenContacts = vi.fn();
+        const first = connection("int_a", "5521973900086");
+        const second = connection("int_b", "+5511999999999");
+        mount([first, second], vi.fn(), {
+            contactSourceIds: ["int_a"],
+            onOpenContacts,
+        });
+        await act(async () => undefined);
+        const ids = Array.from(document.querySelectorAll(".poph-ch-tech__id"));
+        const rowA = ids.find((cell) => cell.textContent === "int_a")?.closest("tr");
+        const rowB = ids.find((cell) => cell.textContent === "int_b")?.closest("tr");
+        if (rowA === null || rowA === undefined || rowB === null || rowB === undefined) {
+            throw new Error("missing table rows");
+        }
+        fireEvent.click(within(rowA).getByRole("button", { name: /actions/i }));
+        fireEvent.click(await screen.findByRole("menuitem", { name: "Contacts" }));
+        expect(onOpenContacts).toHaveBeenCalledWith("int_a");
+
+        fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+        await act(async () => undefined);
+        fireEvent.click(within(rowB).getByRole("button", { name: /actions/i }));
+        expect(screen.queryByRole("menuitem", { name: "Contacts" })).toBeNull();
+    });
+
+    it("shows Contacts on the WhatsApp card only for channels with contacts", () => {
+        const onOpenContacts = vi.fn();
+        const first = connection("int_a", "5521973900086");
+        const second = connection("int_b", "+5511999999999");
+        mount([first, second], vi.fn(), {
+            contactSourceIds: ["int_b"],
+            onOpenContacts,
+        });
+        const card = document.querySelector(".poph-ch-adv__cards .poph-ch-adv__card");
+        if (!(card instanceof HTMLElement)) throw new Error("missing WhatsApp card");
+        const buttons = within(card).getAllByRole("button", { name: "Contacts" });
+        expect(buttons).toHaveLength(1);
+        fireEvent.click(buttons[0] as HTMLElement);
+        expect(onOpenContacts).toHaveBeenCalledWith("int_b");
     });
 });

@@ -609,6 +609,13 @@
     line-height: 16px;
 }
 
+.poph-ch-adv__number-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
 .poph-ch-adv__card-line {
     margin: 0;
     color: var(--poph-text-secondary);

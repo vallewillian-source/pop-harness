@@ -1,0 +1,473 @@
+.sofa-modal.poph-contacts-modal {
+    height: min(760px, calc(100vh - 40px));
+    max-height: calc(100vh - 40px);
+    overflow: hidden;
+}
+
+.poph-contacts-modal .sofa-modal__header {
+    flex: none;
+    padding: 16px 20px 12px;
+    border-bottom: 1px solid var(--pop-line, var(--poph-line));
+}
+
+.poph-contacts-modal .sofa-modal__body {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+    padding: 0;
+    overflow: hidden;
+}
+
+.poph-contacts-modal,
+.poph-contacts-modal *,
+.poph-contacts-modal *::before,
+.poph-contacts-modal *::after {
+    box-sizing: border-box;
+}
+
+.poph-contacts-modal [hidden] {
+    display: none !important;
+}
+
+.poph-contacts-modal__visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+.poph-contacts-modal__top {
+    display: flex;
+    flex: none;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 20px;
+    border-bottom: 1px solid var(--pop-line, var(--poph-line));
+    background: var(--pop-surface-raised, var(--poph-surface-raised));
+    color: var(--pop-text-primary, var(--poph-text-primary));
+    font-family: var(--pop-font-sans, "IBM Plex Sans", sans-serif);
+}
+
+.poph-contacts-modal__sync {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 32px;
+}
+
+.poph-contacts-modal__sync-info {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    font-size: 12px;
+    line-height: 1.4;
+    color: var(--pop-text-secondary, var(--poph-text-secondary));
+}
+
+.poph-contacts-modal__alerts {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+}
+
+.poph-contacts-modal__columns {
+    display: flex;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+}
+
+.poph-contacts-modal__list-pane {
+    display: flex;
+    flex: 0 0 360px;
+    flex-direction: column;
+    width: 360px;
+    min-width: 0;
+    min-height: 0;
+    background: var(--pop-surface-panel, var(--poph-surface));
+    border-right: 1px solid var(--pop-line, var(--poph-line));
+    color: var(--pop-text-primary, var(--poph-text-primary));
+    font-family: var(--pop-font-sans, "IBM Plex Sans", sans-serif);
+}
+
+.poph-contacts-modal__search {
+    flex: none;
+    padding: 12px 12px 10px;
+    background: var(--pop-surface-panel, var(--poph-surface));
+}
+
+.poph-contacts-modal__search .sofa-search-field {
+    width: 100%;
+}
+
+.poph-contacts-modal__search .sofa-search-field__box {
+    height: 36px;
+}
+
+.poph-contacts-modal__search .sofa-icon-button {
+    width: 32px;
+    height: 32px;
+}
+
+.poph-contacts-modal__search .sofa-search-field__box:focus-within {
+    box-shadow: 0 0 0 2px var(--pop-accent-ink, var(--poph-accent-ink));
+}
+
+.poph-contacts-modal__listwrap {
+    position: relative;
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.poph-contacts-modal__list {
+    position: relative;
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-height: 0;
+}
+
+.poph-contacts-modal__state {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    justify-content: center;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 20px 14px;
+}
+
+.poph-contacts-modal__scroll {
+    position: relative;
+    flex: 1 1 auto;
+    height: 100%;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    outline: none;
+}
+
+.poph-contacts-modal__scroll:focus-visible {
+    outline: 2px solid var(--pop-accent-ink, var(--poph-accent-ink));
+    outline-offset: -2px;
+}
+
+.poph-contacts-modal__content {
+    position: relative;
+    width: 100%;
+}
+
+.poph-contacts-modal__sticky {
+    position: absolute;
+    top: 0;
+    right: 24px;
+    left: 0;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    padding: 0 12px;
+    background: var(--pop-surface-panel, var(--poph-surface));
+    border-bottom: 1px solid var(--pop-line, var(--poph-line));
+    color: var(--pop-text-muted, var(--poph-text-muted));
+    font-family: var(--pop-font-sans, "IBM Plex Sans", sans-serif);
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
+    pointer-events: none;
+    will-change: transform;
+}
+
+.poph-contacts-modal__letter {
+    position: absolute;
+    right: 0;
+    left: 0;
+    display: flex;
+    align-items: center;
+    height: 28px;
+    padding: 0 24px 0 12px;
+    background: var(--pop-surface-panel, var(--poph-surface));
+    border-bottom: 1px solid var(--pop-line, var(--poph-line));
+    color: var(--pop-text-muted, var(--poph-text-muted));
+    font-family: var(--pop-font-sans, "IBM Plex Sans", sans-serif);
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
+}
+
+.poph-contacts-modal__row {
+    position: absolute;
+    right: 0;
+    left: 0;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 56px;
+    padding: 0 24px 0 12px;
+    background: transparent;
+    border: none;
+    color: var(--pop-text-primary, var(--poph-text-primary));
+    font-family: var(--pop-font-sans, "IBM Plex Sans", sans-serif);
+    text-align: left;
+    cursor: pointer;
+    user-select: none;
+    transition: background-color 120ms ease;
+}
+
+.poph-contacts-modal__row:hover {
+    background: var(--pop-surface-hover, var(--poph-surface-hover));
+}
+
+.poph-contacts-modal__row--selected {
+    background: var(--pop-surface-panel-active, var(--poph-surface-hover));
+    box-shadow: inset 2px 0 0 var(--pop-accent-ink, var(--poph-accent-ink));
+}
+
+.poph-contacts-modal__row--active {
+    z-index: 1;
+    box-shadow: inset 0 0 0 2px var(--pop-accent-ink, var(--poph-accent-ink));
+}
+
+.poph-contacts-modal__row--selected.poph-contacts-modal__row--active {
+    box-shadow:
+        inset 2px 0 0 var(--pop-accent-ink, var(--poph-accent-ink)),
+        inset 0 0 0 2px var(--pop-accent-ink, var(--poph-accent-ink));
+}
+
+.poph-contacts-modal__row--skeleton {
+    cursor: default;
+    pointer-events: none;
+}
+
+.poph-contacts-modal__row-text {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+
+.poph-contacts-modal__row--skeleton .poph-contacts-modal__row-text {
+    gap: 6px;
+}
+
+.poph-contacts-modal__row-name {
+    overflow: hidden;
+    color: var(--pop-text-primary, var(--poph-text-primary));
+    font-size: 13px;
+    font-weight: var(--pop-font-weight-medium, 650);
+    line-height: 1.3;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.poph-contacts-modal__row-phone {
+    overflow: hidden;
+    color: var(--pop-text-muted, var(--poph-text-muted));
+    font-size: 12px;
+    font-weight: 400;
+    line-height: 1.3;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.poph-contacts-modal__index {
+    position: absolute;
+    top: 50%;
+    right: 2px;
+    z-index: 4;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: 20px;
+    height: min(432px, calc(100% - 8px));
+    padding: 2px 0;
+    border-radius: 10px;
+    background: transparent;
+    outline: none;
+    cursor: pointer;
+    touch-action: none;
+    user-select: none;
+    transform: translateY(-50%);
+    transition: background-color 120ms ease;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.poph-contacts-modal__index--pressed {
+    background: var(--pop-surface-hover, var(--poph-surface-hover));
+}
+
+.poph-contacts-modal__index:focus-visible {
+    outline: 2px solid var(--pop-accent-ink, var(--poph-accent-ink));
+    outline-offset: 1px;
+}
+
+.poph-contacts-modal__index-track {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    min-height: 0;
+}
+
+.poph-contacts-modal__index-letter {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    height: 16px;
+    color: var(--pop-text-muted, var(--poph-text-muted));
+    font-family: var(--pop-font-sans, "IBM Plex Sans", sans-serif);
+    font-size: 10px;
+    font-weight: 700;
+    line-height: 16px;
+    opacity: 0.4;
+    text-align: center;
+}
+
+.poph-contacts-modal__index-letter--present {
+    color: var(--pop-accent-ink, var(--poph-accent-ink));
+    opacity: 1;
+}
+
+.poph-contacts-modal__bubble {
+    position: absolute;
+    right: 28px;
+    z-index: 5;
+    display: grid;
+    width: 48px;
+    height: 48px;
+    place-items: center;
+    border-radius: var(--pop-radius-lg, 14px);
+    background: var(--pop-accent, var(--poph-accent));
+    box-shadow: var(--pop-shadow-floating);
+    color: var(--pop-accent-text, var(--poph-accent-text));
+    font-family: var(--pop-font-sans, "IBM Plex Sans", sans-serif);
+    font-size: 22px;
+    font-weight: 700;
+    line-height: 1;
+    pointer-events: none;
+    transform: translateY(-50%);
+}
+
+.poph-contacts-modal__details-pane {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 18px 20px;
+    background: var(--pop-surface-raised, var(--poph-surface-raised));
+    color: var(--pop-text-primary, var(--poph-text-primary));
+}
+
+.poph-contacts-modal__details {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    animation: poph-contacts-modal-swap 120ms ease-out;
+}
+
+.poph-contacts-modal__details-body {
+    min-width: 0;
+}
+
+.poph-contacts-modal__invite {
+    display: grid;
+    flex: 1 1 auto;
+    padding: 24px;
+    place-items: center;
+    color: var(--pop-text-muted, var(--poph-text-muted));
+    font-family: var(--pop-font-sans, "IBM Plex Sans", sans-serif);
+    font-size: 13px;
+    line-height: 1.45;
+    text-align: center;
+}
+
+.poph-contacts-modal :is(button, a, [tabindex="0"]):focus-visible {
+    outline: 2px solid var(--pop-accent-ink, var(--poph-accent-ink));
+    outline-offset: 2px;
+}
+
+.poph-contacts-modal .poph-contacts-modal__scroll:focus-visible {
+    outline: 2px solid var(--pop-accent-ink, var(--poph-accent-ink));
+    outline-offset: -2px;
+}
+
+.poph-contacts-modal .poph-contacts-modal__index:focus-visible {
+    outline: 2px solid var(--pop-accent-ink, var(--poph-accent-ink));
+    outline-offset: 1px;
+}
+
+@keyframes poph-contacts-modal-swap {
+    from {
+        opacity: 0.4;
+        transform: translateX(4px);
+    }
+
+    to {
+        opacity: 1;
+        transform: none;
+    }
+}
+
+@media (max-width: 780px) {
+    .poph-contacts-modal--compact .poph-contacts-modal__top {
+        padding: 10px 14px;
+    }
+
+    .poph-contacts-modal--compact .sofa-modal__header {
+        padding: 14px 16px 10px;
+    }
+
+    .poph-contacts-modal--compact .poph-contacts-modal__list-pane,
+    .poph-contacts-modal--compact .poph-contacts-modal__details-pane {
+        flex: 1 1 auto;
+        width: 100%;
+        border-right: none;
+    }
+
+    .poph-contacts-modal--compact .poph-contacts-modal__search {
+        padding: 12px;
+    }
+
+    .poph-contacts-modal--compact .poph-contacts-modal__details-pane {
+        padding: 14px;
+    }
+}
+
+@media (pointer: coarse) {
+    .poph-contacts-modal :is(.sofa-button, .sofa-icon-button) {
+        min-height: 44px;
+    }
+
+    .poph-contacts-modal .sofa-icon-button {
+        min-width: 44px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .poph-contacts-modal,
+    .poph-contacts-modal *,
+    .poph-contacts-modal *::before,
+    .poph-contacts-modal *::after {
+        animation: none !important;
+        transition: none !important;
+        scroll-behavior: auto !important;
+    }
+}

@@ -159,6 +159,8 @@ type MountHandlers = {
     onReconnect?: (connection: WhatsappConnection) => void;
     onDisconnect?: (connection: WhatsappConnection) => void;
     onDiscard?: (connection: WhatsappConnection) => void | Promise<void>;
+    contactSourceIds?: readonly string[];
+    onOpenContacts?: (integrationId: string) => void;
 };
 
 function mount(
@@ -185,6 +187,8 @@ function mount(
                             onOpenSite={vi.fn()}
                             onCopySite={vi.fn()}
                             onOpenElement={vi.fn()}
+                            contactSourceIds={handlers.contactSourceIds}
+                            onOpenContacts={handlers.onOpenContacts}
                         />
                     }
                 />
@@ -559,6 +563,69 @@ describe("EssentialChannels multi-number row layout", () => {
             ".poph-ch-card__connection-row .poph-ch-card__connection-phone",
         );
         expect(phone?.parentElement?.className).toBe("poph-ch-card__connection-info");
+    });
+});
+
+describe("EssentialChannels contacts action", () => {
+    it("shows a Contacts button on the single channel card when the channel has contacts", () => {
+        const onOpenContacts = vi.fn();
+        mount([connection("int_1", "5521973900086")], vi.fn(), {
+            contactSourceIds: ["int_1"],
+            onOpenContacts,
+        });
+        const button = screen.getByRole("button", { name: "Contacts" });
+        fireEvent.click(button);
+        expect(onOpenContacts).toHaveBeenCalledWith("int_1");
+    });
+
+    it("does not show the Contacts action for a single channel without contacts capability", () => {
+        mount([connection("int_1", "5521973900086")]);
+        expect(screen.queryByRole("button", { name: "Contacts" })).toBeNull();
+    });
+
+    it("shows the Contacts action only on the rows whose channel has contacts", () => {
+        const onOpenContacts = vi.fn();
+        mount(
+            [
+                connection("int_1", "5521973900086"),
+                connection("int_2", "+5511999999999"),
+            ],
+            vi.fn(),
+            { contactSourceIds: ["int_1"], onOpenContacts },
+        );
+        expect(
+            within(connectionRow("int_1")).getByRole("button", { name: "Contacts" }),
+        ).toBeInTheDocument();
+        expect(
+            within(connectionRow("int_2")).queryByRole("button", { name: "Contacts" }),
+        ).toBeNull();
+        fireEvent.click(
+            within(connectionRow("int_1")).getByRole("button", { name: "Contacts" }),
+        );
+        expect(onOpenContacts).toHaveBeenCalledWith("int_1");
+    });
+
+    it("puts Contacts in each row menu on narrow screens only for channels with contacts", async () => {
+        stubCompactViewport();
+        const onOpenContacts = vi.fn();
+        mount(
+            [
+                connection("int_1", "5521973900086"),
+                connection("int_2", "+5511999999999"),
+            ],
+            vi.fn(),
+            { contactSourceIds: ["int_2"], onOpenContacts },
+        );
+        fireEvent.click(
+            within(connectionRow("int_1")).getByRole("button", { name: /actions/i }),
+        );
+        expect(screen.queryByRole("menuitem", { name: "Contacts" })).toBeNull();
+        fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+        fireEvent.click(
+            within(connectionRow("int_2")).getByRole("button", { name: /actions/i }),
+        );
+        fireEvent.click(await screen.findByRole("menuitem", { name: "Contacts" }));
+        expect(onOpenContacts).toHaveBeenCalledWith("int_2");
     });
 });
 
