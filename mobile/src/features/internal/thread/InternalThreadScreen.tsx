@@ -411,7 +411,7 @@ export function InternalThreadScreen() {
                     inverted
                     keyExtractor={(item) => item.key}
                     removeClippedSubviews={false}
-                    keyboardShouldPersistTaps="handled"
+                    keyboardShouldPersistTaps="always"
                     showsVerticalScrollIndicator={false}
                     style={{ flex: 1 }}
                     scrollEventThrottle={16}

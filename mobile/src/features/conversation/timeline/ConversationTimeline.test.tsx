@@ -244,6 +244,16 @@ describe("buildTimelineRows", () => {
 });
 
 describe("ConversationTimeline", () => {
+    it("keeps taps in the timeline so the first swipe works while the composer is focused", async () => {
+        await renderTimeline({
+            messages: [message({ id: "msg_1", text: "Swipe me", can_reply: true })],
+            onReply: jest.fn(),
+        });
+        expect(
+            screen.getByTestId("conversation-timeline").props.keyboardShouldPersistTaps,
+        ).toBe("always");
+    });
+
     it("renders message sides, author tags, system lines, the unread divider and day separators", async () => {
         const now = Date.now();
         await renderTimeline({

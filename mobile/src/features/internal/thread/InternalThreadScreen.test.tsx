@@ -220,6 +220,18 @@ afterEach(() => {
 });
 
 describe("InternalThreadScreen", () => {
+    it("keeps taps in the timeline so the first swipe works while the composer is focused", async () => {
+        listMessagesMock.mockResolvedValueOnce({
+            items: [message({ id: "msg_1", text: "Swipe me", can_reply: true })],
+            next_cursor: null,
+        });
+        await build("conv_d");
+        await waitFor(() => expect(screen.getByText("Swipe me")).toBeTruthy());
+        expect(
+            screen.getByTestId("internal-thread-timeline").props.keyboardShouldPersistTaps,
+        ).toBe("always");
+    });
+
     it("shows the history, marks it read on open and receives a live message", async () => {
         const messages = [
             message({ id: "msg_1", text: "Can you cover the 16h shift?", created_at: NOW + 1 }),

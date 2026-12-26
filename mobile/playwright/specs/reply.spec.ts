@@ -217,6 +217,52 @@ test("[RPLFIX-01] swipe reply keeps working at the current message position afte
     await expect(banner).toBeVisible({ timeout: LOAD_TIMEOUT });
 });
 
+test("[RPLFIX-01] swipe reply works on the first touch while the composer is focused", async ({
+    page,
+    harness,
+    api,
+    identity,
+    openMobile,
+}, testInfo) => {
+    const { world, org } = await setupReplyWorld(
+        page,
+        harness,
+        api,
+        identity,
+        testInfo.project.name,
+    );
+    const contact = world.addContact(`RPLFIX Focused ${world.suffix}`);
+    const originalText = `RPLFIX-01 focused ${world.suffix}`;
+    await world.inbound("w2", contact, {
+        text: originalText,
+        id: `rplfix-focused-${world.suffix}`,
+    });
+    const conversation = await waitForConversation(world, contact);
+    await openConversation(page, openMobile, org.id, conversation.id);
+    await expect(page.getByText(originalText, { exact: true })).toBeVisible({
+        timeout: LOAD_TIMEOUT,
+    });
+    const original = await waitForMessageByText(world, conversation.id, originalText);
+    const bubbleTestId = `conversation-message-bubble-${original.id}`;
+    const banner = page.getByTestId("conversation-composer-reply-banner");
+    const input = page.getByTestId("conversation-composer-input");
+    const inputFocused = () => input.evaluate((element) => document.activeElement === element);
+
+    await input.click();
+    expect(await inputFocused()).toBe(true);
+    await fullSwipe(page, bubbleTestId);
+    await expect(banner).toBeVisible({ timeout: LOAD_TIMEOUT });
+    expect(await inputFocused()).toBe(true);
+
+    await page.getByTestId("conversation-composer-reply-banner-cancel").click();
+    await expect(banner).toHaveCount(0);
+    await input.click();
+    expect(await inputFocused()).toBe(true);
+    await fullSwipe(page, bubbleTestId);
+    await expect(banner).toBeVisible({ timeout: LOAD_TIMEOUT });
+    expect(await inputFocused()).toBe(true);
+});
+
 test("[RPLFIX-01] replying again to the same message focuses the composer after cancel, with the banner open and after sending", async ({
     page,
     harness,
