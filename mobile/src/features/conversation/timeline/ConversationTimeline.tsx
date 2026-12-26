@@ -1,12 +1,16 @@
-import { useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { FlatList, View } from "react-native";
 import type { MessageAvatarVersions } from "@console/api/avatars";
 import type { ConversationMessage as Message } from "@console/api/conversation";
 import { useI18n } from "../../../i18n";
 import { IconRefresh } from "../../../icons";
 import { radii, spacing, useTheme } from "../../../theme";
-import { AppText, Button, EmptyState, Skeleton } from "../../../ui";
+import { AppText, Button, EmptyState, Skeleton, Toast } from "../../../ui";
 import type { OptimisticMessage } from "../control";
+import {
+    useMessageJump,
+    type JumpNoticeState,
+} from "../reply/useMessageJump";
 import {
     ConversationMessageItem,
     StreamingMessageRow,
@@ -46,7 +50,15 @@ export type ConversationTimelineProps = {
     names: { client: string; agent: string; actor: string };
     optimistic?: readonly OptimisticMessage[];
     onRetryOptimistic?: (id: string) => void;
+    isOwnerPersonalLine?: boolean;
+    onReply?: (message: Message) => void;
 };
+
+function noticeTextKey(state: JumpNoticeState): string {
+    if (state === "otherConversation") return "conversation.reply.otherConversation";
+    if (state === "otherChat") return "conversation.reply.otherChat";
+    return "conversation.reply.missing";
+}
 
 function DaySeparator({ dayKey, label }: { dayKey: string; label: string }) {
     const { tokens } = useTheme();
@@ -174,6 +186,8 @@ export function ConversationTimeline({
     names,
     optimistic = [],
     onRetryOptimistic,
+    isOwnerPersonalLine = false,
+    onReply,
 }: ConversationTimelineProps) {
     const { translate, locale } = useI18n();
 
@@ -195,6 +209,44 @@ export function ConversationTimeline({
         }
         return all.reverse();
     }, [messages, unreadMarker, unread, viewerId, locale, translate, streaming, optimistic]);
+
+    const listRef = useRef<FlatList<RenderRow>>(null);
+    const atNewest = useRef(true);
+    const previousCount = useRef(messages.length);
+    const previousConversation = useRef(conversationId);
+    const indexOfMessage = useCallback(
+        (messageId: string) =>
+            data.findIndex(
+                (row) =>
+                    (row.kind === "message" || row.kind === "system") &&
+                    row.message.id === messageId,
+            ),
+        [data],
+    );
+    const onJumpStart = useCallback(() => {
+        atNewest.current = false;
+    }, []);
+    const jump = useMessageJump({
+        listRef,
+        indexOfMessage,
+        onJumpStart,
+    });
+    const cancelJump = jump.cancelJump;
+
+    useEffect(() => {
+        if (previousConversation.current !== conversationId) {
+            previousConversation.current = conversationId;
+            previousCount.current = messages.length;
+            atNewest.current = true;
+            cancelJump();
+            return;
+        }
+        const previous = previousCount.current;
+        previousCount.current = messages.length;
+        if (messages.length <= previous || previous === 0) return;
+        if (!atNewest.current) return;
+        listRef.current?.scrollToOffset({ offset: 0, animated: false });
+    }, [messages.length, conversationId, cancelJump]);
 
     if (loading && messages.length === 0) {
         return (
@@ -262,79 +314,116 @@ export function ConversationTimeline({
     }
 
     return (
-        <FlatList<RenderRow>
-            testID="conversation-timeline"
-            accessibilityLabel={translate("conversation.historyLabel")}
-            data={data}
-            inverted
-            keyExtractor={(item) => item.key}
-            removeClippedSubviews={false}
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
-            style={{ flex: 1 }}
-            contentContainerStyle={{
-                paddingHorizontal: spacing.xl,
-                paddingVertical: spacing.xl,
-                gap: spacing.lg,
-            }}
-            renderItem={({ item }) => {
-                if (item.kind === "day") {
-                    return <DaySeparator dayKey={item.key} label={item.label} />;
-                }
-                if (item.kind === "unread") {
-                    return <UnreadDivider count={item.count} />;
-                }
-                if (item.kind === "system") {
-                    return <SystemEventRow message={item.message} locale={locale} />;
-                }
-                if (item.kind === "optimistic") {
-                    return <OptimisticRow item={item.item} onRetry={onRetryOptimistic} />;
-                }
-                if (item.kind === "streaming") {
-                    return streaming === null ? null : (
-                        <StreamingMessageRow
+        <View style={{ flex: 1 }}>
+            <FlatList<RenderRow>
+                ref={listRef}
+                testID="conversation-timeline"
+                accessibilityLabel={translate("conversation.historyLabel")}
+                data={data}
+                inverted
+                keyExtractor={(item) => item.key}
+                removeClippedSubviews={false}
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}
+                style={{ flex: 1 }}
+                scrollEventThrottle={16}
+                onScroll={(event) => {
+                    const offset = event.nativeEvent?.contentOffset?.y;
+                    if (typeof offset === "number") atNewest.current = offset <= 12;
+                }}
+                onScrollBeginDrag={jump.handleScrollBeginDrag}
+                onScrollToIndexFailed={jump.handleScrollToIndexFailed}
+                contentContainerStyle={{
+                    paddingHorizontal: spacing.xl,
+                    paddingVertical: spacing.xl,
+                    gap: spacing.lg,
+                }}
+                renderItem={({ item }) => {
+                    if (item.kind === "day") {
+                        return <DaySeparator dayKey={item.key} label={item.label} />;
+                    }
+                    if (item.kind === "unread") {
+                        return <UnreadDivider count={item.count} />;
+                    }
+                    if (item.kind === "system") {
+                        return <SystemEventRow message={item.message} locale={locale} />;
+                    }
+                    if (item.kind === "optimistic") {
+                        return <OptimisticRow item={item.item} onRetry={onRetryOptimistic} />;
+                    }
+                    if (item.kind === "streaming") {
+                        return streaming === null ? null : (
+                            <StreamingMessageRow
+                                orgId={orgId}
+                                agentName={streaming.agentName}
+                                tools={streaming.tools}
+                                agentId={agentAvatar?.agentId}
+                                agentAvatarVersion={agentAvatar?.avatarVersion}
+                                agentAvatarBorderColor={agentAvatar?.borderColor}
+                                locale={locale}
+                            />
+                        );
+                    }
+                    return (
+                        <ConversationMessageItem
+                            message={item.message}
                             orgId={orgId}
-                            agentName={streaming.agentName}
-                            tools={streaming.tools}
+                            conversationId={conversationId}
+                            clientName={names.client}
+                            agentName={names.agent}
+                            actorName={names.actor}
+                            channel={channel}
+                            avatarVersions={avatarVersions}
                             agentId={agentAvatar?.agentId}
                             agentAvatarVersion={agentAvatar?.avatarVersion}
-                            agentAvatarBorderColor={agentAvatar?.borderColor}
+                            agentAvatarBorderColor={agentAvatar?.borderColor ?? null}
                             locale={locale}
+                            currentMemberId={viewerId}
+                            isOwnerPersonalLine={isOwnerPersonalLine}
+                            onReply={onReply}
+                            onQuotePress={(reply) => jump.jumpToReply(reply)}
+                            highlighted={jump.highlightedMessageId === item.message.id}
+                            highlightOpacity={jump.highlightOpacity}
                         />
                     );
+                }}
+                ListFooterComponent={
+                    hasMore ? (
+                        <View style={{ alignItems: "center", paddingVertical: spacing.lg }}>
+                            <Button
+                                testID="conversation-load-more"
+                                variant="subtle"
+                                size="sm"
+                                loading={loadingMore}
+                                onPress={onLoadMore}
+                            >
+                                {translate("conversation.loadMoreMessages")}
+                            </Button>
+                        </View>
+                    ) : undefined
                 }
-                return (
-                    <ConversationMessageItem
-                        message={item.message}
-                        orgId={orgId}
-                        conversationId={conversationId}
-                        clientName={names.client}
-                        agentName={names.agent}
-                        actorName={names.actor}
-                        channel={channel}
-                        avatarVersions={avatarVersions}
-                        agentId={agentAvatar?.agentId}
-                        agentAvatarVersion={agentAvatar?.avatarVersion}
-                        agentAvatarBorderColor={agentAvatar?.borderColor ?? null}
-                        locale={locale}
+            />
+            {jump.notice === null ? null : (
+                <View
+                    pointerEvents="box-none"
+                    style={{
+                        position: "absolute",
+                        left: spacing.xl,
+                        right: spacing.xl,
+                        bottom: spacing.lg,
+                        alignItems: "center",
+                    }}
+                >
+                    <Toast
+                        testID="conversation-reply-notice"
+                        tone="warn"
+                        title={translate(noticeTextKey(jump.notice.state))}
+                        duration={4800}
+                        onDismiss={jump.dismissNotice}
+                        dismissLabel={translate("bot.trayDismiss")}
                     />
-                );
-            }}
-            ListFooterComponent={
-                hasMore ? (
-                    <View style={{ alignItems: "center", paddingVertical: spacing.lg }}>
-                        <Button
-                            testID="conversation-load-more"
-                            variant="subtle"
-                            size="sm"
-                            loading={loadingMore}
-                            onPress={onLoadMore}
-                        >
-                            {translate("conversation.loadMoreMessages")}
-                        </Button>
-                    </View>
-                ) : undefined
-            }
-        />
+                </View>
+            )}
+        </View>
     );
 }

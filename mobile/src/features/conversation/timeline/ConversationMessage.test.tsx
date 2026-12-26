@@ -7,15 +7,27 @@ import "../../../ui/testMocks";
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import type { ConversationMessage } from "@console/api/conversation";
 import { setToken } from "@console/api/client";
-import { I18nProvider, setLocale } from "../../../i18n";
+import {
+    replyFixturesC,
+    replyFixturesR,
+    type ReplyRFixture,
+} from "@console/replies/fixtures";
+import { replySummary } from "@console/replies/replySummary";
+import type { MessageReply } from "@console/replies/types";
+import { I18nProvider, setLocale, translate } from "../../../i18n";
 import { darkTokens, ThemeProvider } from "../../../theme";
 import { flattenedStyle } from "../../../ui/testStyles";
-import { clearImageSizeCache, IMAGE_GAP } from "../attachments/imageLayout";
+import { STICKER_MAX_SIZE } from "../attachments/AttachmentList";
+import { clearImageSizeCache, IMAGE_GAP, IMAGE_MARGIN } from "../attachments/imageLayout";
 import { parseMessageAttachments } from "../attachments";
 import { UNSUPPORTED_HISTORY_TEXTS, catalogText } from "@console/media/mediaText";
-import { ConversationMessageItem, StreamingMessageRow } from "./ConversationMessage";
+import {
+    ConversationMessageItem,
+    StreamingMessageRow,
+    type ReplyConversationMessage,
+} from "./ConversationMessage";
 
-function message(overrides: Partial<ConversationMessage> = {}): ConversationMessage {
+function message(overrides: Partial<ReplyConversationMessage> = {}): ReplyConversationMessage {
     return {
         id: "msg_1",
         org_id: "org_1",
@@ -34,7 +46,7 @@ function message(overrides: Partial<ConversationMessage> = {}): ConversationMess
 }
 
 function renderMessage(
-    value: ConversationMessage,
+    value: ReplyConversationMessage,
     overrides: Partial<Parameters<typeof ConversationMessageItem>[0]> = {},
 ) {
     return render(
@@ -321,5 +333,359 @@ describe("ConversationMessageItem", () => {
         expect(
             screen.getByText(catalogText("pt-BR", "conversation.media.unsupported.audio")),
         ).toBeTruthy();
+    });
+});
+
+function testIdOrder(): string[] {
+    const ids: string[] = [];
+    const walk = (node: unknown): void => {
+        if (Array.isArray(node)) {
+            node.forEach(walk);
+            return;
+        }
+        if (node === null || typeof node !== "object") return;
+        const record = node as { props?: { testID?: unknown }; children?: unknown };
+        if (typeof record.props?.testID === "string") ids.push(record.props.testID);
+        if (record.children !== undefined) walk(record.children);
+    };
+    walk(screen.toJSON());
+    return ids;
+}
+
+function hasAncestor(node: { parent: unknown } | null, testID: string): boolean {
+    let current = node as { parent: unknown; props?: { testID?: unknown } } | null;
+    while (current !== null && current !== undefined) {
+        if (current.props?.testID === testID) return true;
+        current = current.parent as { parent: unknown; props?: { testID?: unknown } } | null;
+    }
+    return false;
+}
+
+let responseSequence = 0;
+
+function responseForFixture(fixture: ReplyRFixture): {
+    message: ReplyConversationMessage;
+    attachmentId: string | null;
+} {
+    responseSequence += 1;
+    const id = `msg_response_${responseSequence}`;
+    const attachmentId = `att_response_${responseSequence}`;
+    const base: Partial<ReplyConversationMessage> = {
+        id,
+        text: null,
+        reply: fixture.reply,
+        can_reply: true,
+        ...(fixture.hasReactions
+            ? {
+                  reactions: [{ emoji: "👍", count: 1, reactors: [{ kind: "contact", name: "Ana" }] }],
+                  reactions_revision: 1,
+                  can_react: true,
+              }
+            : {}),
+    };
+    switch (fixture.responseKind) {
+        case "text":
+            return { message: message({ ...base, text: "Reply text" }), attachmentId: null };
+        case "emoji":
+            return { message: message({ ...base, text: "👍" }), attachmentId: null };
+        case "image":
+            return {
+                message: message({
+                    ...base,
+                    text: fixture.title.includes("without caption") ? null : "Photo caption",
+                    attachments: [
+                        {
+                            id: attachmentId,
+                            name: "photo.png",
+                            mime: "image/png",
+                            size_bytes: 2048,
+                            url: null,
+                            kind: "image",
+                        },
+                    ],
+                }),
+                attachmentId,
+            };
+        case "video":
+            return {
+                message: message({
+                    ...base,
+                    text: "Video caption",
+                    attachments: [
+                        {
+                            id: attachmentId,
+                            name: "demo.mp4",
+                            mime: "video/mp4",
+                            size_bytes: 4096,
+                            url: null,
+                            kind: "video",
+                        },
+                    ],
+                }),
+                attachmentId,
+            };
+        case "voice":
+            return {
+                message: message({
+                    ...base,
+                    attachments: [
+                        {
+                            id: attachmentId,
+                            name: "note.ogg",
+                            mime: "audio/ogg",
+                            size_bytes: 1200,
+                            url: null,
+                            kind: "audio",
+                            voice: true,
+                            duration_ms: 32000,
+                            transcription_status: "ok",
+                            transcription_text: "Spoken words",
+                        },
+                    ],
+                }),
+                attachmentId,
+            };
+        case "document":
+            return {
+                message: message({
+                    ...base,
+                    text: "Document caption",
+                    attachments: [
+                        {
+                            id: attachmentId,
+                            name: "order.pdf",
+                            mime: "application/pdf",
+                            size_bytes: 8192,
+                            url: null,
+                            kind: "document",
+                        },
+                    ],
+                }),
+                attachmentId,
+            };
+        case "sticker":
+            return {
+                message: message({
+                    ...base,
+                    attachments: [
+                        {
+                            id: attachmentId,
+                            name: "sticker.webp",
+                            mime: "image/webp",
+                            size_bytes: 800,
+                            url: null,
+                            kind: "sticker",
+                        },
+                    ],
+                }),
+                attachmentId,
+            };
+        default:
+            return { message: message(base), attachmentId: null };
+    }
+}
+
+function contentTestId(fixture: ReplyRFixture, messageId: string, attachmentId: string | null): string {
+    switch (fixture.responseKind) {
+        case "text":
+        case "emoji":
+            return `conversation-message-text-${messageId}`;
+        case "image":
+        case "sticker":
+            return `attachment-image-card-${attachmentId}`;
+        case "video":
+        case "document":
+            return `attachment-file-${attachmentId}`;
+        case "voice":
+            return `attachment-audio-${attachmentId}`;
+        default:
+            return `conversation-message-text-${messageId}`;
+    }
+}
+
+function expectedQuoteLabel(reply: MessageReply, fixture: ReplyRFixture): string {
+    const summary = replySummary(reply, "pt-BR", fixture.context ?? {});
+    if (summary.name === null || summary.name === "") {
+        return translate("conversation.reply.quoteLabelNoName", {
+            summary: summary.text,
+        });
+    }
+    return translate("conversation.reply.quoteLabel", {
+        name: summary.name,
+        summary: summary.text,
+    });
+}
+
+describe("ConversationMessageItem reply compositions R1 to R8", () => {
+    for (const fixture of replyFixturesR) {
+        it(`${fixture.rule} ${fixture.title}`, async () => {
+            setLocale("pt-BR");
+            const onQuotePress = jest.fn();
+            const { message: response, attachmentId } = responseForFixture(fixture);
+            await renderMessage(response, {
+                locale: "pt-BR",
+                currentMemberId: fixture.context?.currentMemberId ?? null,
+                isOwnerPersonalLine: fixture.context?.isOwnerPersonalLine ?? false,
+                onQuotePress,
+            });
+            const bubbleId = `conversation-message-bubble-${response.id}`;
+            const quoteId = `conversation-message-quote-${response.id}`;
+            const headerId = `conversation-message-header-${response.id}`;
+            const bubble = screen.getByTestId(bubbleId);
+            const quote = screen.getByTestId(quoteId);
+            expect(quote.props.accessibilityRole).toBe("button");
+            expect(quote.props.accessibilityLabel).toBe(expectedQuoteLabel(fixture.reply, fixture));
+            expect(hasAncestor(quote, bubbleId)).toBe(true);
+            const contentId = contentTestId(fixture, response.id, attachmentId);
+            expect(screen.getByTestId(contentId)).toBeTruthy();
+            const order = testIdOrder();
+            expect(order.indexOf(headerId)).toBeGreaterThanOrEqual(0);
+            expect(order.indexOf(headerId)).toBeLessThan(order.indexOf(quoteId));
+            expect(order.indexOf(quoteId)).toBeLessThan(order.indexOf(contentId));
+            expect(order.indexOf(`conversation-message-author-${response.id}`)).toBeLessThan(
+                order.indexOf(quoteId),
+            );
+            if (fixture.responseKind === "image" && attachmentId !== null) {
+                const imageCard = screen.getByTestId(`attachment-image-card-${attachmentId}`);
+                expect(flattenedStyle(quote.props.style)).toMatchObject({
+                    marginLeft: IMAGE_MARGIN,
+                    marginRight: IMAGE_MARGIN,
+                    marginBottom: 2,
+                    minWidth: 176,
+                });
+                expect(flattenedStyle(imageCard.parent?.props.style)).toMatchObject({
+                    padding: IMAGE_MARGIN,
+                });
+                if (fixture.title.includes("without caption")) {
+                    expect(screen.queryByTestId(`conversation-message-text-${response.id}`)).toBeNull();
+                } else {
+                    const captionId = `attachment-caption-${attachmentId}`;
+                    expect(order.indexOf(contentId)).toBeLessThan(order.indexOf(captionId));
+                }
+            }
+            if ((fixture.responseKind === "video" || fixture.responseKind === "document") && attachmentId !== null) {
+                const captionId = `conversation-message-text-${response.id}`;
+                expect(order.indexOf(contentId)).toBeLessThan(order.indexOf(captionId));
+            }
+            if (fixture.responseKind === "voice" && attachmentId !== null) {
+                expect(screen.getByTestId(`attachment-audio-${attachmentId}`)).toBeTruthy();
+                expect(screen.getByTestId(`audio-transcript-text-${attachmentId}`).props.children).toBe(
+                    "Spoken words",
+                );
+                expect(screen.queryByText("Spoken words", { exact: true })).not.toBeNull();
+                const quoteTree = JSON.stringify(
+                    screen.getByTestId(quoteId).props.accessibilityLabel,
+                );
+                expect(quoteTree).not.toContain("Spoken words");
+            }
+            if (fixture.responseKind === "sticker" && attachmentId !== null) {
+                const stickerCard = screen.getByTestId(`attachment-image-card-${attachmentId}`);
+                expect(176).toBeGreaterThan(STICKER_MAX_SIZE);
+                expect(flattenedStyle(quote.props.style).minWidth).toBe(176);
+                expect(flattenedStyle(stickerCard.props.style)).toMatchObject({
+                    width: STICKER_MAX_SIZE,
+                });
+                expect(
+                    flattenedStyle(
+                        screen.getByTestId(`attachment-image-button-${attachmentId}`).props.style,
+                    ),
+                ).toMatchObject({
+                    width: STICKER_MAX_SIZE,
+                    height: STICKER_MAX_SIZE,
+                });
+                expect(flattenedStyle(quote.props.style)).toMatchObject({
+                    marginLeft: IMAGE_MARGIN,
+                    marginRight: IMAGE_MARGIN,
+                });
+                expect(order.indexOf(quoteId)).toBeLessThan(order.indexOf(contentId));
+            }
+            if (fixture.responseKind === "emoji") {
+                expect(screen.getByTestId(`conversation-message-text-${response.id}`)).toBeTruthy();
+                expect(screen.getByText("👍")).toBeTruthy();
+            }
+            if (fixture.hasReactions) {
+                const pillId = `reaction-pill-${response.id}`;
+                expect(screen.getByTestId(pillId)).toBeTruthy();
+                expect(hasAncestor(screen.getByTestId(pillId), bubbleId)).toBe(false);
+                expect(order.indexOf(quoteId)).toBeLessThan(order.indexOf(pillId));
+            }
+            fireEvent.press(quote);
+            expect(onQuotePress).toHaveBeenCalledWith(fixture.reply);
+        });
+    }
+
+    it("renders the unavailable quote inside the bubble without a name", async () => {
+        setLocale("pt-BR");
+        const fixture = replyFixturesC.find((entry) => entry.rule === "C13");
+        expect(fixture).toBeDefined();
+        const replyMessage = message({
+            id: "msg_unavailable",
+            text: "Still here",
+            reply: fixture!.reply,
+            can_reply: true,
+        });
+        await renderMessage(replyMessage, { locale: "pt-BR" });
+        const bubbleId = "conversation-message-bubble-msg_unavailable";
+        const quoteId = "conversation-message-quote-msg_unavailable";
+        const quote = screen.getByTestId(quoteId);
+        expect(hasAncestor(quote, bubbleId)).toBe(true);
+        expect(quote.props.accessibilityLabel).toBe(
+            translate("conversation.reply.quoteLabelNoName", {
+                summary: fixture!.expect.text,
+            }),
+        );
+        expect(screen.queryByTestId(`${quoteId}-name`)).toBeNull();
+        expect(screen.getByTestId(`${quoteId}-line`).props.numberOfLines).toBe(3);
+        const order = testIdOrder();
+        expect(order.indexOf(`conversation-message-author-msg_unavailable`)).toBeLessThan(
+            order.indexOf(quoteId),
+        );
+        expect(order.indexOf(quoteId)).toBeLessThan(
+            order.indexOf("conversation-message-text-msg_unavailable"),
+        );
+    });
+
+    it("shows the not-delivered note for a quote skipped on WhatsApp", async () => {
+        setLocale("pt-BR");
+        const fixture = replyFixturesR[0];
+        const skippedReply = { ...fixture.reply, delivery: "skipped" as const };
+        const response = message({
+            id: "msg_skipped",
+            text: "Sent without quote",
+            reply: skippedReply,
+            can_reply: true,
+        });
+        await renderMessage(response, { locale: "pt-BR" });
+        const note = screen.getByTestId("conversation-message-quote-note-msg_skipped");
+        expect(note.props.children).toBeDefined();
+        const noteText = catalogText("pt-BR", "conversation.reply.notDelivered");
+        expect(screen.getByText(noteText)).toBeTruthy();
+        const order = testIdOrder();
+        expect(order.indexOf("conversation-message-text-msg_skipped")).toBeLessThan(
+            order.indexOf("conversation-message-quote-note-msg_skipped"),
+        );
+        expect(flattenedStyle(screen.getByText(noteText).props.style)).toMatchObject({
+            color: darkTokens.popWarnText,
+            fontSize: 11,
+            lineHeight: 15,
+        });
+    });
+
+    it("omits the not-delivered note for sent and pending deliveries", async () => {
+        setLocale("pt-BR");
+        for (const delivery of ["sent", "pending", null] as const) {
+            const fixture = replyFixturesR[0];
+            const view = await renderMessage(
+                message({
+                    id: `msg_delivery_${String(delivery)}`,
+                    text: "Delivered",
+                    reply: { ...fixture.reply, delivery },
+                    can_reply: true,
+                }),
+                { locale: "pt-BR" },
+            );
+            expect(screen.queryByTestId(`conversation-message-quote-note-msg_delivery_${String(delivery)}`)).toBeNull();
+            await view.unmount();
+        }
     });
 });

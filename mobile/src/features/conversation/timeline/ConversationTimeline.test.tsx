@@ -25,11 +25,13 @@ jest.mock("../attachments/audioPlayer", () => {
 import "../../../markdown/testEsm";
 import "../../../ui/testMocks";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
-import { StyleSheet } from "react-native";
+import { FlatList, StyleSheet } from "react-native";
 import { clearAgentAvatarCache } from "@console/api/agentAvatars";
 import { setToken } from "@console/api/client";
 import { clearAvatarCache } from "@console/api/avatars";
 import type { ConversationMessage } from "@console/api/conversation";
+import { catalogText } from "@console/media/mediaText";
+import type { MessageReply, ReplyFields } from "@console/replies/types";
 import { I18nProvider, setLocale } from "../../../i18n";
 import { ThemeProvider, darkTokens } from "../../../theme";
 import { flattenedStyle, positiveBorderWidths } from "../../../ui/testStyles";
@@ -634,5 +636,254 @@ describe("assistant avatars in the timeline", () => {
                 .props.data.map((row: { key: string }) => row.key),
         ).toEqual(keysBefore);
         expect(screen.getByTestId("conversation-timeline").props.inverted).toBe(true);
+    });
+});
+
+type ScrollSpyTarget = {
+    scrollToIndex: (params: unknown) => void;
+    scrollToOffset: (params: unknown) => void;
+};
+
+function spyFlatListScroll() {
+    const prototype = FlatList.prototype as unknown as ScrollSpyTarget;
+    const scrollToIndex = jest
+        .spyOn(prototype, "scrollToIndex")
+        .mockImplementation(() => undefined);
+    const scrollToOffset = jest
+        .spyOn(prototype, "scrollToOffset")
+        .mockImplementation(() => undefined);
+    return { scrollToIndex, scrollToOffset };
+}
+
+function quoteReply(overrides: Partial<MessageReply> = {}): MessageReply {
+    return {
+        message_id: "msg_orig",
+        state: "linked",
+        author: { kind: "contact", id: null, name: "Ana Paula", participant_number: null },
+        kind: "text",
+        text: "Original body",
+        duration_ms: null,
+        file_name: null,
+        protected: false,
+        thumbnail: null,
+        delivery: null,
+        ...overrides,
+    };
+}
+
+function replyBubble(overrides: Partial<ConversationMessage & ReplyFields> = {}): ConversationMessage {
+    return {
+        ...message({
+            id: "msg_reply",
+            direction: "out",
+            role: "assistant",
+            origin: "human",
+            author_name: "Marina Souza",
+            text: "Reply body",
+            created_at: new Date(2026, 0, 15, 12, 1).getTime(),
+        }),
+        reply: quoteReply(),
+        can_reply: true,
+        ...overrides,
+    } as ConversationMessage;
+}
+
+function originalMessage(overrides: Partial<ConversationMessage> = {}): ConversationMessage {
+    return message({
+        id: "msg_orig",
+        text: "Original body",
+        created_at: new Date(2026, 0, 15, 12, 0).getTime(),
+        ...overrides,
+    });
+}
+
+describe("reply quote jump in the timeline", () => {
+    let scroll: ReturnType<typeof spyFlatListScroll>;
+
+    beforeEach(() => {
+        scroll = spyFlatListScroll();
+    });
+
+    afterEach(() => {
+        scroll.scrollToIndex.mockRestore();
+        scroll.scrollToOffset.mockRestore();
+    });
+
+    it("scrolls to the original row with scrollToIndex and highlights the whole row", async () => {
+        await renderTimeline({
+            messages: [originalMessage(), replyBubble()],
+        });
+        await fireEvent.press(screen.getByTestId("conversation-message-quote-msg_reply"));
+        expect(scroll.scrollToIndex).toHaveBeenCalledWith({
+            index: 1,
+            animated: true,
+            viewPosition: 0.5,
+        });
+        const highlight = screen.getByTestId("conversation-message-highlight-msg_orig");
+        expect(flattenedStyle(highlight.props.style)).toMatchObject({
+            position: "absolute",
+            top: -6,
+            bottom: -6,
+            left: -8,
+            right: -8,
+            borderRadius: 14,
+            backgroundColor: darkTokens.popAccentSoft,
+        });
+    });
+
+    it("shows the notice for each unavailable state and keeps the list still", async () => {
+        const cases: Array<[MessageReply["state"], string]> = [
+            ["missing", catalogText("en-US", "conversation.reply.missing")],
+            ["other_conversation", catalogText("en-US", "conversation.reply.otherConversation")],
+            ["other_chat", catalogText("en-US", "conversation.reply.otherChat")],
+        ];
+        for (const [state, text] of cases) {
+            const view = await renderTimeline({
+                messages: [
+                    originalMessage(),
+                    replyBubble({
+                        reply: quoteReply({ state, message_id: null }),
+                    }),
+                ],
+            });
+            await fireEvent.press(screen.getByTestId("conversation-message-quote-msg_reply"));
+            expect(screen.getByTestId("conversation-reply-notice")).toBeTruthy();
+            expect(screen.getByText(text)).toBeTruthy();
+            expect(screen.queryByTestId("conversation-message-highlight-msg_orig")).toBeNull();
+            await view.unmount();
+        }
+        expect(scroll.scrollToIndex).not.toHaveBeenCalled();
+    });
+
+    it("passes the session member id and personal line context to the quote", async () => {
+        const accountReply = replyBubble({
+            reply: quoteReply({
+                author: {
+                    kind: "account",
+                    id: null,
+                    name: null,
+                    participant_number: null,
+                },
+            }),
+        });
+        const personal = await renderTimeline({
+            viewerId: "user_marina",
+            isOwnerPersonalLine: true,
+            messages: [originalMessage(), accountReply],
+        });
+        expect(
+            screen.getByTestId("conversation-message-quote-msg_reply-name").props.children,
+        ).toBe(catalogText("en-US", "conversation.reply.youDevice"));
+        await personal.unmount();
+        const outside = await renderTimeline({
+            viewerId: "user_marina",
+            messages: [originalMessage(), accountReply],
+        });
+        expect(
+            screen.getByTestId("conversation-message-quote-msg_reply-name").props.children,
+        ).toBe(catalogText("en-US", "conversation.reply.device"));
+        await outside.unmount();
+        const member = await renderTimeline({
+            viewerId: "user_marina",
+            messages: [
+                originalMessage(),
+                replyBubble({
+                    reply: quoteReply({
+                        author: {
+                            kind: "member",
+                            id: "user_marina",
+                            name: "Marina",
+                            participant_number: null,
+                        },
+                    }),
+                }),
+            ],
+        });
+        expect(
+            screen.getByTestId("conversation-message-quote-msg_reply-name").props.children,
+        ).toBe(catalogText("en-US", "conversation.reply.you"));
+        await member.unmount();
+    });
+
+    it("auto-scrolls to the newest message when the user is at the newest edge", async () => {
+        const first = message({ id: "msg_1", created_at: new Date(2026, 0, 15, 12, 0).getTime() });
+        const view = await renderTimeline({ messages: [first] });
+        scroll.scrollToOffset.mockClear();
+        const second = message({
+            id: "msg_2",
+            text: "Second",
+            created_at: new Date(2026, 0, 15, 12, 1).getTime(),
+        });
+        await view.rerender(timelineElement({ messages: [first, second] }));
+        expect(scroll.scrollToOffset).toHaveBeenCalledWith({ offset: 0, animated: false });
+    });
+
+    it("interrupts the automatic scroll to the newest while jumping and resumes at the newest edge", async () => {
+        const view = await renderTimeline({
+            messages: [originalMessage(), replyBubble()],
+        });
+        await fireEvent.press(screen.getByTestId("conversation-message-quote-msg_reply"));
+        scroll.scrollToOffset.mockClear();
+        const newer = message({
+            id: "msg_new",
+            text: "Newer",
+            created_at: new Date(2026, 0, 15, 12, 2).getTime(),
+        });
+        await view.rerender(
+            timelineElement({ messages: [originalMessage(), replyBubble(), newer] }),
+        );
+        expect(scroll.scrollToOffset).not.toHaveBeenCalled();
+        await fireEvent.scroll(screen.getByTestId("conversation-timeline"), {
+            nativeEvent: { contentOffset: { y: 0 } },
+        });
+        const newest = message({
+            id: "msg_newest",
+            text: "Newest",
+            created_at: new Date(2026, 0, 15, 12, 3).getTime(),
+        });
+        await view.rerender(
+            timelineElement({ messages: [originalMessage(), replyBubble(), newer, newest] }),
+        );
+        expect(scroll.scrollToOffset).toHaveBeenCalledWith({ offset: 0, animated: false });
+    });
+
+    it("jumps after a late link arrives without changing the quote height or keys", async () => {
+        const missing = replyBubble({
+            reply: quoteReply({ state: "missing", message_id: null }),
+        });
+        const view = await renderTimeline({
+            messages: [originalMessage(), missing],
+        });
+        const before = screen.getByTestId("conversation-message-quote-msg_reply");
+        const beforeLine = screen.getByTestId("conversation-message-quote-msg_reply-line");
+        const beforeStyle = JSON.stringify(flattenedStyle(before.props.style));
+        const beforeKeys = screen
+            .getByTestId("conversation-timeline")
+            .props.data.map((row: { key: string }) => row.key);
+        await fireEvent.press(before);
+        expect(scroll.scrollToIndex).not.toHaveBeenCalled();
+        expect(screen.getByTestId("conversation-reply-notice")).toBeTruthy();
+        const linked = replyBubble({
+            reply: quoteReply({ state: "linked", message_id: "msg_orig" }),
+        });
+        await view.rerender(
+            timelineElement({ messages: [originalMessage(), linked] }),
+        );
+        const after = screen.getByTestId("conversation-message-quote-msg_reply");
+        const afterLine = screen.getByTestId("conversation-message-quote-msg_reply-line");
+        expect(JSON.stringify(flattenedStyle(after.props.style))).toBe(beforeStyle);
+        expect(afterLine.props.numberOfLines).toBe(beforeLine.props.numberOfLines);
+        expect(
+            screen
+                .getByTestId("conversation-timeline")
+                .props.data.map((row: { key: string }) => row.key),
+        ).toEqual(beforeKeys);
+        await fireEvent.press(after);
+        expect(scroll.scrollToIndex).toHaveBeenCalledWith({
+            index: 1,
+            animated: true,
+            viewPosition: 0.5,
+        });
+        expect(screen.queryByTestId("conversation-reply-notice")).toBeNull();
     });
 });

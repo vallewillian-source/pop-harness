@@ -49,6 +49,10 @@ import {
     conversationDisplayName,
 } from "../../../../../src/features/conversation/header";
 import { ConversationTimeline } from "../../../../../src/features/conversation/timeline";
+import {
+    memberLineOwnerId,
+    sameActor,
+} from "../../../../../src/features/inbox/inboxData";
 import { useI18n } from "../../../../../src/i18n";
 import { useSession } from "../../../../../src/session";
 import { useOrgEventsContext } from "../../../../../src/shell";
@@ -96,6 +100,9 @@ export default function ConversationScreen() {
 
     const detail = useConversationDetail(orgId, conversationId);
     const conversation = detail.conversation;
+    const lineOwnerId = conversation === null ? null : memberLineOwnerId(conversation);
+    const isOwnerPersonalLine =
+        lineOwnerId !== null && actorId !== null && sameActor(lineOwnerId, actorId);
     useEffect(() => {
         if (insideInternalLine || conversation === null) return;
         const owner = conversation.channel_owner_actor_id?.trim() ?? "";
@@ -558,6 +565,7 @@ export default function ConversationScreen() {
                 names={{ client: clientName, agent: agentName, actor: actorName }}
                 optimistic={control.optimistic}
                 onRetryOptimistic={control.retry}
+                isOwnerPersonalLine={isOwnerPersonalLine}
             />
             <ConversationComposerSlot control={control} />
         </View>
