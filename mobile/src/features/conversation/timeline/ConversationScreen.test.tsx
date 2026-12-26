@@ -1017,6 +1017,84 @@ describe("ConversationScreen reply sheet, banner and Android back", () => {
         await view.unmount();
     });
 
+    it("requests focus again when replying to the same message after cancel, with the banner open and after sending", async () => {
+        const server = installServer();
+        server.respond(
+            "POST",
+            "/admin/v1/orgs/org_1/conversations/conv_1/messages",
+            (call) => {
+                const body = call.body as { text: string };
+                return {
+                    status: 200,
+                    body: {
+                        message: message({
+                            id: "msg_sent_reply",
+                            direction: "out",
+                            role: "assistant",
+                            origin: "human",
+                            author_id: "user:usr_b",
+                            author_name: "B Operator",
+                            text: body.text,
+                            created_at: Date.now(),
+                        }),
+                        outbox: {},
+                        conversation: { ...currentConversation, version: 2 },
+                        transferred: false,
+                        repeated: false,
+                        reopened: false,
+                    },
+                };
+            },
+        );
+        currentMessages = [
+            message({
+                id: "msg_replyable",
+                text: "Question for reply",
+                can_reply: true,
+            } as Partial<ConversationMessage>),
+        ];
+        const view = await render(element());
+        await waitFor(() => expect(screen.getByText("Question for reply")).toBeTruthy());
+        const context = () => screen.queryByTestId("conversation-composer-context");
+        const input = () => screen.getByTestId("conversation-composer-input");
+        const banner = () => screen.queryByTestId("conversation-composer-reply-banner");
+
+        await swipeReplyMessage("msg_replyable");
+        expect(banner()).toBeTruthy();
+        expect(context()).toBeTruthy();
+        await fireEvent(input(), "blur");
+        expect(context()).toBeNull();
+        await fireEvent.press(
+            screen.getByTestId("conversation-composer-reply-banner-cancel"),
+        );
+        expect(banner()).toBeNull();
+
+        await swipeReplyMessage("msg_replyable");
+        expect(banner()).toBeTruthy();
+        expect(context()).toBeTruthy();
+
+        await fireEvent(input(), "blur");
+        expect(context()).toBeNull();
+        await swipeReplyMessage("msg_replyable");
+        expect(context()).toBeTruthy();
+
+        await fireEvent.changeText(input(), "Answer");
+        await fireEvent.press(screen.getByTestId("conversation-composer-send"));
+        await waitFor(() =>
+            expect(
+                server.callsFor("POST", "/admin/v1/orgs/org_1/conversations/conv_1/messages"),
+            ).toHaveLength(1),
+        );
+        await waitFor(() => expect(banner()).toBeNull());
+        await fireEvent(input(), "blur");
+        expect(context()).toBeNull();
+
+        await swipeReplyMessage("msg_replyable");
+        expect(banner()).toBeTruthy();
+        expect(context()).toBeTruthy();
+        await view.unmount();
+    });
+
     it("shows no reply action when the server omits can_reply but keeps Copy text", async () => {
         installServer();
         currentMessages = [message({ id: "msg_legacy", text: "Legacy message" })];

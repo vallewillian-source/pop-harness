@@ -42,6 +42,15 @@ describe("catalog parity", () => {
         }
     });
 
+    it("keeps the internal composer hint short and independent of the contact name", () => {
+        for (const locale of ["en-US", "pt-BR"] as const) {
+            const value = flatCatalogs[locale]["internal.composerPlaceholder"];
+            expect(value).toBeTruthy();
+            expect(value).not.toContain("{name}");
+            expect(value.length).toBeLessThanOrEqual(20);
+        }
+    });
+
     it("carries the connection and conversation texts in both locales", () => {
         const expectedEn: Record<string, string> = {
             "shell.connecting": "Connecting…",

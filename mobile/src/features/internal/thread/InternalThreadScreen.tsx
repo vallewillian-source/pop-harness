@@ -411,7 +411,7 @@ export function InternalThreadScreen() {
                     inverted
                     keyExtractor={(item) => item.key}
                     removeClippedSubviews={false}
-                    keyboardShouldPersistTaps="handled"
+                    keyboardShouldPersistTaps="always"
                     showsVerticalScrollIndicator={false}
                     style={{ flex: 1 }}
                     scrollEventThrottle={16}
@@ -509,12 +509,13 @@ export function InternalThreadScreen() {
                 onSend={submitDraft}
                 sending={inbox.sending}
                 readOnly={!inbox.canWrite}
-                placeholder={translate("internal.composerPlaceholder", { name: title })}
+                placeholder={translate("internal.composerPlaceholder")}
                 error={inbox.sendError}
                 orgId={inbox.orgId}
                 conversationId={selected.id}
                 onUploadFile={uploadFile}
                 replyTarget={draftState.reply}
+                replyFocusRequest={draftState.replyFocusRequest}
                 onCancelReply={draftState.clearReply}
                 onReplyConsumed={draftState.consumeReply}
                 currentMemberId={inbox.selfId}

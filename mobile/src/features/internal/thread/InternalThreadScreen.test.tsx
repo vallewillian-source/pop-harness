@@ -220,6 +220,18 @@ afterEach(() => {
 });
 
 describe("InternalThreadScreen", () => {
+    it("keeps taps in the timeline so the first swipe works while the composer is focused", async () => {
+        listMessagesMock.mockResolvedValueOnce({
+            items: [message({ id: "msg_1", text: "Swipe me", can_reply: true })],
+            next_cursor: null,
+        });
+        await build("conv_d");
+        await waitFor(() => expect(screen.getByText("Swipe me")).toBeTruthy());
+        expect(
+            screen.getByTestId("internal-thread-timeline").props.keyboardShouldPersistTaps,
+        ).toBe("always");
+    });
+
     it("shows the history, marks it read on open and receives a live message", async () => {
         const messages = [
             message({ id: "msg_1", text: "Can you cover the 16h shift?", created_at: NOW + 1 }),
@@ -255,6 +267,9 @@ describe("InternalThreadScreen", () => {
         );
         const bar = screen.getByTestId("internal-composer");
         expect(flattenedStyle(bar.props.style).minHeight).toBeLessThanOrEqual(56);
+        expect(screen.getByTestId("internal-composer-input").props.placeholder).toBe(
+            "Internal message…",
+        );
         expect(screen.getByTestId("internal-unread-divider")).toBeTruthy();
         expect(screen.getByText("NEW MESSAGES · 2")).toBeTruthy();
         const inbound = screen.getByTestId("internal-message-msg_1");
@@ -923,6 +938,38 @@ describe("InternalThreadScreen", () => {
         );
         expect(screen.queryByTestId("internal-composer-reply-banner")).toBeNull();
         expect(screen.getByTestId("internal-composer-input").props.value).toBe("");
+    });
+
+    it("requests focus again when replying to the same message twice", async () => {
+        const origin = message({
+            id: "msg_origin",
+            text: "Question for the team",
+            created_at: NOW + 1,
+            can_reply: true,
+        });
+        listMessagesMock.mockResolvedValue({ items: [origin], next_cursor: null });
+        await build("conv_d");
+        await waitFor(() => expect(screen.getByText("Question for the team")).toBeTruthy());
+        const focused = () =>
+            screen.getByTestId("internal-composer-input").props.scrollEnabled === true;
+        const input = () => screen.getByTestId("internal-composer-input");
+
+        await swipeMessage("msg_origin");
+        expect(screen.getByTestId("internal-composer-reply-banner")).toBeTruthy();
+        expect(focused()).toBe(true);
+        await fireEvent(input(), "blur");
+        expect(focused()).toBe(false);
+        await fireEvent.press(screen.getByTestId("internal-composer-reply-banner-cancel"));
+        expect(screen.queryByTestId("internal-composer-reply-banner")).toBeNull();
+
+        await swipeMessage("msg_origin");
+        expect(screen.getByTestId("internal-composer-reply-banner")).toBeTruthy();
+        expect(focused()).toBe(true);
+
+        await fireEvent(input(), "blur");
+        expect(focused()).toBe(false);
+        await swipeMessage("msg_origin");
+        expect(focused()).toBe(true);
     });
 
     it("jumps from the internal quote to the original and warns when it is gone", async () => {

@@ -47,6 +47,7 @@ export function ConversationComposerSlot({
                 conversationId={control.conversationId}
                 onUploadFile={control.uploadFile}
                 replyTarget={control.replyTarget}
+                replyFocusRequest={control.replyFocusRequest}
                 onCancelReply={control.clearReplyTarget}
                 onReplyConsumed={control.consumeReplyTarget}
                 currentMemberId={currentMemberId}

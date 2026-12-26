@@ -107,6 +107,7 @@ export type ConversationControl = {
     draft: string;
     setDraft: (value: string) => void;
     replyTarget: ReplyTarget | null;
+    replyFocusRequest: number;
     setReplyTarget: (target: ReplyTarget | null) => void;
     clearReplyTarget: () => void;
     consumeReplyTarget: (messageId: string) => void;
@@ -156,6 +157,8 @@ export function useConversationControl({
     const replyTarget = draftState.reply;
     const replyTargetRef = useRef<ReplyTarget | null>(replyTarget);
     replyTargetRef.current = replyTarget;
+    const [replyFocusRequest, setReplyFocusRequest] = useState(0);
+    const loadedConversationRef = useRef(conversationId);
 
     const updateDraft = useCallback(
         (updater: (current: ComposerDraft) => ComposerDraft) => {
@@ -184,6 +187,7 @@ export function useConversationControl({
     const setReplyTarget = useCallback(
         (target: ReplyTarget | null) => {
             replyTargetRef.current = target;
+            if (target !== null) setReplyFocusRequest((current) => current + 1);
             updateDraft((current) => ({ ...current, reply: target }));
         },
         [updateDraft],
@@ -246,9 +250,14 @@ export function useConversationControl({
     }, []);
 
     useEffect(() => {
+        const switched = loadedConversationRef.current !== conversationId;
+        loadedConversationRef.current = conversationId;
         const stored = composerDraftForKey(conversationId);
         replyTargetRef.current = stored.reply;
         setDraftState(stored);
+        if (switched && stored.reply !== null) {
+            setReplyFocusRequest((current) => current + 1);
+        }
         setSendError(null);
         setConflict(false);
         setOptimistic([]);
@@ -533,6 +542,7 @@ export function useConversationControl({
         draft,
         setDraft,
         replyTarget,
+        replyFocusRequest,
         setReplyTarget,
         clearReplyTarget,
         consumeReplyTarget,
