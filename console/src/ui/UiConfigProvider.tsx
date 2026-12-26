@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { applyBrandIcons } from "./brand";
 import { DEFAULT_UI_CONFIG, loadUiConfig, type UiConfig } from "./config";
 import { applyServerLocale } from "../i18n";
 
@@ -39,6 +40,10 @@ export function UiConfigProvider({
     useEffect(() => {
         applyUiConfig(config);
     }, [config]);
+
+    useEffect(() => {
+        applyBrandIcons(config.logo_url);
+    }, [config.logo_url]);
 
     useEffect(() => {
         applyServerLocale(config.default_locale);

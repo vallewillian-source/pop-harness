@@ -12,11 +12,12 @@ import { LanguageSwitcher } from "../../components/LanguageSwitcher";
 import { IconMoon, IconSun } from "../../components/shell/icons";
 import { useI18n } from "../../i18n";
 import type { TranslationKey } from "../../i18n/catalog";
+import { HARNESS_LOCKUP } from "../../ui/brand";
 import { useUiConfig } from "../../ui/UiConfigProvider";
 import { useTheme } from "../../ui/theme";
 import "../../styles/auth.css";
 
-const HARNESS_LOGO = { dark: "/brand/pop-harness-lockup-dark.svg", light: "/brand/pop-harness-lockup-light.svg" };
+const HARNESS_LOGO = HARNESS_LOCKUP;
 const ILLUSTRATION = {
     dark: "/brand/auth-illustration-dark.png",
     light: "/brand/auth-illustration-light.png",
@@ -146,6 +147,7 @@ export function AccountLayout({ pitch, children }: { pitch: Pitch; children: Rea
 }
 
 export function HarnessLayout({ children }: { children: ReactNode }) {
+    const config = useUiConfig();
     return (
         <div className="poph-auth poph-auth--harness">
             <main className="poph-auth__main">
@@ -153,7 +155,11 @@ export function HarnessLayout({ children }: { children: ReactNode }) {
                     <AuthPreferences />
                 </div>
                 <div className="poph-auth__center poph-auth__center--stack">
-                    <ThemedImage source={HARNESS_LOGO} alt="POP Harness" className="poph-auth__harness-logo" />
+                    <BrandLogo
+                        source={config.logo_url}
+                        alt={config.product_name}
+                        className="poph-auth__harness-logo"
+                    />
                     {children}
                 </div>
             </main>

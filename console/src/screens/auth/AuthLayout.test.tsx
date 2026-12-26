@@ -8,6 +8,10 @@ import { translate } from "../../i18n";
 import { AccountLayout, HarnessLayout, ThemedImage } from "./AuthLayout";
 
 const LOGO = { dark: "/brand/pop-harness-lockup-dark.svg", light: "/brand/pop-harness-lockup-light.svg" };
+const ILLUSTRATION = {
+    dark: "/brand/auth-illustration-dark.png",
+    light: "/brand/auth-illustration-light.png",
+};
 const THEMES: ConsoleTheme[] = ["light", "dark"];
 
 function renderWithTheme(theme: ConsoleTheme, ui: ReactNode) {
@@ -56,7 +60,7 @@ describe("themed artwork", () => {
             );
 
             const srcs = sources(view.container);
-            expect(srcs).toHaveLength(3);
+            expect(srcs).toEqual([LOGO[theme], ILLUSTRATION[theme], LOGO[theme]]);
             expect(new Set(srcs.map(variantOf))).toEqual(new Set([theme]));
             view.unmount();
         }
@@ -130,9 +134,36 @@ describe("themed artwork", () => {
             );
 
             const srcs = sources(view.container);
-            expect(srcs).toHaveLength(1);
+            expect(srcs).toEqual([LOGO[theme]]);
             expect(new Set(srcs.map(variantOf))).toEqual(new Set([theme]));
             view.unmount();
         }
+    });
+
+    it("renders the configured logo in the Harness layout", async () => {
+        vi.stubGlobal(
+            "fetch",
+            vi.fn(async () => ({
+                ok: true,
+                json: async () => ({ product_name: "Configured Brand", logo_url: "https://example.test/logo.svg" }),
+            })),
+        );
+
+        const view = renderWithTheme(
+            "dark",
+            <UiConfigProvider>
+                <HarnessLayout>
+                    <p>form</p>
+                </HarnessLayout>
+            </UiConfigProvider>,
+        );
+
+        await waitFor(() => {
+            const images = Array.from(view.container.querySelectorAll("img"));
+            expect(images).toHaveLength(1);
+            expect(images[0]?.getAttribute("src")).toBe("https://example.test/logo.svg");
+            expect(images[0]?.getAttribute("alt")).toBe("Configured Brand");
+        });
+        view.unmount();
     });
 });

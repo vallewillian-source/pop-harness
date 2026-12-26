@@ -610,7 +610,16 @@ describe("AppSidebarRail panel", () => {
         expect(tip()).toHaveTextContent("7 unread");
     });
 
-    it("draws the bundled square seal instead of the configured logo", () => {
+    it("draws the POP Harness seal when no logo is configured", () => {
+        build(DEFAULT_UI_CONFIG);
+
+        expect(document.querySelector(".poph-navrail__brand-image")).toHaveAttribute(
+            "src",
+            "/brand/pop-harness-seal.svg",
+        );
+    });
+
+    it("draws the bundled configured-brand seal instead of the configured logo", () => {
         const custom = build({
             ...DEFAULT_UI_CONFIG,
             logo_url: "https://cdn.example.com/brand.png",
@@ -625,7 +634,18 @@ describe("AppSidebarRail panel", () => {
         custom.unmount();
     });
 
-    it("keeps the square seal in the collapsed rail", () => {
+    it("keeps the POP Harness seal in the collapsed rail without a configured logo", () => {
+        window.localStorage.setItem("poph-console.rail", "collapsed");
+        build(DEFAULT_UI_CONFIG);
+
+        expect(nav()).toHaveClass("poph-navrail--collapsed");
+        expect(document.querySelector(".poph-navrail__brand-image")).toHaveAttribute(
+            "src",
+            "/brand/pop-harness-seal.svg",
+        );
+    });
+
+    it("keeps the configured-brand seal in the collapsed rail", () => {
         window.localStorage.setItem("poph-console.rail", "collapsed");
         build({
             ...DEFAULT_UI_CONFIG,
