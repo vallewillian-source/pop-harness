@@ -10,7 +10,7 @@ export type ContactSyncState = components["schemas"]["ContactSyncJson"];
 export type ContactChannel = components["schemas"]["ContactChannelJson"];
 export type StartConversationBody = components["schemas"]["StartConversationBody"];
 export type StartedConversation = components["schemas"]["StartedConversationJson"];
-export type ContactRefreshResult = ContactDetail;
+export type ContactRefreshResult = components["schemas"]["ContactDetailJson"];
 
 export const CONTACTS_PAGE_LIMIT = 100;
 export const CONTACTS_PAGE_LIMIT_MAX = 200;
