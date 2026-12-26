@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef } from "react";
 import { SofaButton, SofaErrorState, SofaSkeleton } from "@sofacoding/sofa-ui";
 import type { MessageAvatarVersions } from "../../api/avatars";
 import type { ConversationMessage as Message } from "../../api/conversation";
@@ -11,6 +11,8 @@ import {
     type MessageReactionControls,
 } from "./ConversationMessage";
 import type { ReactionErrorState } from "./reactions/useReactions";
+import { useMessageJump } from "./message/useMessageJump";
+import type { MessageReply, ReplyFields, ReplySummaryContext, ReplyTarget } from "../../replies/types";
 
 export type TimelineReactionControls = {
     onChoose: (messageId: string, emoji: string) => void;
@@ -24,7 +26,7 @@ const NEAR_BOTTOM_PX = 120;
 export type ConversationTimelineProps = {
     orgId: string;
     conversationId: string;
-    messages: Message[];
+    messages: Array<Message & ReplyFields>;
     loading: boolean;
     error: unknown;
     onRetry: () => void;
@@ -44,6 +46,8 @@ export type ConversationTimelineProps = {
     streaming: { agentName: string; tools: string[] } | null;
     names: { client: string; agent: string; actor: string };
     reactions?: TimelineReactionControls;
+    isOwnerPersonalLine?: boolean;
+    onReply?: (target: ReplyTarget) => void;
 };
 
 export function ConversationTimeline({
@@ -65,6 +69,8 @@ export function ConversationTimeline({
     streaming,
     names,
     reactions,
+    isOwnerPersonalLine = false,
+    onReply,
 }: ConversationTimelineProps) {
     const { translate: t } = useI18n();
     const scroller = useRef<HTMLDivElement | null>(null);
@@ -73,6 +79,18 @@ export function ConversationTimeline({
     const initialised = useRef(false);
     const lastCount = useRef(0);
     const dividerIndex = unreadDividerIndex(messages, unreadMarker, unread, viewerId);
+    const { jumpTo, notice, activeRef } = useMessageJump(scroller);
+    const replyContext = useMemo<ReplySummaryContext>(
+        () => ({ currentMemberId: viewerId, isOwnerPersonalLine }),
+        [viewerId, isOwnerPersonalLine],
+    );
+    const jumpToReply = useCallback(
+        (reply: MessageReply) => {
+            nearBottom.current = false;
+            jumpTo(reply);
+        },
+        [jumpTo],
+    );
 
     useEffect(() => {
         initialised.current = false;
@@ -95,11 +113,15 @@ export function ConversationTimeline({
             lastCount.current = messages.length;
             return;
         }
+        if (activeRef.current) {
+            lastCount.current = messages.length;
+            return;
+        }
         if (messages.length > lastCount.current && nearBottom.current) {
             element.scrollTop = element.scrollHeight;
         }
         lastCount.current = messages.length;
-    }, [messages.length, loading, dividerIndex, streaming]);
+    }, [messages.length, loading, dividerIndex, streaming, activeRef]);
 
     if (loading && messages.length === 0) {
         return (
@@ -183,6 +205,9 @@ export function ConversationTimeline({
                                               pending: reactions.pendingFor(message.id),
                                           } satisfies MessageReactionControls
                                 }
+                                replyContext={replyContext}
+                                onReply={onReply}
+                                onJump={jumpToReply}
                             />
                         )}
                     </Fragment>
@@ -198,6 +223,11 @@ export function ConversationTimeline({
                     />
                 )}
             </ol>
+            {notice !== null && (
+                <p className="poph-reply-notice" role="status" aria-live="polite">
+                    {notice}
+                </p>
+            )}
             {hasMore && (
                 <div className="poph-conv-more">
                     <SofaButton

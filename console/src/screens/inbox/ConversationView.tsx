@@ -58,6 +58,7 @@ import {
 import {
     channelKey,
     conversationName,
+    memberLineOwnerId,
     useInboxDepartments,
     useInboxWhatsappNumbers,
     useMemberLineOwner,
@@ -89,6 +90,7 @@ import "../../styles/audio-attachment.css";
 import "../../styles/inbox.css";
 import "../../styles/inbox-conversation.css";
 import "../../styles/inbox-reactions.css";
+import "../../styles/inbox-reply.css";
 
 type Dialog = "assign" | "close" | "handback" | null;
 
@@ -712,6 +714,7 @@ export function ConversationView() {
                         : null
                 }
                 names={{ client: clientName, agent: agentName, actor: actorName }}
+                isOwnerPersonalLine={conversation !== null && memberLineOwnerId(conversation) !== null}
                 reactions={{
                     onChoose: reactions.choose,
                     onRetry: reactions.retry,

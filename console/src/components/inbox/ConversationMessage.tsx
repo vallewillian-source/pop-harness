@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import {
+    useEffect,
+    useRef,
+    useState,
+    type MouseEvent as ReactMouseEvent,
+    type PointerEvent as ReactPointerEvent,
+} from "react";
 import { SofaAvatar, SofaButton, SofaIcon, SofaSkeleton } from "@sofacoding/sofa-ui";
 import type { AvatarKind, MessageAvatarVersions } from "../../api/avatars";
 import { normalizeAvatarVersion } from "../../api/avatars";
@@ -31,7 +37,16 @@ import {
     parseAttachments,
     type MessageSide,
 } from "./conversationData";
+import { targetFromMessage } from "../../replies/replyTarget";
+import type {
+    MessageReply,
+    ReplyFields,
+    ReplySummaryContext,
+    ReplyTarget,
+} from "../../replies/types";
+import { MessageActions } from "./message/MessageActions";
 import { MessageText } from "./message/MessageText";
+import { ReplyQuote } from "./message/ReplyQuote";
 import { QuickReactions } from "./reactions/QuickReactions";
 import { ReactionPill } from "./reactions/ReactionPill";
 import { ReactionSheet } from "./reactions/ReactionSheet";
@@ -472,8 +487,29 @@ function MessageHead({
     );
 }
 
+const DOUBLE_CLICK_IGNORE_SELECTOR = [
+    ".poph-conv-msg__card",
+    ".poph-msg-actions",
+    ".poph-reaction-trigger",
+    ".poph-reply-quote",
+    "a",
+    "button",
+    "img",
+    "video",
+    "audio",
+    "input",
+    "textarea",
+    "select",
+    "[role='button']",
+    "[role='link']",
+    "[role='menu']",
+    "[role='menuitem']",
+].join(", ");
+
+export type ReplyMessage = ConversationMessage & ReplyFields;
+
 export type ConversationMessageProps = {
-    message: ConversationMessage;
+    message: ReplyMessage;
     orgId: string;
     conversationId: string;
     clientName: string;
@@ -485,6 +521,9 @@ export type ConversationMessageProps = {
     agentAvatarVersion?: string | null;
     agentAvatarBorderColor?: string | null;
     reactions?: MessageReactionControls;
+    replyContext?: ReplySummaryContext;
+    onReply?: (target: ReplyTarget) => void;
+    onJump?: (reply: MessageReply) => void;
 };
 
 export function ConversationMessage({
@@ -500,6 +539,9 @@ export function ConversationMessage({
     agentAvatarVersion,
     agentAvatarBorderColor,
     reactions,
+    replyContext,
+    onReply,
+    onJump,
 }: ConversationMessageProps) {
     const { translate: t, locale } = useI18n();
     const [layer, setLayer] = useState<"none" | "quick" | "picker">("none");
@@ -539,6 +581,32 @@ export function ConversationMessage({
     const groups = messageReactions(message);
     const own = ownReaction(groups);
     const canReact = (message.can_react ?? false) && reactions !== undefined;
+    const reply = message.reply ?? null;
+    const canReply = message.can_reply === true && onReply !== undefined;
+    const replyFallbackName =
+        side === "in"
+            ? clientName
+            : side === "agent"
+              ? agentName
+              : side === "human"
+                ? actorName
+                : "";
+    const emitReply = () => {
+        if (!canReply || onReply === undefined) return;
+        onReply(targetFromMessage(message, { fallbackAuthorName: replyFallbackName }));
+    };
+    const hasMenu = reactions !== undefined || canReply;
+    const onRowDoubleClick = (event: ReactMouseEvent<HTMLLIElement>) => {
+        if (!canReply) return;
+        const selection =
+            typeof window !== "undefined" ? (window.getSelection?.()?.toString() ?? "") : "";
+        if (selection.trim() !== "") return;
+        const target = event.target as Element | null;
+        if (target === null || typeof target.closest !== "function") return;
+        if (target.closest(DOUBLE_CLICK_IGNORE_SELECTOR) !== null) return;
+        event.preventDefault();
+        emitReply();
+    };
 
     const clearPress = () => {
         if (pressTimer.current !== undefined) globalThis.clearTimeout(pressTimer.current);
@@ -592,6 +660,8 @@ export function ConversationMessage({
         <li
             className={`poph-conv-msg poph-conv-msg--${side}`}
             data-message-id={message.id}
+            tabIndex={-1}
+            onDoubleClick={onRowDoubleClick}
         >
             <div className="poph-conv-msg__main">
                 <div className="poph-conv-msg__row">
@@ -617,6 +687,13 @@ export function ConversationMessage({
                             agentAvatarVersion={agentAvatarVersion}
                             agentAvatarBorderColor={agentAvatarBorderColor}
                         />
+                        {reply !== null && (
+                            <ReplyQuote
+                                reply={reply}
+                                context={replyContext}
+                                onJump={onJump === undefined ? undefined : () => onJump(reply)}
+                            />
+                        )}
                         {text !== "" && (
                             <div className="poph-conv-msg__text">
                                 <MessageText text={text} dialect={dialect} />
@@ -628,18 +705,41 @@ export function ConversationMessage({
                             conversationId={conversationId}
                         />
                     </article>
-                    {reactions !== undefined && (
-                        <ReactionTrigger
-                            ref={triggerRef}
-                            authorName={name === "" ? "—" : name}
-                            canReact={canReact}
-                            hasOwnReaction={own !== null}
-                            expanded={layer !== "none"}
-                            onClick={() => {
-                                setSheetOpen(false);
-                                setLayer((current) => (current === "none" ? "quick" : "none"));
-                            }}
-                        />
+                    {(reactions !== undefined || hasMenu) && (
+                        <div className="poph-conv-msg__actions">
+                            {reactions !== undefined && (
+                                <ReactionTrigger
+                                    ref={triggerRef}
+                                    authorName={name === "" ? "—" : name}
+                                    canReact={canReact}
+                                    hasOwnReaction={own !== null}
+                                    expanded={layer !== "none"}
+                                    onClick={() => {
+                                        setSheetOpen(false);
+                                        setLayer((current) =>
+                                            current === "none" ? "quick" : "none",
+                                        );
+                                    }}
+                                />
+                            )}
+                            {hasMenu && (
+                                <MessageActions
+                                    side={side}
+                                    canReply={canReply}
+                                    canReact={canReact}
+                                    copyText={rawText}
+                                    onReply={emitReply}
+                                    onReact={
+                                        canReact
+                                            ? () => {
+                                                  setSheetOpen(false);
+                                                  setLayer("quick");
+                                              }
+                                            : undefined
+                                    }
+                                />
+                            )}
+                        </div>
                     )}
                 </div>
                 {layer === "quick" && canReact && (

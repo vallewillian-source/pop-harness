@@ -1,0 +1,288 @@
+.poph-reply-quote {
+    --poph-reply-ink: var(--pop-text-muted-card, var(--poph-text-muted));
+    --poph-reply-tile: var(--pop-surface-card-tile, var(--poph-bg));
+    box-sizing: border-box;
+    display: grid;
+    grid-template-columns: 3px minmax(0, 1fr) auto;
+    align-items: stretch;
+    width: 100%;
+    min-width: 176px;
+    min-height: 44px;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    border: 0;
+    border-radius: 8px;
+    background: var(--poph-reply-tile);
+    color: var(--pop-text-secondary);
+    font: inherit;
+    text-align: left;
+    cursor: default;
+    appearance: none;
+}
+
+.poph-reply-quote[data-author-token="--poph-reply-contact-ink"] {
+    --poph-reply-ink: var(--poph-reply-contact-ink);
+}
+
+.poph-reply-quote[data-author-token="--pop-info-strong"] {
+    --poph-reply-ink: var(--pop-info-strong);
+}
+
+.poph-reply-quote[data-author-token="--pop-identity-members"] {
+    --poph-reply-ink: var(--pop-identity-members);
+}
+
+.poph-reply-quote[data-author-token="--pop-success-text-card"] {
+    --poph-reply-ink: var(--pop-success-text-card, var(--poph-success));
+}
+
+.poph-reply-quote[data-author-token="--pop-text-muted-card"] {
+    --poph-reply-ink: var(--pop-text-muted-card, var(--poph-text-muted));
+}
+
+.poph-reply-quote--interactive {
+    cursor: pointer;
+}
+
+.poph-reply-quote--interactive:hover {
+    background: var(--pop-surface-hover);
+}
+
+.poph-reply-quote--interactive:hover .poph-reply-quote__name {
+    color: var(--pop-text-primary);
+}
+
+.poph-reply-quote--interactive:focus-visible {
+    outline: 2px solid var(--poph-accent-ink);
+    outline-offset: 1px;
+}
+
+.poph-reply-quote__bar {
+    display: block;
+    width: 3px;
+    background: var(--poph-reply-ink);
+}
+
+.poph-reply-quote__body {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 1px;
+    min-width: 0;
+    padding: 6px 10px 6px 8px;
+}
+
+.poph-reply-quote__name {
+    overflow: hidden;
+    color: var(--poph-reply-ink);
+    font-size: 12px;
+    font-weight: var(--poph-weight-semibold, 600);
+    line-height: 16px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.poph-reply-quote__line {
+    display: -webkit-box;
+    overflow: hidden;
+    color: var(--pop-text-secondary);
+    font-size: 12px;
+    line-height: 17px;
+    overflow-wrap: anywhere;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: var(--poph-reply-lines, 3);
+    line-clamp: var(--poph-reply-lines, 3);
+}
+
+.poph-reply-quote--unavailable .poph-reply-quote__line {
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
+    font-style: italic;
+}
+
+.poph-reply-quote__icon {
+    display: inline-block;
+    margin: 0 4px 0 0;
+    color: var(--pop-text-muted-card, var(--poph-text-muted));
+    vertical-align: -2px;
+}
+
+.poph-reply-quote__duration {
+    font-family: var(--pop-font-mono, "IBM Plex Mono", monospace);
+    font-size: 11px;
+    line-height: 17px;
+    white-space: nowrap;
+}
+
+.poph-reply-quote__thumb {
+    position: relative;
+    display: block;
+    width: 48px;
+    min-height: 48px;
+    align-self: stretch;
+    overflow: hidden;
+    background: var(--poph-reply-tile);
+}
+
+.poph-reply-quote__thumb-image {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: center;
+}
+
+.poph-reply-quote__thumb--sticker {
+    display: grid;
+    place-items: center;
+}
+
+.poph-reply-quote__thumb--sticker .poph-reply-quote__thumb-image {
+    width: 36px;
+    height: 36px;
+    object-fit: contain;
+}
+
+.poph-reply-quote__play {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    color: #fff;
+}
+
+.poph-reply-quote__play-icon {
+    display: grid;
+    place-items: center;
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    background: var(--poph-avatar-scrim, rgb(16 18 20 / 0.64));
+}
+
+.poph-conv-msg {
+    position: relative;
+}
+
+.poph-conv-msg__actions {
+    display: inline-flex;
+    flex: none;
+    align-items: flex-start;
+    gap: 4px;
+}
+
+.poph-conv-msg--agent .poph-conv-msg__actions,
+.poph-conv-msg--human .poph-conv-msg__actions {
+    order: -1;
+}
+
+.poph-msg-actions__trigger {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    margin-top: 4px;
+    padding: 0;
+    border: 1px solid var(--pop-line);
+    border-radius: var(--poph-radius-control, 6px);
+    background: var(--pop-surface-raised);
+    color: var(--pop-text-secondary);
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 80ms ease-out;
+}
+
+.poph-conv-msg:hover .poph-msg-actions__trigger,
+.poph-conv-msg:focus-within .poph-msg-actions__trigger,
+.poph-msg-actions__trigger[aria-expanded="true"] {
+    opacity: 1;
+}
+
+.poph-conv-msg:has(.poph-msg-actions__trigger[aria-expanded="true"]) .poph-reaction-trigger {
+    opacity: 1;
+}
+
+.poph-msg-actions__trigger:hover {
+    background: var(--pop-surface-hover);
+    color: var(--pop-text-primary);
+}
+
+.poph-msg-actions__trigger:focus-visible {
+    opacity: 1;
+    outline: 2px solid var(--poph-accent-ink);
+    outline-offset: 1px;
+}
+
+.poph-conv-msg--jump::before {
+    position: absolute;
+    inset: -6px -8px;
+    z-index: 0;
+    border-radius: 14px;
+    background: var(--pop-accent-soft);
+    content: "";
+    pointer-events: none;
+    animation: poph-conv-msg-jump 1.6s ease-out forwards;
+}
+
+.poph-conv-msg--jump > * {
+    position: relative;
+    z-index: 1;
+}
+
+.poph-conv-msg:focus {
+    outline: none;
+}
+
+.poph-conv-msg:focus-visible {
+    outline: 2px solid var(--poph-accent-ink);
+    outline-offset: 2px;
+}
+
+@keyframes poph-conv-msg-jump {
+    0%,
+    55% {
+        opacity: 1;
+    }
+
+    100% {
+        opacity: 0;
+    }
+}
+
+.poph-reply-notice {
+    position: fixed;
+    left: 50%;
+    bottom: 120px;
+    z-index: 70;
+    max-width: calc(100vw - 32px);
+    margin: 0;
+    padding: 9px 14px;
+    border-radius: 8px;
+    background: var(--pop-text-primary);
+    color: var(--poph-bg);
+    font-size: 12px;
+    line-height: 17px;
+    text-align: center;
+    transform: translateX(-50%);
+    pointer-events: none;
+}
+
+@media (pointer: coarse) {
+    .poph-msg-actions__trigger {
+        width: 44px;
+        height: 44px;
+        opacity: 1;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .poph-msg-actions__trigger {
+        transition: none;
+    }
+
+    .poph-conv-msg--jump::before {
+        animation: none;
+    }
+}
