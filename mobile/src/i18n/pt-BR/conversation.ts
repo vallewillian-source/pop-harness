@@ -1,4 +1,5 @@
 export const conversation: Record<string, string> = {
+    "reply.quoteLabelNoName": "Em resposta: {summary}. Ir para a mensagem original",
     dayToday: "Hoje",
     dayYesterday: "Ontem",
     backToConversation: "Voltar para a conversa",

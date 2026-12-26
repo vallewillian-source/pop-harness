@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useWindowDimensions, View } from "react-native";
+import { Animated, useWindowDimensions, View } from "react-native";
 import type { ConversationMessage as Message } from "@console/api/conversation";
 import { useAgentAvatarSource } from "@console/api/agentAvatars";
 import type { AvatarKind, MessageAvatarVersions } from "@console/api/avatars";
@@ -13,21 +13,27 @@ import {
 } from "@console/components/inbox/conversationData";
 import { useAvatarSource } from "@console/hooks/useAvatarSource";
 import { translateUnsupportedText } from "@console/media/mediaText";
+import type { MessageReply, ReplyFields } from "@console/replies/types";
 import { useI18n } from "../../../i18n";
+import { IconInfo } from "../../../icons";
 import { MessageText } from "../../../markdown/MessageText";
 import { fontFamilies, radii, spacing, useTheme } from "../../../theme";
 import { agentRingColor } from "../../../theme/agentRing";
 import { AppText, Avatar, Tag } from "../../../ui";
 import {
     AttachmentList,
+    IMAGE_MARGIN,
     isDisplayableImageAttachment,
     parseMessageAttachments,
 } from "../attachments";
 import { ReactionPill } from "../reactions";
+import { ReplyQuote } from "../reply/ReplyQuote";
 import { formatTimelineTime } from "./timelineRows";
 
+export type ReplyConversationMessage = Message & ReplyFields;
+
 export type ConversationMessageItemProps = {
-    message: Message;
+    message: ReplyConversationMessage;
     orgId: string;
     conversationId: string;
     clientName: string;
@@ -39,6 +45,12 @@ export type ConversationMessageItemProps = {
     agentAvatarVersion?: string | null;
     agentAvatarBorderColor?: string | null;
     locale: string;
+    currentMemberId?: string | null;
+    isOwnerPersonalLine?: boolean;
+    onReply?: (message: Message) => void;
+    onQuotePress?: (reply: MessageReply) => void;
+    highlighted?: boolean;
+    highlightOpacity?: Animated.Value | number;
 };
 
 type HeadPhoto = {
@@ -59,6 +71,11 @@ export function ConversationMessageItem({
     agentAvatarVersion,
     agentAvatarBorderColor,
     locale,
+    currentMemberId = null,
+    isOwnerPersonalLine = false,
+    onQuotePress,
+    highlighted = false,
+    highlightOpacity = 1,
 }: ConversationMessageItemProps) {
     const { translate } = useI18n();
     const { tokens } = useTheme();
@@ -137,6 +154,8 @@ export function ConversationMessageItem({
               ? null
               : { uri: avatarUrl };
 
+    const reply = message.reply ?? null;
+
     return (
         <View
             testID={`conversation-message-${message.id}`}
@@ -144,8 +163,25 @@ export function ConversationMessageItem({
                 width: "100%",
                 flexDirection: "row",
                 justifyContent: alignRight ? "flex-end" : "flex-start",
+                position: "relative",
             }}
         >
+            {highlighted ? (
+                <Animated.View
+                    testID={`conversation-message-highlight-${message.id}`}
+                    pointerEvents="none"
+                    style={{
+                        position: "absolute",
+                        top: -6,
+                        bottom: -6,
+                        left: -8,
+                        right: -8,
+                        borderRadius: radii.card,
+                        backgroundColor: tokens.popAccentSoft,
+                        opacity: highlightOpacity,
+                    }}
+                />
+            ) : null}
             <View
                 testID={`conversation-message-container-${message.id}`}
                 style={{
@@ -153,6 +189,7 @@ export function ConversationMessageItem({
                     minWidth: 0,
                     alignItems: alignRight ? "flex-end" : "flex-start",
                     gap: spacing.sm,
+                    zIndex: 1,
                 }}
             >
                 <View
@@ -178,6 +215,7 @@ export function ConversationMessageItem({
                     }}
                 >
                     <View
+                        testID={`conversation-message-header-${message.id}`}
                         style={{
                             flexDirection: "row",
                             alignItems: "center",
@@ -233,26 +271,80 @@ export function ConversationMessageItem({
                             {formatTimelineTime(locale, message.created_at)}
                         </AppText>
                     </View>
-                    {text === "" || hasImages ? null : (
-                        <View testID={`conversation-message-text-${message.id}`}>
-                            <MessageText text={text} dialect={dialect} />
-                        </View>
+                    {reply === null ? null : (
+                        <ReplyQuote
+                            testID={`conversation-message-quote-${message.id}`}
+                            reply={reply}
+                            currentMemberId={currentMemberId}
+                            isOwnerPersonalLine={isOwnerPersonalLine}
+                            onPress={
+                                onQuotePress === undefined ? undefined : () => onQuotePress(reply)
+                            }
+                            style={
+                                hasImages
+                                    ? {
+                                          marginLeft: IMAGE_MARGIN,
+                                          marginRight: IMAGE_MARGIN,
+                                          marginBottom: spacing.sm - IMAGE_MARGIN,
+                                      }
+                                    : undefined
+                            }
+                        />
                     )}
-                    <AttachmentList
-                        orgId={orgId}
-                        conversationId={conversationId}
-                        attachments={attachments}
-                        innerWidth={bubbleInnerWidth}
-                        authorName={name === "" ? "—" : name}
-                        timeLabel={formatTimelineTime(locale, message.created_at)}
-                        caption={
-                            hasImages && text !== "" ? (
+                    {hasImages ? (
+                        <AttachmentList
+                            orgId={orgId}
+                            conversationId={conversationId}
+                            attachments={attachments}
+                            innerWidth={bubbleInnerWidth}
+                            authorName={name === "" ? "—" : name}
+                            timeLabel={formatTimelineTime(locale, message.created_at)}
+                            caption={
+                                text !== "" ? (
+                                    <View testID={`conversation-message-text-${message.id}`}>
+                                        <MessageText text={text} dialect={dialect} />
+                                    </View>
+                                ) : undefined
+                            }
+                        />
+                    ) : (
+                        <>
+                            <AttachmentList
+                                orgId={orgId}
+                                conversationId={conversationId}
+                                attachments={attachments}
+                                innerWidth={bubbleInnerWidth}
+                                authorName={name === "" ? "—" : name}
+                                timeLabel={formatTimelineTime(locale, message.created_at)}
+                            />
+                            {text === "" ? null : (
                                 <View testID={`conversation-message-text-${message.id}`}>
                                     <MessageText text={text} dialect={dialect} />
                                 </View>
-                            ) : undefined
-                        }
-                    />
+                            )}
+                        </>
+                    )}
+                    {reply?.delivery === "skipped" ? (
+                        <View
+                            testID={`conversation-message-quote-note-${message.id}`}
+                            style={{
+                                flexDirection: "row",
+                                alignItems: "center",
+                                gap: 5,
+                            }}
+                        >
+                            <IconInfo size={12} color={tokens.popWarnText} />
+                            <AppText
+                                style={{
+                                    color: tokens.popWarnText,
+                                    fontSize: 11,
+                                    lineHeight: 15,
+                                }}
+                            >
+                                {translate("conversation.reply.notDelivered")}
+                            </AppText>
+                        </View>
+                    ) : null}
                 </View>
                 {groups.length > 0 ? (
                     <ReactionPill
