@@ -137,7 +137,7 @@ export async function fetchContacts(
     api: ApiClient,
     token: string,
     orgId: string,
-    params: { integrationId?: string; q?: string } = {},
+    params: { integrationId?: string; q?: string; limit?: number } = {},
 ): Promise<ContactListBody> {
     return api.request<ContactListBody>("GET", contactsListPath(orgId, params), token);
 }
