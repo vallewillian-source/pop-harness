@@ -8,9 +8,9 @@ use axum::http::StatusCode;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use poph_store::{
-    InternalMessage, LIMIT_REPLY_THUMBNAIL_BYTES, Message, MessageReply, REPLY_CONFLICT_ENTITY,
-    REPLY_NOT_SUPPORTED_REASON, ReplyAuthorKind, ReplyKind, ReplyScope, ReplyThumbnail,
-    ResolvedReplyTarget, StoreError,
+    Direction, InternalMessage, LIMIT_REPLY_THUMBNAIL_BYTES, Message, MessageReply,
+    REPLY_CONFLICT_ENTITY, REPLY_NOT_SUPPORTED_REASON, ReplyAuthorKind, ReplyKind, ReplyScope,
+    ReplyThumbnail, ResolvedReplyTarget, Role, StoreError,
 };
 use poph_types::{ConversationId, DomainError, MessageId, OrgId};
 use serde_json::{Value, json};
@@ -186,18 +186,33 @@ pub fn attach_reply_fields(value: &mut Value, fields: Option<&Value>) {
     map.insert("reply".to_owned(), reply);
 }
 
+fn conversation_has_address(conversation: &poph_store::Conversation) -> bool {
+    conversation.integration_id.is_some()
+        && conversation
+            .external_peer
+            .as_deref()
+            .is_some_and(|value| !value.trim().is_empty())
+}
+
 fn conversation_message_can_reply(
     e: &ServerState,
     org: OrgId,
     conversation_id: ConversationId,
-    message_id: MessageId,
+    message: &Message,
+    has_address: bool,
 ) -> Result<bool, ApiError> {
+    if !has_address || matches!(message.role, Role::Tool | Role::System) {
+        return Ok(false);
+    }
+    if message.direction == Direction::Inbound {
+        return Ok(true);
+    }
     match e
         .store
         .replies()
-        .resolve_target(org, conversation_id, message_id)
+        .resolve_target(org, conversation_id, message.id)
     {
-        Ok(target) => Ok(has_external_address(&target)),
+        Ok(_) => Ok(true),
         Err(StoreError::Domain(_)) => Ok(false),
         Err(other) => Err(ApiError::from(other)),
     }
@@ -216,10 +231,11 @@ pub async fn conversation_fields(
         .replies()
         .load_for_messages(org, conversation.id, &ids)?;
     let capable = caller_write && channel_accepts_replies(e, &conversation.channel).await;
+    let has_address = conversation_has_address(conversation);
     let mut fields = HashMap::with_capacity(messages.len());
     for message in messages {
         let can_reply = if capable {
-            conversation_message_can_reply(e, org, conversation.id, message.id)?
+            conversation_message_can_reply(e, org, conversation.id, message, has_address)?
         } else {
             false
         };
