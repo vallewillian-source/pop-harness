@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::io::Read;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -8,8 +9,11 @@ use poph_core::llm::Part;
 use poph_files::envelope::{self, UNTRUSTED_CLOSE, UNTRUSTED_OPEN};
 use poph_files::vision_image::{self, VisionImageError};
 use poph_files::{FileConfig, blob, extraction};
-use poph_store::{AttachmentRecord, Message as StoredMessage, Origin, Store};
-use poph_types::{MessageId, OrgId, PromptLocale};
+use poph_store::{
+    AttachmentRecord, Message as StoredMessage, MessageReply, Origin, ReplyAuthorKind, ReplyKind,
+    ReplySummary, Store,
+};
+use poph_types::{ConversationId, MessageId, OrgId, PromptLocale};
 
 use crate::locales::RuntimeText;
 
@@ -17,6 +21,7 @@ pub const MAX_IMAGES_PER_RESPONSE: usize = 8;
 pub const MAX_DOCUMENT_CHARS: usize = 120_000;
 pub const IMAGE_TOKENS_ESTIMATE: u64 = 1_500;
 pub const MAX_IMAGE_INPUT_BYTES: u64 = extraction::MAX_EXTRACTION_INPUT_BYTES;
+pub const MAX_REPLY_CONTEXT_CHARS: usize = 280;
 
 const KIND_IMAGE: &str = "image";
 const KIND_AUDIO: &str = "audio";
@@ -35,6 +40,12 @@ pub enum ImageMode {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReplyAuthorSide {
+    Customer,
+    Team,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AudioSender {
     Customer,
     Forwarded,
@@ -48,6 +59,7 @@ pub struct RenderOptions<'a> {
     pub images: ImageMode,
     pub image_limit: usize,
     pub document_limit: usize,
+    pub reply_context: bool,
 }
 
 impl RenderOptions<'_> {
@@ -58,6 +70,18 @@ impl RenderOptions<'_> {
             images: ImageMode::Describe,
             image_limit: MAX_IMAGES_PER_RESPONSE,
             document_limit: MAX_DOCUMENT_CHARS,
+            reply_context: false,
+        }
+    }
+
+    pub fn text_with_reply_context(locale: PromptLocale) -> Self {
+        Self {
+            locale,
+            files: None,
+            images: ImageMode::Describe,
+            image_limit: MAX_IMAGES_PER_RESPONSE,
+            document_limit: MAX_DOCUMENT_CHARS,
+            reply_context: true,
         }
     }
 }
@@ -70,6 +94,7 @@ impl<'a> RenderOptions<'a> {
             images: mode,
             image_limit: MAX_IMAGES_PER_RESPONSE,
             document_limit: MAX_DOCUMENT_CHARS,
+            reply_context: true,
         }
     }
 }
@@ -78,6 +103,7 @@ impl<'a> RenderOptions<'a> {
 pub struct RenderedMessage {
     pub id: MessageId,
     pub text: String,
+    pub plain_text: String,
     pub document_text: Option<String>,
     pub images: Vec<Part>,
     pub image_count: usize,
@@ -102,6 +128,29 @@ struct PlannedAttachment {
     document: Option<PlannedDocument>,
 }
 
+struct ReplyContext {
+    reply: MessageReply,
+    transcription: Option<String>,
+}
+
+impl ReplyContext {
+    fn line(&self, runtime: &RuntimeText) -> String {
+        let summary = &self.reply.summary;
+        if reply_is_unavailable(summary) {
+            return runtime.reply_context_unavailable.to_owned();
+        }
+        let side = match summary.author_kind {
+            ReplyAuthorKind::Contact | ReplyAuthorKind::Participant => ReplyAuthorSide::Customer,
+            ReplyAuthorKind::Agent
+            | ReplyAuthorKind::Member
+            | ReplyAuthorKind::Account
+            | ReplyAuthorKind::Unknown => ReplyAuthorSide::Team,
+        };
+        let body = reply_body(runtime, summary, self.transcription.as_deref());
+        format_reply_context(runtime.reply_context_template(side), &body)
+    }
+}
+
 pub fn render_messages(
     store: &Store,
     org: OrgId,
@@ -112,6 +161,11 @@ pub fn render_messages(
         images_left: options.image_limit,
         document_chars_left: options.document_limit,
     };
+    let reply_contexts = if options.reply_context {
+        load_reply_contexts(store, org, messages)
+    } else {
+        HashMap::new()
+    };
     let mut rendered: Vec<Option<RenderedMessage>> = vec![None; messages.len()];
     for index in (0..messages.len()).rev() {
         rendered[index] = Some(render_one(
@@ -120,6 +174,7 @@ pub fn render_messages(
             &messages[index],
             options,
             &mut budget,
+            reply_contexts.get(&messages[index].id),
         ));
     }
     rendered
@@ -189,6 +244,7 @@ fn fallback_message(message: &StoredMessage) -> RenderedMessage {
     RenderedMessage {
         id: message.id,
         text: message.text.clone(),
+        plain_text: message.text.clone(),
         document_text: None,
         images: Vec::new(),
         image_count: 0,
@@ -201,10 +257,20 @@ fn render_one(
     message: &StoredMessage,
     options: &RenderOptions<'_>,
     budget: &mut Budget,
+    reply: Option<&ReplyContext>,
 ) -> RenderedMessage {
     let attachments = load_attachments(store, org, message);
     if attachments.is_empty() {
-        return fallback_message(message);
+        let plain_text = message.text.clone();
+        let text = with_reply_context(options, reply, plain_text.clone());
+        return RenderedMessage {
+            id: message.id,
+            text,
+            plain_text,
+            document_text: None,
+            images: Vec::new(),
+            image_count: 0,
+        };
     }
     let runtime = RuntimeText::of(options.locale);
     let team = message.origin == Origin::Device;
@@ -316,20 +382,227 @@ fn render_one(
         }
     }
     let sections_text = sections.join("\n");
-    let text = if sections_text.is_empty() {
+    let plain_text = if sections_text.is_empty() {
         message.text.clone()
     } else if message.text.trim().is_empty() {
         sections_text
     } else {
         format!("{}\n{}", message.text, sections_text)
     };
+    let text = with_reply_context(options, reply, plain_text.clone());
     RenderedMessage {
         id: message.id,
         text,
+        plain_text,
         document_text: (!document_parts.is_empty()).then(|| document_parts.join("\n\n")),
         images,
         image_count,
     }
+}
+
+fn load_reply_contexts(
+    store: &Store,
+    org: OrgId,
+    messages: &[StoredMessage],
+) -> HashMap<MessageId, ReplyContext> {
+    let mut by_conversation: HashMap<ConversationId, Vec<MessageId>> = HashMap::new();
+    for message in messages {
+        by_conversation
+            .entry(message.conversation_id)
+            .or_default()
+            .push(message.id);
+    }
+    let mut contexts = HashMap::new();
+    for (conversation, ids) in by_conversation {
+        let loaded = match store.replies().load_for_messages(org, conversation, &ids) {
+            Ok(loaded) => loaded,
+            Err(error) => {
+                tracing::warn!(error = %error, "could not read the message replies");
+                continue;
+            }
+        };
+        for (id, reply) in loaded {
+            let transcription = current_transcription(store, org, &reply);
+            contexts.insert(
+                id,
+                ReplyContext {
+                    reply,
+                    transcription,
+                },
+            );
+        }
+    }
+    contexts
+}
+
+fn current_transcription(store: &Store, org: OrgId, reply: &MessageReply) -> Option<String> {
+    if !matches!(reply.summary.kind, ReplyKind::Voice | ReplyKind::Audio) {
+        return None;
+    }
+    if !reply.summary.text.trim().is_empty() {
+        return None;
+    }
+    let quoted = reply.quoted_message_id?;
+    let attachments = match store.messages().attachments(org, quoted) {
+        Ok(attachments) => attachments,
+        Err(error) => {
+            tracing::warn!(error = %error, "could not read the quoted message attachments");
+            return None;
+        }
+    };
+    attachments.into_iter().find_map(|attachment| {
+        if attachment.transcription_status != "ok" {
+            return None;
+        }
+        let text = attachment.transcription_text?;
+        let trimmed = text.trim();
+        (!trimmed.is_empty()).then(|| trimmed.to_owned())
+    })
+}
+
+fn with_reply_context(
+    options: &RenderOptions<'_>,
+    reply: Option<&ReplyContext>,
+    plain_text: String,
+) -> String {
+    let Some(context) = reply else {
+        return plain_text;
+    };
+    if !options.reply_context {
+        return plain_text;
+    }
+    let line = context.line(RuntimeText::of(options.locale));
+    if plain_text.is_empty() {
+        line
+    } else {
+        format!("{line}\n{plain_text}")
+    }
+}
+
+fn reply_is_unavailable(summary: &ReplySummary) -> bool {
+    let text = summary.text.trim();
+    let author_name = summary
+        .author_name
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or_default();
+    let author_id = summary
+        .author_id
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or_default();
+    let file_name = summary
+        .file_name
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or_default();
+    let no_content = text.is_empty()
+        && file_name.is_empty()
+        && summary.duration_ms.is_none()
+        && summary.thumbnail.is_none()
+        && !summary.protected;
+    no_content
+        && (summary.kind == ReplyKind::Text
+            || (summary.kind == ReplyKind::Other
+                && summary.author_kind == ReplyAuthorKind::Unknown
+                && author_name.is_empty()
+                && author_id.is_empty()))
+}
+
+fn reply_body(
+    runtime: &RuntimeText,
+    summary: &ReplySummary,
+    transcription: Option<&str>,
+) -> String {
+    let text = sanitize_reply_text(summary.text.trim());
+    if summary.kind == ReplyKind::Text {
+        return text;
+    }
+    let label = reply_kind_label(runtime, summary.kind);
+    let mut label_text = label.to_owned();
+    if matches!(summary.kind, ReplyKind::Voice | ReplyKind::Audio) && summary.duration_ms.is_some()
+    {
+        label_text.push(' ');
+        label_text.push_str(&audio_time(summary.duration_ms));
+    }
+    let content = if !text.is_empty() {
+        text
+    } else if matches!(summary.kind, ReplyKind::Voice | ReplyKind::Audio) {
+        sanitize_reply_text(transcription.unwrap_or_default().trim())
+    } else if summary.kind == ReplyKind::Document {
+        sanitize_reply_text(summary.file_name.as_deref().unwrap_or_default().trim())
+    } else {
+        String::new()
+    };
+    if content.is_empty() {
+        label_text
+    } else {
+        format!("{label_text}: {content}")
+    }
+}
+
+fn reply_kind_label(runtime: &RuntimeText, kind: ReplyKind) -> &str {
+    match kind {
+        ReplyKind::Image => runtime.kind_image,
+        ReplyKind::Video => runtime.kind_video,
+        ReplyKind::Gif => runtime.kind_gif,
+        ReplyKind::Sticker => runtime.kind_sticker,
+        ReplyKind::Voice => runtime.kind_voice,
+        ReplyKind::Audio => runtime.kind_audio,
+        ReplyKind::Document => runtime.kind_document,
+        ReplyKind::Location => runtime.kind_location,
+        ReplyKind::Contact => runtime.kind_contact,
+        ReplyKind::Poll => runtime.kind_poll,
+        ReplyKind::Text | ReplyKind::Other => runtime.kind_other,
+    }
+}
+
+fn sanitize_reply_text(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut pending_space = false;
+    for character in text.chars() {
+        let neutral = match character {
+            '"' | '\u{201C}' | '\u{201D}' | '\u{201E}' | '\u{00AB}' | '\u{00BB}' => '\'',
+            '[' => '(',
+            ']' => ')',
+            '<' => '\u{2039}',
+            '>' => '\u{203A}',
+            value if value == '\n' || value == '\r' || value == '\t' || value.is_control() => ' ',
+            value => value,
+        };
+        if neutral == ' ' {
+            if !out.is_empty() {
+                pending_space = true;
+            }
+            continue;
+        }
+        if pending_space {
+            out.push(' ');
+            pending_space = false;
+        }
+        out.push(neutral);
+    }
+    out.trim().to_owned()
+}
+
+fn format_reply_context(template: &str, body: &str) -> String {
+    let (prefix, suffix) = template.split_once("{}").unwrap_or((template, ""));
+    let fixed = prefix.chars().count() + suffix.chars().count();
+    let budget = MAX_REPLY_CONTEXT_CHARS.saturating_sub(fixed);
+    let body = truncate_chars(body, budget);
+    format!("{prefix}{body}{suffix}")
+}
+
+fn truncate_chars(text: &str, limit: usize) -> String {
+    if text.chars().count() <= limit {
+        return text.to_owned();
+    }
+    if limit == 0 {
+        return String::new();
+    }
+    let mut truncated: String = text.chars().take(limit - 1).collect();
+    truncated.push('…');
+    truncated
 }
 
 fn load_attachments(store: &Store, org: OrgId, message: &StoredMessage) -> Vec<AttachmentRecord> {

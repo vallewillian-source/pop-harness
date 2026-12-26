@@ -387,7 +387,7 @@ impl Resumidor {
             &self.store,
             org,
             &last,
-            &RenderOptions::text_only(locale),
+            &RenderOptions::text_with_reply_context(locale),
         );
         let last_texts: Vec<String> = last_rendered.iter().map(|item| item.text.clone()).collect();
         let last_extras: Vec<u64> = last_rendered
@@ -416,7 +416,7 @@ impl Resumidor {
             &self.store,
             org,
             &candidate,
-            &RenderOptions::text_only(locale),
+            &RenderOptions::text_with_reply_context(locale),
         );
         let mut incluidas: Vec<(StoredMessage, String)> = Vec::new();
         let mut tokens = 0u64;

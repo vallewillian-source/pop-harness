@@ -967,7 +967,7 @@ impl TurnEngine {
             rendered_index
                 .get(&message.id)
                 .and_then(|&index| rendered.get(index))
-                .map(|item| item.text.clone())
+                .map(|item| item.plain_text.clone())
                 .unwrap_or_else(|| message.text.clone())
         };
 

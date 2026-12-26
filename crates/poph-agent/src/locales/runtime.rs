@@ -94,6 +94,15 @@ pub struct RuntimeText {
     pub team_sticker: &'static str,
     pub team_document_template: &'static str,
     pub team_media: &'static str,
+    pub reply_context_customer: &'static str,
+    pub reply_context_team: &'static str,
+    pub reply_context_unavailable: &'static str,
+    pub kind_gif: &'static str,
+    pub kind_voice: &'static str,
+    pub kind_location: &'static str,
+    pub kind_contact: &'static str,
+    pub kind_poll: &'static str,
+    pub kind_other: &'static str,
 }
 
 pub(crate) const ENGLISH: RuntimeText = RuntimeText {
@@ -186,6 +195,15 @@ pub(crate) const ENGLISH: RuntimeText = RuntimeText {
     team_sticker: "The team sent a sticker from their phone.",
     team_document_template: "The team sent a document from their phone: {}.",
     team_media: "The team sent media from their phone.",
+    reply_context_customer: "[In reply to your message: \"{}\"]",
+    reply_context_team: "[In reply to the team's message: \"{}\"]",
+    reply_context_unavailable: "[In reply to an unavailable message]",
+    kind_gif: "GIF",
+    kind_voice: "voice message",
+    kind_location: "location",
+    kind_contact: "contact",
+    kind_poll: "poll",
+    kind_other: "message",
 };
 
 const PORTUGUESE: RuntimeText = RuntimeText {
@@ -278,6 +296,15 @@ const PORTUGUESE: RuntimeText = RuntimeText {
     team_sticker: "A equipe enviou uma figurinha pelo celular.",
     team_document_template: "A equipe enviou um documento pelo celular: {}.",
     team_media: "A equipe enviou uma mídia pelo celular.",
+    reply_context_customer: "[Em resposta à sua mensagem: \"{}\"]",
+    reply_context_team: "[Em resposta à mensagem da equipe: \"{}\"]",
+    reply_context_unavailable: "[Em resposta a uma mensagem indisponível]",
+    kind_gif: "GIF",
+    kind_voice: "nota de voz",
+    kind_location: "localização",
+    kind_contact: "contato",
+    kind_poll: "enquete",
+    kind_other: "mensagem",
 };
 
 const SPANISH: RuntimeText = RuntimeText {
@@ -370,6 +397,15 @@ const SPANISH: RuntimeText = RuntimeText {
     team_sticker: "El equipo envió un sticker desde su celular.",
     team_document_template: "El equipo envió un documento desde su celular: {}.",
     team_media: "El equipo envió contenido multimedia desde su celular.",
+    reply_context_customer: "[En respuesta a tu mensaje: \"{}\"]",
+    reply_context_team: "[En respuesta al mensaje del equipo: \"{}\"]",
+    reply_context_unavailable: "[En respuesta a un mensaje no disponible]",
+    kind_gif: "GIF",
+    kind_voice: "nota de voz",
+    kind_location: "ubicación",
+    kind_contact: "contacto",
+    kind_poll: "encuesta",
+    kind_other: "mensaje",
 };
 
 impl RuntimeText {
@@ -466,6 +502,16 @@ impl RuntimeText {
 
     pub fn tool_not_available(&self, tool: &str) -> String {
         self.tool_not_available_template.replace("{}", tool)
+    }
+
+    pub fn reply_context_template(
+        &self,
+        side: crate::message_content::ReplyAuthorSide,
+    ) -> &'static str {
+        match side {
+            crate::message_content::ReplyAuthorSide::Customer => self.reply_context_customer,
+            crate::message_content::ReplyAuthorSide::Team => self.reply_context_team,
+        }
     }
 }
 #[cfg(test)]
@@ -573,6 +619,57 @@ mod tests {
         assert_eq!(
             text.vision_image_unavailable,
             "The customer sent an image, but this model cannot see it. Do not invent the content."
+        );
+    }
+
+    #[test]
+    fn reply_context_texts_match_the_required_text() {
+        use crate::message_content::ReplyAuthorSide;
+        let quote = "O valor à vista é R$ 289.";
+        let en = RuntimeText::of(PromptLocale::En);
+        assert_eq!(
+            en.reply_context_template(ReplyAuthorSide::Customer)
+                .replace("{}", quote),
+            "[In reply to your message: \"O valor à vista é R$ 289.\"]"
+        );
+        assert_eq!(
+            en.reply_context_template(ReplyAuthorSide::Team)
+                .replace("{}", quote),
+            "[In reply to the team's message: \"O valor à vista é R$ 289.\"]"
+        );
+        assert_eq!(
+            en.reply_context_unavailable,
+            "[In reply to an unavailable message]"
+        );
+        let pt = RuntimeText::of(PromptLocale::PtBr);
+        assert_eq!(
+            pt.reply_context_template(ReplyAuthorSide::Customer)
+                .replace("{}", quote),
+            "[Em resposta à sua mensagem: \"O valor à vista é R$ 289.\"]"
+        );
+        assert_eq!(
+            pt.reply_context_template(ReplyAuthorSide::Team)
+                .replace("{}", quote),
+            "[Em resposta à mensagem da equipe: \"O valor à vista é R$ 289.\"]"
+        );
+        assert_eq!(
+            pt.reply_context_unavailable,
+            "[Em resposta a uma mensagem indisponível]"
+        );
+        let es = RuntimeText::of(PromptLocale::Es);
+        assert_eq!(
+            es.reply_context_template(ReplyAuthorSide::Customer)
+                .replace("{}", quote),
+            "[En respuesta a tu mensaje: \"O valor à vista é R$ 289.\"]"
+        );
+        assert_eq!(
+            es.reply_context_template(ReplyAuthorSide::Team)
+                .replace("{}", quote),
+            "[En respuesta al mensaje del equipo: \"O valor à vista é R$ 289.\"]"
+        );
+        assert_eq!(
+            es.reply_context_unavailable,
+            "[En respuesta a un mensaje no disponible]"
         );
     }
 
