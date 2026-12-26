@@ -73,8 +73,9 @@ describe("MessageSheet", () => {
         await renderSheet({ onClose });
         expect(screen.getByText("Responder")).toBeTruthy();
         expect(screen.getByText("Copiar texto")).toBeTruthy();
-        await fireEvent.press(
+        await fireEvent(
             screen.getByTestId("message-sheet-backdrop", { includeHiddenElements: true }),
+            "responderRelease",
         );
         expect(onClose).toHaveBeenCalledTimes(1);
     });

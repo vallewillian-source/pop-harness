@@ -65,11 +65,12 @@ export function MessageSheet({
                 justifyContent: "flex-end",
             }}
         >
-            <Pressable
+            <View
                 testID={`${testID}-backdrop`}
                 importantForAccessibility="no"
                 aria-hidden
-                onPress={onClose}
+                onStartShouldSetResponder={() => true}
+                onResponderRelease={onClose}
                 style={{
                     position: "absolute",
                     top: 0,
