@@ -132,6 +132,7 @@ impl ReceivedEntry {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+#[allow(clippy::large_enum_variant)]
 pub enum Decision {
     Inbound(ReceivedEntry),
     Reaction(ReactionEvent),
