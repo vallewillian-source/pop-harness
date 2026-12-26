@@ -170,3 +170,52 @@ plugin running on the machine:
    refused and counted (`refused`) — the event is not recorded.
 6. **The example plugin is not in the distribution package**: `poph` does not depend on `poph-plugin-eco`, and
    `scripts/build-dist.sh` only packages `poph` and `poph-extractor`.
+
+## 7. Adding replies to the example plugin
+
+The echo plugin does not declare reply support today, so the host sends it plain commands. Turning it
+into a quoting channel takes the four changes any new plugin needs (the wire contract is
+[`plugin-protocol.md`](../reference/plugin-protocol.md) §4, "Replies"):
+
+1. **Declare the capability** in the `handshake_ok` manifest, next to `text`:
+
+   ```json
+   "capabilities":{"text":true,"file_out":true,"typing":true,"reply":true}
+   ```
+
+2. **Quote on the way in.** When the channel delivers a message that answers another one, add `reply`
+   to the `event` (fictional ids):
+
+   ```json
+   {"kind":"event","event":{
+     "integration":"01a1f6a5-…","external_id":"eco-9","peer":"5511999999999",
+     "sender":null,"text":"yes, that one","attachments":[],"occurred_at":1795140000000,
+     "reply":{"external_id":"wamid.XYZ","author_name":"Ana","kind":"image",
+              "text":"this one?","file_name":"photo.jpg","mime":"image/jpeg"}}}
+   ```
+
+   `external_id` is required; `peer` goes only when the quoted message lives in another conversation,
+   and `from_account` when the account itself sent it. Keep `text` within 600 characters and a
+   thumbnail within 16 KiB decoded (with its `mime`): past either limit the host refuses the event.
+   The queue link stores the quote in a savepoint after the message, so a bad quote never loses the
+   message itself.
+
+3. **Render on the way out.** With the capability declared, a quoted send arrives as a normal command
+   carrying `reply` (the host resolves `external_id` and `chat_address` at send time and re-resolves
+   on retries; when no external reference exists the command arrives plain and the delivery is
+   recorded as skipped):
+
+   ```json
+   {"kind":"command","id":11,"command":{"kind":"send_text","idempotency":"turn:3",
+     "peer":"5511999999999","text":"yes, that one",
+     "reply":{"external_id":"wamid.XYZ","chat_address":"5511999999999",
+              "author_name":"Ana","kind":"image","text":"this one?"}}}
+   ```
+
+   The echo plugin would answer `result` ok as usual and can ignore the quote or echo it back; a real
+   channel renders it. Tolerate a summary that holds little beyond the id: `text` may be absent and
+   kind `other` is omitted on the wire.
+
+4. **Keep the plain path.** Every field stays optional and omitted when empty, and `PROTOCOL_VERSION`
+   remains 1 — a peer without this change keeps working, receiving plain commands and sending events
+   with no `reply`, which the host stores as messages without a quote.

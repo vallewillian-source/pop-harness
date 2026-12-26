@@ -87,6 +87,42 @@ only when it is not this conversation), `from_account` (the account itself sent 
 `from_account`. A quoted command goes only to a channel that declares `capabilities.reply`; every other channel
 receives the plain command, unchanged. The full wire contract is in [`plugin-protocol.md`](plugin-protocol.md).
 
+What the server does with a reply, beyond the wire fields above:
+
+- **Inbound is stored in isolation.** The message is written first and the quote in a savepoint after
+  it: a quote that fails validation or storage loses only the quote, never the message or its turn.
+  The channel should still cap its own summary (600 characters, 16 KiB decoded thumbnail, with a
+  mime type whenever a thumbnail is sent), because `InboundEvent::validate` refuses a past-limit
+  reply outright on the plugin path. Inbound quotes are stored and shown even when the channel does
+  not declare `reply`; the capability gates new quotes, not received ones.
+- **A linked quote is re-summarized from the local record.** When the quoted message exists in the
+  same conversation, author, kind and text come from the stored message, not from the inbound
+  summary. When the original belongs to another conversation of the same contact, only the received
+  summary is kept (`scope = chat`) and no internal id is ever exposed; a quote from another chat on
+  the channel (`scope = elsewhere`) never links. An original that arrives later links pending
+  quotes once, and the clients refresh that message through the usual `message.updated` event — no
+  extra channel traffic.
+- **Outbound is resolved at send time.** The outbox item stores only the internal id of the quoted
+  message. When the item is processed, the server resolves the external reference and builds
+  `OutboundReply` from the stored summary: `external_id` and `chat_address` always present,
+  `author_address` when known, content fields as stored (an empty text stays absent; kind `other`
+  is omitted on the wire). A retry resolves again, so the quote survives the original still being
+  queued. When no external reference exists, the server sends the plain command and records the
+  delivery as skipped; the channel never sees a half-built quote.
+- **Only the first piece quotes.** With several files the client puts the target on the first upload
+  only, and a text split into pieces quotes on the first piece. One command, one quote.
+
+**Checklist for a new channel.** Someone implementing replies from this document alone needs to: (1)
+declare `capabilities.reply: true` in the manifest; (2) read the quote out of every inbound payload
+shape the channel produces and fill `InboundEvent.reply` (required `external_id`; `peer` only when
+the quoted message lives in another conversation; `from_account` when the account itself sent the
+quoted message); (3) summarize the quoted content — kind, text or caption, duration, file name, mime
+type and, when available, a thumbnail within the limits above; (4) accept `OutboundReply` on
+`send_text` and `send_file` and render the quote from those fields, tolerating a summary that holds
+little beyond the id; (5) keep the plain path identical when `reply` is absent. The native WhatsApp
+channel is the worked example ([`whatsapp-evolution.md`](../guides/whatsapp-evolution.md)); the plugin
+wire shapes are in [`plugin-protocol.md`](plugin-protocol.md).
+
 ### Unsupported WhatsApp content
 
 Audio, video, sticker, contact, location and poll are **not downloaded**. The webhook
