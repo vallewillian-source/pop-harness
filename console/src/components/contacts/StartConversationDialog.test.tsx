@@ -556,6 +556,7 @@ describe("StartConversationDialog", () => {
         renderDialog();
         await user.click(screen.getByRole("button", { name: "Open dialog" }));
         const dialog = await screen.findByRole("dialog", { name: ptBRContacts.newConversation });
+        await waitForModalFocus();
         const radio = await within(dialog).findByRole("radio", { name: /Store Main/ });
         expect(radio).toBeChecked();
         const box = within(dialog).getByRole("textbox", { name: ptBRContacts.messageLabel });
