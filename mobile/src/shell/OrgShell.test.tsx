@@ -9,6 +9,8 @@ import { Dimensions, StyleSheet, Text } from "react-native";
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import { TouchableOpacity } from "react-native";
 import { SafeAreaInsetsContext, type EdgeInsets } from "react-native-safe-area-context";
+import { configurePlatform } from "@console/platform";
+import { resetContactsCapabilityCache } from "../features/contacts/contactsCapability";
 import { I18nProvider, setLocale } from "../i18n";
 import { spacing, ThemeProvider, useTheme } from "../theme";
 import { Screen } from "../ui";
@@ -125,6 +127,22 @@ function wrap(ui: ReactElement, insets?: EdgeInsets) {
     );
 }
 
+const defaultFetch = (input: string | URL | Request, init?: RequestInit) =>
+    globalThis.fetch(input, init);
+
+function jsonResponse(status: number, body: unknown): Response {
+    const text = JSON.stringify(body);
+    return {
+        status,
+        ok: status >= 200 && status < 300,
+        headers: new Headers({ "content-type": "application/json" }),
+        text: async () => text,
+        json: async () => body,
+        blob: async () => new Blob([text]),
+        arrayBuffer: async () => new TextEncoder().encode(text).buffer,
+    } as unknown as Response;
+}
+
 beforeEach(() => {
     mockBrandValue.current = null;
     setLocale("en-US");
@@ -133,6 +151,8 @@ beforeEach(() => {
     mockEventsValue.status = "open";
     mockEventsValue.inboxUnread = 2;
     mockEventsValue.internalUnread = 1;
+    resetContactsCapabilityCache();
+    configurePlatform({ fetch: defaultFetch });
 });
 
 describe("OrgShell", () => {
@@ -302,6 +322,70 @@ describe("OrgShell", () => {
         },
     );
 
+    it("shows the Contacts tab when the server reports contacts and opens the route", async () => {
+        const fetchMock = jest.fn(async (url: string | URL | Request) => {
+            expect(String(url)).toContain("/admin/v1/orgs/org_1/capabilities");
+            return jsonResponse(200, { contacts: { available: true } });
+        });
+        configurePlatform({ fetch: fetchMock as unknown as typeof defaultFetch });
+        await wrap(<OrgShell orgId="org_1" />);
+        await waitFor(() => expect(screen.getByTestId("tab-contacts")).toBeTruthy());
+        expect(fetchMock).toHaveBeenCalled();
+        await fireEvent.press(screen.getByTestId("tab-contacts"));
+        expect(mockReplace).toHaveBeenCalledWith("/orgs/org_1/contacts");
+    });
+
+    it("hides the Contacts tab on an old server without the capability", async () => {
+        const fetchMock = jest.fn(async () =>
+            jsonResponse(200, {
+                llm: { configured: false, default_model: null },
+                search: { ready: true },
+                handoff: { native_tool: true },
+            }),
+        );
+        configurePlatform({ fetch: fetchMock as unknown as typeof defaultFetch });
+        await wrap(<OrgShell orgId="org_1" />);
+        await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+        await act(async () => {
+            await Promise.resolve();
+        });
+        expect(screen.queryByTestId("tab-contacts")).toBeNull();
+        expect(screen.getByTestId("tab-account")).toBeTruthy();
+    });
+
+    it("hides the Contacts tab when the capabilities route fails", async () => {
+        const fetchMock = jest.fn(async () =>
+            jsonResponse(404, { code: "not_found", message: "not found" }),
+        );
+        configurePlatform({ fetch: fetchMock as unknown as typeof defaultFetch });
+        await wrap(<OrgShell orgId="org_1" />);
+        await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+        await act(async () => {
+            await Promise.resolve();
+        });
+        expect(screen.queryByTestId("tab-contacts")).toBeNull();
+    });
+
+    it("hides the main header and tabs on the contact details route and passes the bottom inset", async () => {
+        mockPathname.current = "/orgs/org_1/contacts/ct_1";
+        await wrap(
+            <OrgShell orgId="org_1">
+                <Screen testID="child-screen" title="Contact">
+                    <Text>Body</Text>
+                </Screen>
+            </OrgShell>,
+            INSETS.gestures,
+        );
+        expect(screen.getByTestId("org-shell-top")).toBeTruthy();
+        expect(screen.queryByTestId("org-header")).toBeNull();
+        expect(screen.queryByTestId("shell-tabbar")).toBeNull();
+        const top = StyleSheet.flatten(screen.getByTestId("org-shell-top").props.style);
+        expect(top.paddingTop).toBe(INSETS.gestures.top);
+        const child = StyleSheet.flatten(screen.getByTestId("child-screen").props.style);
+        expect(child.paddingTop).toBe(0);
+        expect(child.paddingBottom).toBe(INSETS.gestures.bottom);
+    });
+
     it("hides the main header and tabs on conversation routes and passes the bottom inset", async () => {
         mockPathname.current = "/orgs/org_1/inbox/conv_1/details";
         await wrap(
@@ -341,6 +425,7 @@ describe("OrgShell", () => {
         "/orgs/org_1/inbox",
         "/orgs/org_1/internal",
         "/orgs/org_1/internal/new",
+        "/orgs/org_1/contacts",
         "/orgs/org_1/bot",
         "/orgs/org_1/account",
     ])("keeps the main header and tabs on %s", async (pathname) => {

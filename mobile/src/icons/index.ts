@@ -3,6 +3,7 @@ export {
     GLYPHS,
     GLYPH_STROKE_WIDTH,
     GLYPH_VIEWBOX,
+    IconAddressBook,
     IconAlertCircle,
     IconAlertTriangle,
     IconArrowLeft,

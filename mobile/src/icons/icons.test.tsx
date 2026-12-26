@@ -1,5 +1,13 @@
 import { render } from "@testing-library/react-native";
-import { ALL_ICONS, GLYPHS, GLYPH_STROKE_WIDTH, GLYPH_VIEWBOX, IconEmoji, IconSearch } from "./icons";
+import {
+    ALL_ICONS,
+    GLYPHS,
+    GLYPH_STROKE_WIDTH,
+    GLYPH_VIEWBOX,
+    IconAddressBook,
+    IconEmoji,
+    IconSearch,
+} from "./icons";
 
 describe("icons", () => {
     it("uses the 24 grid with stroke 1.8", () => {
@@ -8,7 +16,16 @@ describe("icons", () => {
     });
 
     it("exposes the full SofaUI glyph set", () => {
-        expect(Object.keys(ALL_ICONS)).toHaveLength(62);
+        expect(Object.keys(ALL_ICONS)).toHaveLength(63);
+    });
+
+    it("exposes the address book glyph in the shared stroke style", async () => {
+        expect(ALL_ICONS.IconAddressBook).toBe(IconAddressBook);
+        expect(GLYPHS.IconAddressBook.length).toBeGreaterThan(0);
+        const { toJSON } = await render(<IconAddressBook size={20} color="#f5a623" />);
+        const tree = JSON.stringify(toJSON());
+        expect(tree).toContain("M9 3v18");
+        expect(GLYPH_STROKE_WIDTH).toBe(1.8);
     });
 
     it("exposes the emoji glyph in the shared stroke style", async () => {

@@ -5,6 +5,7 @@ import { SafeAreaInsetsContext, type EdgeInsets } from "react-native-safe-area-c
 import { useI18n } from "../i18n";
 import { BrandSymbol } from "../brand/BrandMark";
 import { IconBuilding, IconChevronDown } from "../icons";
+import { useContactsCapability } from "../features/contacts/contactsCapability";
 import { embeddedBrand } from "../platform/brand";
 import { useSession } from "../session";
 import { radii, spacing, useTheme } from "../theme";
@@ -15,6 +16,7 @@ import { useOrgEventsContext } from "./OrgEventsProvider";
 import { OrgSwitcher } from "./OrgSwitcher";
 import {
     activeTabFromPath,
+    isContactDetailPath,
     isConversationPath,
     orgPath,
     type ShellTabId,
@@ -51,7 +53,10 @@ export function OrgShell({ orgId, children }: OrgShellProps) {
     const active = activeTabFromPath(pathname);
     const live = status === "open";
     const conversationRoute = isConversationPath(pathname);
-    const childInsets: EdgeInsets = conversationRoute
+    const contactDetailRoute = isContactDetailPath(pathname);
+    const fullScreenRoute = conversationRoute || contactDetailRoute;
+    const contactsAvailable = useContactsCapability(orgId);
+    const childInsets: EdgeInsets = fullScreenRoute
         ? { top: 0, left: 0, right: 0, bottom: insets.bottom }
         : ZERO_INSETS;
 
@@ -76,7 +81,7 @@ export function OrgShell({ orgId, children }: OrgShellProps) {
                 }}
             >
                 <ConnectionBar />
-                {conversationRoute || compactKeyboard ? null : (
+                {fullScreenRoute || compactKeyboard ? null : (
                     <View
                         testID="org-header"
                         style={{
@@ -178,9 +183,10 @@ export function OrgShell({ orgId, children }: OrgShellProps) {
                     {children}
                 </SafeAreaInsetsContext.Provider>
             </View>
-            {keyboardOpen || conversationRoute ? null : (
+            {keyboardOpen || fullScreenRoute ? null : (
                 <ShellTabBar
                     active={active}
+                    contactsAvailable={contactsAvailable}
                     inboxUnread={inboxUnread}
                     internalUnread={internalUnread}
                     onSelect={openTab}
