@@ -105,6 +105,7 @@ export function InternalMessageBubble({
                 alignRight={own}
             >
                 <View
+                    testID={`internal-message-container-${message.id}`}
                     style={{
                         maxWidth: "86%",
                         minWidth: 0,
