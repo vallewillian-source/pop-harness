@@ -67,7 +67,11 @@ The Console is dressed by the `[ui]` block of `poph.toml`. The keys, defaults an
 - **Restart.** The values are resolved when `poph serve` starts. After changing `poph.toml`, restart the process and
  reload the Console.
 - **Logo.** `logo_url` is rendered under the Console CSP, `img-src 'self' data: https:`, so an `https` origin is the
- one that loads. The Console document keeps `Referrer-Policy: no-referrer`.
+ one that loads. The Console document keeps `Referrer-Policy: no-referrer`. Without `logo_url`, the login screens
+ use the POP Harness lockup (dark and light variants), the sidebar uses the POP Harness square seal and the tab
+ icon is the POP Harness favicon. With `logo_url` set, the login screens use it and the tab icon and the sidebar
+ seal use the bundled square seal of the configured brand, so a configured installation keeps its own icon. The
+ PWA manifest icons stay the POP Harness icons.
 - **External links.** A link of `ui.links` opens in a new tab with `rel="noopener noreferrer"`.
 - **Help and support.** Without `help.url`, the support card keeps today's behaviour and opens Diagnostics.
  `help.text` replaces the text of the card; with `help.url`, the card becomes an external link to that address,

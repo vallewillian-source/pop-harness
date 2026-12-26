@@ -313,7 +313,8 @@ them when it loads. The effect of each key on the screen is in [`console.md`](co
 
 - `product_name` is the name of the product in the Console; it cannot be empty and holds up to 120 characters.
 - `logo_url` is empty or an absolute `http(s)` URL. The Console renders it under its CSP (`img-src 'self' data:
-  https:`), so an `https` origin is the one that loads.
+  https:`), so an `https` origin is the one that loads. Without it the Console uses the POP Harness lockup, seal
+  and favicon; with it, the tab icon and the sidebar seal use the bundled square seal of the configured brand.
 - `login_url` empty keeps the built-in login screen. Set, it is the absolute `http(s)` URL of the external login and
   starts the handoff described in [`console.md`](console.md#runtime-configuration).
 - `return_param` (default `return_to`) is the query parameter that carries the Console return URL, and `token_param`

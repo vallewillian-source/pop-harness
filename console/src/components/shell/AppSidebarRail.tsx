@@ -27,6 +27,7 @@ import type { TranslationKey } from "../../i18n/catalog";
 import { useSession } from "../../session/Session";
 import { OrgSwitchError, type OrgSwitchErrorKind } from "../../session/organization";
 import { useGuardChanges } from "../GuardChanges";
+import { brandSeal } from "../../ui/brand";
 import { useUiConfig } from "../../ui/UiConfigProvider";
 import { usePopFlow } from "../../extensions/popFlow";
 import { useModules } from "../../extensions/modules/ModuleProvider";
@@ -54,7 +55,6 @@ import {
 import "../../styles/app-rail.css";
 
 const RAIL_KEY = "poph-console.rail";
-const DEFAULT_BRAND = "/brand/pop-atende-seal.png";
 const TOOLTIP_DELAY_MS = 400;
 
 type RailState = "expanded" | "collapsed";
@@ -123,10 +123,10 @@ function IconExternal(props: SofaIconProps) {
     );
 }
 
-function BrandSeal() {
+function BrandSeal({ logoUrl }: { logoUrl: string }) {
     return (
         <span className="poph-navrail__brand" aria-hidden="true">
-            <img className="poph-navrail__brand-image" src={DEFAULT_BRAND} alt="" />
+            <img className="poph-navrail__brand-image" src={brandSeal(logoUrl)} alt="" />
         </span>
     );
 }
@@ -567,7 +567,7 @@ export function AppSidebarRail({
 
     const identity = (
         <>
-            <BrandSeal />
+            <BrandSeal logoUrl={ui.logo_url} />
             <span className="poph-navrail__company-text">
                 <span className="poph-navrail__company-name">{displayOrgName}</span>
                 <span className="poph-navrail__company-product">{ui.product_name}</span>
@@ -602,14 +602,14 @@ export function AppSidebarRail({
                         >
                             <img
                                 className="poph-navrail__brand-image"
-                                src={DEFAULT_BRAND}
+                                src={brandSeal(ui.logo_url)}
                                 alt=""
                             />
                         </button>
                     }
                 />
             ) : (
-                <BrandSeal />
+                <BrandSeal logoUrl={ui.logo_url} />
             )}
             <button
                 type="button"
