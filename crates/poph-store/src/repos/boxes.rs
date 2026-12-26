@@ -823,6 +823,60 @@ impl Outbox<'_> {
         })?;
         super::require(located, "outbox item", &id.to_string())
     }
+
+    pub fn citation_message_id(
+        &self,
+        org: OrgId,
+        id: OutboxId,
+    ) -> TransitionOutcome<Option<MessageId>> {
+        let text_org = org.to_string();
+        let text_id = id.to_string();
+        self.0.read(move |conn| {
+            let found: Option<(Option<String>, bool)> = conn
+                .query_row(
+                    "SELECT COALESCE(
+                                o.message_id,
+                                (SELECT m.id FROM messages m
+                                  WHERE m.org_id = o.org_id
+                                    AND m.conversation_id = o.conversation_id
+                                    AND m.turn_id = o.turn_id
+                                    AND m.direction = 'out'
+                                  ORDER BY m.created_at, m.id
+                                  LIMIT 1)
+                            ),
+                            NOT EXISTS (
+                                SELECT 1 FROM outbox earlier
+                                 WHERE earlier.org_id = o.org_id
+                                   AND earlier.conversation_id = o.conversation_id
+                                   AND earlier.turn_id = o.turn_id
+                                   AND earlier.id <> o.id
+                                   AND (earlier.seq < o.seq
+                                        OR (earlier.seq = o.seq
+                                            AND (earlier.created_at < o.created_at
+                                                 OR (earlier.created_at = o.created_at
+                                                     AND earlier.rowid < o.rowid))))
+                            )
+                       FROM outbox o
+                      WHERE o.org_id = ?1 AND o.id = ?2",
+                    params![text_org, text_id],
+                    |row| Ok((row.get::<_, Option<String>>(0)?, row.get::<_, bool>(1)?)),
+                )
+                .optional()
+                .map_err(StoreError::from)?;
+            let Some((message_id, first)) = found else {
+                return Ok(None);
+            };
+            if !first {
+                return Ok(None);
+            }
+            let Some(message_id) = message_id.filter(|value| !value.trim().is_empty()) else {
+                return Ok(None);
+            };
+            message_id.parse::<MessageId>().map(Some).map_err(|error| {
+                StoreError::Internal(format!("invalid message id in the outbox: {error:?}"))
+            })
+        })
+    }
 }
 
 fn link_confirmed_outbox(
