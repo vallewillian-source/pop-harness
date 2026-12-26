@@ -37,7 +37,9 @@ or `sudo systemctl start poph` after the copy.
 
 ## Back up a Docker installation
 
-From the repository folder (the one containing `deploy/`), with the stack stopped as described above:
+From the repository folder (the one containing `deploy/`), with the stack stopped as described above. The
+`tar` helpers run as `--user 0:0`: with rootful Docker the archives belong to `root`, so `chown` returns them
+to your user before `chmod`, `ls` and `tar -tzf`; with rootless Docker they already belong to you.
 
 ```bash
 umask 077
@@ -61,6 +63,7 @@ docker compose -f deploy/compose.yaml run --rm --no-deps --user 0:0 \
   -v "$BACKUP:/backup" --entrypoint tar evolution \
   -czf /backup/evolution-store.tar.gz -C /evolution/store .
 
+sudo chown "$(id -u):$(id -g)" "$BACKUP"/*.gz
 install -m 600 deploy/.env "$BACKUP/deploy.env"
 chmod 600 "$BACKUP"/*.gz "$BACKUP"/deploy.env
 ls -l "$BACKUP"
@@ -88,12 +91,13 @@ With the service stopped:
 ```bash
 umask 077
 BACKUP="$HOME/poph-backup-$(date +%Y%m%d-%H%M%S)"
-sudo install -d -m 700 "$BACKUP"
+install -d -m 700 "$BACKUP"
 sudo systemctl stop poph
 sudo tar -czpf "$BACKUP/poph-data.tar.gz" -C /var/lib/poph data
 if sudo test -f /etc/poph/poph.env; then sudo install -m 600 /etc/poph/poph.env "$BACKUP/poph.env"; fi
 if sudo test -f /var/lib/poph/poph.toml; then sudo cp -a /var/lib/poph/poph.toml "$BACKUP/poph.toml"; fi
-sudo chmod 600 "$BACKUP"/*
+sudo chown "$(id -u):$(id -g)" "$BACKUP"/*
+chmod 600 "$BACKUP"/*
 ls -l "$BACKUP"
 sudo systemctl start poph
 ```
@@ -106,43 +110,51 @@ model under `models/`.
 ## Restore a Docker installation
 
 Restore into a clean stack, or after stopping the current stack and replacing its volumes. If you are testing a
-backup, use another project (`-p`) so the running installation stays untouched. Keep `deploy/.env` from the
+backup, use another project (`-p`) so the running installation stays untouched. Set a free `POPH_PORT` and a
+separate `POPH_NETWORK` for that project (otherwise `up -d` collides on port 7480 or reuses the network of the
+running stack), and keep `-p` on every `docker compose` command. Keep `deploy/.env` from the
 backup so `EVOLUTION_API_KEY` and `POSTGRES_PASSWORD` match the restored PostgreSQL and Evolution data.
 
 ```bash
 umask 077
+RESTORE_PROJECT=poph-restore
+export POPH_PORT=7481
+export POPH_NETWORK="$RESTORE_PROJECT"
 install -m 600 "$BACKUP/deploy.env" deploy/.env
-docker compose -f deploy/compose.yaml create
+docker compose -p "$RESTORE_PROJECT" -f deploy/compose.yaml create
 
-docker compose -f deploy/compose.yaml run --rm --no-deps --user 0:0 \
+docker compose -p "$RESTORE_PROJECT" -f deploy/compose.yaml run --rm --no-deps --user 0:0 \
   -v "$BACKUP:/backup:ro" --entrypoint sh harness \
   -c 'find /var/lib/poph -mindepth 1 -delete && tar -xzf /backup/poph-data.tar.gz -C /var/lib/poph'
 
-docker compose -f deploy/compose.yaml run --rm --no-deps --user 0:0 \
+docker compose -p "$RESTORE_PROJECT" -f deploy/compose.yaml run --rm --no-deps --user 0:0 \
   -v "$BACKUP:/backup:ro" --entrypoint sh evolution \
   -c 'find /evolution/instances -mindepth 1 -delete && tar -xzf /backup/evolution-instances.tar.gz -C /evolution/instances'
 
-docker compose -f deploy/compose.yaml run --rm --no-deps --user 0:0 \
+docker compose -p "$RESTORE_PROJECT" -f deploy/compose.yaml run --rm --no-deps --user 0:0 \
   -v "$BACKUP:/backup:ro" --entrypoint sh evolution \
   -c 'find /evolution/store -mindepth 1 -delete && tar -xzf /backup/evolution-store.tar.gz -C /evolution/store'
 
-docker compose -f deploy/compose.yaml up -d postgres
-docker compose -f deploy/compose.yaml ps postgres
+docker compose -p "$RESTORE_PROJECT" -f deploy/compose.yaml up -d postgres
+docker compose -p "$RESTORE_PROJECT" -f deploy/compose.yaml ps postgres
 gzip -dc "$BACKUP/evolution-postgres.sql.gz" \
-  | docker compose -f deploy/compose.yaml exec -T postgres psql -v ON_ERROR_STOP=1 -q -U evolution -d evolution
+  | docker compose -p "$RESTORE_PROJECT" -f deploy/compose.yaml exec -T postgres psql -v ON_ERROR_STOP=1 -q -U evolution -d evolution
 
-docker compose -f deploy/compose.yaml up -d
-docker compose -f deploy/compose.yaml ps
+docker compose -p "$RESTORE_PROJECT" -f deploy/compose.yaml up -d
+docker compose -p "$RESTORE_PROJECT" -f deploy/compose.yaml ps
 ```
 
 `create` creates the containers and volumes without starting them; the `run` commands replace the data in the
 `poph-data` and Evolution volumes with the archives. Wait until `ps postgres` shows `healthy`, then load the dump
 into the fresh `evolution` database; `psql` exits with code 0. After `up -d`, `ps` should show `harness`,
-`evolution` and `postgres` running, with only the Harness port published on `127.0.0.1`. Skip the `evolution` and
+`evolution` and `postgres` running, with only the Harness port published on `127.0.0.1` (at `POPH_PORT`, 7481 in
+the block). Skip the `evolution` and
 PostgreSQL commands if the backup has no `whatsapp` profile. To restore over an existing installation, stop the
 stack first (`docker compose -f deploy/compose.yaml down` keeps the volumes), restore the volume contents as above
 and replace the PostgreSQL volume with a fresh one because the dump creates its tables. Never run `down -v` unless
-you intend to delete the volumes; keep `deploy/.env` and the backup until the restored data is confirmed.
+you intend to delete the volumes; keep `deploy/.env` and the backup until the restored data is confirmed. If you
+prefer the original port 7480, stop the running stack before `up -d`; still keep `-p` for the separate restore
+project.
 
 ## Restore a Linux package installation
 

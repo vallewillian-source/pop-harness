@@ -4,7 +4,8 @@
 
 **Before you start:** read the release notes and take a full backup with
 [Back up and restore the whole server](server-backup.md). The managed mode also makes its own database backup
-before migrating, but the full backup is what lets you return to the previous version safely.
+before migrating, but only when the schema changes; the full backup is what lets you return to the previous
+version safely.
 
 ## How managed mode protects the upgrade
 
@@ -17,6 +18,11 @@ database whose schema is older than the binary supports, it:
 2. verifies the copy against the source schema version and aborts startup without migrating if the copy fails;
 3. runs the migrations and logs `database backup created before migration` and `databases migrated`;
 4. keeps the three newest backup folders and prunes older ones only after a successful migration.
+
+If the schema changes, startup migrates and creates the `backups/` folder described above. If the schema is the
+same on both versions (for example 0.1.0 to 0.5.0, both schema 45), startup migrates nothing, logs no migration
+line and does not create `backups/`; the full backup from [Back up and restore the whole server](server-backup.md)
+is still the backup to take before updating.
 
 If the database is newer than the binary, startup fails and explains it before changing anything. Migrations
 only move forward and a published migration is never edited; there is no command to undo a migration, so the
@@ -52,10 +58,11 @@ way back from a migrated database is restoring the copy.
    ```
 
    You should see up to three folders named with the previous schema version and a UTC timestamp, each with
-   `harness.db` (mode `0600`). The health response shows `databases.harness` equal to the new schema (45 in this
-   release). Verify that you can sign in to the Console with your stored token and that organizations,
-   assistants, knowledge and test-chat history are there. With the `whatsapp` profile, check the instance and
-   pairing state in **WhatsApp and channels**.
+   `harness.db` (mode `0600`). If `databases.harness` is the same before and after the update, the schema did not
+   change: there is no `backups/` folder and no migration line, and that is expected. The health response shows
+   `databases.harness` equal to the new schema (45 in this release). Verify that you can sign in to the Console
+   with your stored token and that organizations, assistants, knowledge and test-chat history are there. With
+   the `whatsapp` profile, check the instance and pairing state in **WhatsApp and channels**.
 
 4. **Roll back.** If the schema did not change, set the previous `POPH_IMAGE` tag in `deploy/.env` and run
    `docker compose -f deploy/compose.yaml up -d`; the data stays. If the migration ran, the old binary may not
@@ -102,8 +109,10 @@ version number.
    `status` should show `active (running)` and the health response `"status":"ok"` with the new version. If the
    schema changed, `journalctl -u poph -n 50 --no-pager` shows `database backup created before migration
    path=data/backups/<old-schema>-<timestamp>` and `databases migrated`. The backups are in
-   `/var/lib/poph/data/backups/`, each with `harness.db` and `rag.db` mode `0600`. Sign in with the stored token
-   and verify the organizations, assistants and test-chat history.
+   `/var/lib/poph/data/backups/`, each with `harness.db` and `rag.db` mode `0600`. If `databases.harness` is the
+   same before and after the update, the schema did not change: there is no `backups/` folder and no migration
+   line, and that is expected. Sign in with the stored token and verify the organizations, assistants and
+   test-chat history.
 
 4. **Roll back.** Stop the service, put the previous binaries back and restore the pre-upgrade data folder:
 

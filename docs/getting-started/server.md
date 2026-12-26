@@ -16,6 +16,7 @@ The first table is measured or declared by the build; the list after it is recom
 | Item | Value | Source |
 |---|---|---|
 | OS and architecture | Linux x64 or ARM64. Docker images are built for `linux/amd64` and `linux/arm64`. The package needs Ubuntu 22.04 or Debian 12 (or newer, glibc 2.35+) on x64, and Ubuntu 24.04 or newer (glibc 2.39+) on ARM64, with systemd. | [`deploy/Dockerfile`](../../deploy/Dockerfile), [`scripts/build-dist.sh`](../../scripts/build-dist.sh), [Build the ARM64 binary](../guides/operations/build-arm64.md) |
+| CPU (x86-64) | SSE4.2 and AVX. A libvirt VM needs `cpu mode='host-passthrough'` or a CPU model that exposes these flags; the default `qemu64` model stops `poph` with SIGILL. | Clean-machine rehearsal, 2026-12-26 |
 | Idle memory, without search model | 48.6–49.7 MiB RSS (49,752–50,880 kB); peak equal to idle. | [Server footprint](../project/measurements/server-footprint.md), measured 2026-12-24 at commit `f08717dc` on Fedora 44 x86_64, Ryzen 5 5600GT |
 | Idle memory, with search model | 404.5–406.0 MiB RSS (414,224–415,772 kB); load peak 570.2–572.1 MiB (VmHWM 583,844–585,784 kB); load 0.81–1.36 s and about +425 MB RSS. | [Server footprint](../project/measurements/server-footprint.md), same machine and commit |
 | Time to `/healthz` | 130–700 ms from start; first run (database creation) 697 ms, later starts 130–180 ms. | [Server footprint](../project/measurements/server-footprint.md), same machine and commit |
@@ -24,13 +25,14 @@ The first table is measured or declared by the build; the list after it is recom
 | Embedding model | 118.1 MB (`model_int8.onnx`) and 9.1 MB (`tokenizer.json`); the Docker image includes them at `/opt/poph/models`, the package downloads them with `poph model install`. | `poph model install` output, 2026-12-25; [Model providers](../guides/model-providers.md) |
 | Local model (`qwen3.5:2b`) | Measured machine: 31.2 GiB RAM, Ryzen 5 5600GT, RTX 4060 with 8 GiB VRAM. Model used 2719.6 MiB VRAM; Ollama container working set peaked at 2028–2284 MiB; Harness client peaked at 511.7–543.7 MiB RSS. | [Model providers](../guides/model-providers.md), measured 2026-12-25 at commit `1b8ecc67` |
 | Published ports | Compose publishes only `127.0.0.1:${POPH_PORT:-7480}`. Evolution, PostgreSQL and Ollama publish no port. Caddy uses 80/443; SSH uses 22. | [`deploy/compose.yaml`](../../deploy/compose.yaml), [`deploy/Caddyfile.example`](../../deploy/Caddyfile.example) |
-| Docker and Compose | Docker Engine with Compose v2+ and `curl`. Verified with rootless Docker 29.10.1 and Compose v5.8.1 on Fedora 44 x86_64 (2026-12-25). | Verification of this guide, 2026-12-25 |
+| Docker and Compose | Docker Engine with Compose v2+, `git`, `curl` and `tar`. On a clean Ubuntu 24.04 server: `sudo apt-get update && sudo apt-get install -y docker.io docker-compose-v2 git curl && sudo usermod -aG docker "$USER"`; log out and back in (or open a new SSH session) so the `docker` group applies. On other distributions install Docker Engine and the Compose v2 plugin from Docker's packages. Both rootful and rootless Docker work; on rootful Docker the backup helper creates root-owned archives, so run the `chown` shown in [Back up and restore the whole server](../guides/operations/server-backup.md#back-up-a-docker-installation). Verified with rootful Docker 29.1.3 and Compose 2.40.3 on Ubuntu 24.04 (2026-12-26) and rootless Docker 29.10.1 and Compose v5.8.1 on Fedora 44 x86_64 (2026-12-25). | Clean-machine rehearsal, 2026-12-26; verification of this guide, 2026-12-25 |
 
 - **Memory, remote provider (recommendation):** at least 1 GiB RAM for the Harness alone, 2 GiB for headroom; the measured peak with the search model was about 572 MiB and lower RAM was not measured.
 - **Memory and GPU, local model (recommendation):** at least 16 GiB RAM and an NVIDIA GPU with at least 8 GiB VRAM, the measured baseline for `qwen3.5:2b`. The `local-model` profile does not reserve a GPU; add a GPU reservation or run Ollama with `--gpus all`. CPU-only inference was not measured and is slower.
 - **Disk (recommendation):** at least 1 GiB free before install, plus room for attachments, the three automatic database backups and off-host backups; attachments grow with use on the data folder.
 - **Search model:** install it unless you accept that knowledge-base and product search stay off; without it the server starts and answers from instructions and the catalog only.
 - **Network:** keep the Harness port on `127.0.0.1`; expose only 80/443 (plus SSH) through Caddy and never publish plain HTTP to the internet.
+- **Package verification (Path 2):** `gnupg` (`gpg`), `curl` and `tar`. Minimal Debian 12 cloud images do not install `gnupg`; add `sudo apt-get update && sudo apt-get install -y gnupg` before verifying signatures.
 
 ## Path 1 — Docker Compose (recommended)
 
@@ -150,14 +152,18 @@ ARM64 use Ubuntu 24.04 or newer: the binary needs glibc 2.39 and the C++ runtime
 
 ### 1. Download and verify the release files
 
-Download from [the repository Releases page](https://github.com/vallewillian-source/pop-harness/releases):
-`pop-harness-server-0.5.0-linux-x64.tar.gz` or `...-linux-arm64.tar.gz`, plus `SHA256SUMS`, `SHA256SUMS.asc` and
-the detached signature `<package>.tar.gz.asc`. Verify them with the repository public key:
+Download from [the repository Releases page](https://github.com/vallewillian-source/pop-harness/releases)
+five files: `pop-harness-server-0.5.0-linux-x64.tar.gz` or `...-linux-arm64.tar.gz`, `SHA256SUMS`,
+`SHA256SUMS.asc`, `<package>.tar.gz.asc` and the repository public key `pop-harness-release-signing.asc`
+(also committed at `keys/pop-harness-release-signing.asc`; if you did not clone the repository, the
+`curl` command below fetches it). Verify the signatures and the checksum with the public key:
 
 ```bash
 VERIFY=$(mktemp -d)
 chmod 700 "$VERIFY"
-GNUPGHOME="$VERIFY" gpg --batch --import keys/pop-harness-release-signing.asc
+curl -fsSL https://raw.githubusercontent.com/vallewillian-source/pop-harness/main/keys/pop-harness-release-signing.asc \
+  -o pop-harness-release-signing.asc
+GNUPGHOME="$VERIFY" gpg --batch --import pop-harness-release-signing.asc
 GNUPGHOME="$VERIFY" gpg --batch --verify SHA256SUMS.asc SHA256SUMS
 GNUPGHOME="$VERIFY" gpg --batch --verify pop-harness-server-0.5.0-linux-x64.tar.gz.asc \
   pop-harness-server-0.5.0-linux-x64.tar.gz
@@ -196,10 +202,10 @@ sha256sum -c SHA256SUMS
 ./poph --version
 ```
 
-You should see `LICENSE`, `README.txt`, `SHA256SUMS`, `poph`, `poph-extractor`, `poph.service` and
-`THIRD_PARTY_NOTICES.md`; `sha256sum -c SHA256SUMS` reports OK for each listed file; `./poph --version` prints
-`poph 0.5.0`. `./poph-extractor` without arguments prints a JSON usage error with `"ok":false`, which is expected.
-`ffmpeg` is optional and only used for WhatsApp GIFs.
+You should see `LDD-poph.txt`, `LICENSE`, `README.txt`, `SHA256SUMS`, `poph`, `poph-extractor`, `poph.service`
+and `THIRD_PARTY_NOTICES.md`; `sha256sum -c SHA256SUMS` reports OK for each listed file; `./poph --version`
+prints `poph 0.5.0`. `./poph-extractor` without arguments prints a JSON usage error with `"ok":false`, which is
+expected. `ffmpeg` is optional and only used for WhatsApp GIFs.
 
 ### 4. Install the binaries and the service
 
@@ -248,7 +254,9 @@ Folder: data/models
 Model ready to use.
 ```
 
-The files are written to `/var/lib/poph/data/models`; a second run does not download them again. Without the
+The files are written to `/var/lib/poph/data/models`; a second run does not download them again. The command
+checks the SHA-256 of both files and does not keep partial downloads; if the network fails (for example
+`request or response body error`), run the same command again. Without the
 model the server still starts and the Console works, but the log warns `base search disabled: embedding model
 unavailable at .../data/models` and knowledge-base and product search stay off until you install it and restart.
 The Docker image already includes the model at `/opt/poph/models`.
@@ -271,7 +279,9 @@ chat or a shared log.
 
 Open `http://127.0.0.1:7480` (for a remote server, open the SSH tunnel in
 [Remote access](#remote-access-ssh-tunnel-and-https) first). You should see **Sign in to the Console** with the
-field **Installation token**. Paste the token and choose **Sign in**. With no company yet, the next screen offers
+field **Installation token**. Paste the token and choose **Sign in**. The Console follows the browser language:
+in a Portuguese browser the same sign-in screen and installation-token field appear translated (the labels live
+in `console/src/i18n/pt-BR/login.ts`). With no company yet, the next screen offers
 the browser setup: **Set up your server** with **Connect a model** if no model is configured (see
 [Configure the model](#configure-the-model)), then **Try the example company** or **Start from scratch** (the
 **New company** form). An invalid token shows
@@ -349,12 +359,13 @@ works.
    address, key or model never saves anything from **Test**.
 4. Choose **Save**. The card shows **Applying the change. The server restarts in a few seconds.** and waits
    while the server reloads in-process on the same port (the HTTP can refuse connections for a moment during
-   the restart). It ends in **The model is connected.**, or shows the reason if the server rolled the change
-   back; if the server does not answer before the deadline, **The server did not come back** offers **Check
-   again**. A field coming from `poph.toml` or an environment variable cannot be edited here.
+   the restart). On success the screen moves to **How do you want to start?** with **Try the example company**
+   and **Start from scratch**; if the server rolled the change back, the card shows the reason, and if the
+   server does not answer before the deadline, **The server did not come back** offers **Check again**. A
+   field coming from `poph.toml` or an environment variable cannot be edited here.
 
-After the model is saved, the first-run screen shows **Try the example company** and **Start from scratch**;
-see [First answer in the Console](#first-answer-in-the-console).
+After the model is saved, the first-run screen is **How do you want to start?** with **Try the example company**
+and **Start from scratch**; see [First answer in the Console](#first-answer-in-the-console).
 
 Without `--managed` the model routes answer `409 managed_mode_required` and the Console hides the card; use the
 environment or `poph.toml` path below. The runs in this guide (Docker Compose and the Linux package) start in
@@ -436,8 +447,8 @@ Use a common provider for a reliable launch; full tables and context-length meas
 
 ### Guided path: the example company
 
-1. **Connect the model.** Follow [Through the browser](#through-the-browser-recommended) until **The model is
-   connected.**
+1. **Connect the model.** Follow [Through the browser](#through-the-browser-recommended) until the model is
+   saved.
 2. **Choose Try the example company.** The server creates **Aurora Bikes Store**, a fictional store with one
    assistant (**Ava**), articles, products and three suggested questions, and the Console opens Ava's **Test**
    tab directly. If the store already exists nothing is duplicated; it opens the same one. When the embedding
@@ -522,7 +533,8 @@ Allow inbound 80/tcp and 443/tcp (and SSH 22/tcp) in the firewall; keep 7480 clo
 ## Limitations
 
 - **Verification environment:** on 2026-12-25 at commit `9a1ba165`, the Docker path ran end to end on Fedora 44 x86_64 with rootless Docker 29.10.1 and Compose v5.8.1 (init-env, start, health, first access, model configuration, first answer, upgrade and rollback, full backup and restore with PostgreSQL and Evolution volumes, an SSH tunnel through a temporary local sshd and a Caddy reverse proxy with an internal TLS certificate). The x64 package was built, checksummed, run in managed mode from a temporary folder, its search model installed and upgraded over a schema-44 data folder with automatic backup; signatures were verified against a workflow artifact with the repository public key.
-- **Not executed here:** a real `systemctl enable --now` installation (the unit was checked with `systemd-analyze verify` inside a root filesystem with the binaries installed), the ARM64 package and a public ACME certificate for a real DNS name. The Caddyfile example was validated with `caddy validate`; the proxy was exercised with an internal certificate.
+- **Clean-machine rehearsal (2026-12-25/26):** starting from `2430fbe5`, the guide was followed on fresh machines: Docker Compose on Ubuntu 24.04 x64 (first answer and the Why panel, restart, full backup and restore, upgrade from 0.1.0 and a schema 44 to 45 migration with automatic backup); the Linux package on Debian 12 x64 with a real `systemctl enable --now poph` (search model install, first access, model test and save in the browser, first answer and the Why panel, restart, backup and restore, upgrade from 0.1.0); and the ARM64 package on `ubuntu-24.04-arm` with a real `systemctl enable --now poph` (health, search model install, token login through the API, `poph doctor` and restart). The image was loaded from a local tar and the package and signatures came from a workflow artifact because 0.5.0 is not published; the rehearsal report is kept outside this repository.
+- **Not proved here:** a download without an account from the published image or Release (to repeat in the publication task); configuring the model in a browser and a real first answer on ARM64; upgrade, backup and restore on ARM64; WhatsApp on ARM64 (no real QR pairing was repeated for this page; see [WhatsApp and n8n](whatsapp.md)); and a public ACME certificate for a real DNS name (the Caddyfile example was validated with `caddy validate`; the proxy was exercised with an internal certificate).
 - **PostgreSQL restore** was verified into a fresh database from the dump; do not load it into a database that already has tables.
 - **Local models:** only `qwen3.5:2b` and `qwen3.5:0.8b` were measured; neither was reliable on all six questions, and `qwen3.5:4b`, `qwen3.5:9b` and CPU-only inference were not measured.
 - **Model configuration:** the browser **Connect a model** path and the example company screen work on managed servers (`poph serve --managed`, used by both paths below); without `--managed` the instance-model routes answer `409 managed_mode_required` and the model comes from `.env`/environment or `poph.toml`. A pending search index in the example company is a warning with the CLI commands, without a reindex button. No real QR pairing was repeated for this page; see [WhatsApp and n8n](whatsapp.md).
