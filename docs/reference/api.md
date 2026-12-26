@@ -2903,6 +2903,75 @@ percent-encoded segment or a backslash is refused rather than rewritten into the
 tokens and external tokens without `popflow:editor` keep their current levels. The audit row of an allowed write
 keeps the human actor `user:<sub>` of the claim.
 
+## Message replies: quoting a message
+
+A message can quote one earlier message of the same conversation. The four send routes accept an
+optional `reply_to_message_id` (the internal id of the quoted message) and nothing else changes in
+their bodies:
+
+| Route | Where the field goes |
+|---|---|
+| `POST /admin/v1/orgs/{org_id}/conversations/{conversation_id}/messages` | JSON body, next to `text` and `client_message_id` |
+| `POST /admin/v1/orgs/{org_id}/conversations/{conversation_id}/files` | multipart field, next to `file`, `client_message_id` and `caption` |
+| `POST /admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/messages` | JSON body, next to `text` and `client_message_id` |
+| `POST /admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/files` | multipart field, next to `file`, `client_message_id` and `caption` |
+
+An empty or malformed `reply_to_message_id` answers `400` with the validation error on that field
+("provide a message id"). Conversation visibility is checked first; the quoted message then resolves
+only inside the same organization and conversation. The outcomes:
+
+| Outcome | Answer |
+|---|---|
+| Quoted message missing, in another conversation or in another organization | `404 reply_target_not_found`, "the message to reply to was not found in this conversation" — the same answer in the three cases, nothing stored |
+| Channel without reply support, quoted message without a possible external address, or a system, tool or definitively-failed message | `409 reply_not_supported`, "the message cannot be quoted in this conversation" |
+| Repeated `client_message_id` with another (or no) quoted message | the usual `409 idempotency_conflict`; with the same quoted message, the stored message comes back as a normal repetition |
+
+Internal chats answer the same way, without the capability and external-address checks. With several
+files, send `reply_to_message_id` on the first upload only; the server treats every upload on its own
+and infers nothing. When a human quote is created on a customer or internal message, the server tries
+to generate the quoted thumbnail through the extractor within 1.5 s (image kinds and video); a failure
+simply sends without a thumbnail — never expose a protected attachment's thumbnail.
+
+Every message object returned by the message-list and send routes of these two resources gains two
+fields, `can_reply` and `reply`. Conversation-list previews and push payloads do not carry them.
+
+```json
+"can_reply": true,
+"reply": {
+  "message_id": null,
+  "state": "other_conversation",
+  "author": { "kind": "contact", "id": null, "name": "Ana", "participant_number": null },
+  "kind": "image",
+  "text": "Is this one?",
+  "duration_ms": null,
+  "file_name": null,
+  "protected": false,
+  "thumbnail": { "mime": "image/jpeg", "data": "base64" },
+  "delivery": null
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `can_reply` | whether the caller may quote this message: write access, a reply-capable channel (customer chats), a conversation address, and a quoteable message. System and tool messages and definitively-failed sends answer `false`; internal messages of a person answer by the same quoteable rule without a channel check. An older server may omit the field; clients then hide the Reply action |
+| `reply` | the quote, or `null` when the message quotes nothing |
+| `reply.message_id` | internal id of the original; only in state `linked`, `null` otherwise |
+| `reply.state` | `linked` (original in this conversation), `missing` (original was here and is gone), `other_conversation` (earlier conversation of the same contact) or `other_chat` (another chat on the channel, or a status) |
+| `reply.author.kind` | `contact`, `agent`, `member`, `account`, `participant` or `unknown` |
+| `reply.author.id` | the member id, only for `member`; `null` otherwise. Clients compare it with the session member to render "You" |
+| `reply.author.name` | display name of the quoted author, when known |
+| `reply.author.participant_number` | present for shape parity; the server sends `null` today (participant numbering exists on reactions, not here) |
+| `reply.kind` | `text`, `image`, `video`, `gif`, `sticker`, `voice`, `audio`, `document`, `location`, `contact`, `poll` or `other` |
+| `reply.text` | quoted text or caption as plain text, at most 600 characters; `null` when the kind carries none |
+| `reply.duration_ms`, `reply.file_name` | duration of motion and audio kinds; file name of documents |
+| `reply.protected` | `true` for a password-protected or dangerous attachment: render the lock, never a thumbnail |
+| `reply.thumbnail` | `{mime, data}` in base64, at most 16 KiB decoded, or `null`. One page spends at most 1 MiB of base64 thumbnail data, newest messages first; messages past the budget return `null` in that response |
+| `reply.delivery` | outbound only: `pending`, `sent` (the quote was delivered) or `skipped` (the message went out without the quote; clients warn with "Sent without the quote on WhatsApp"). Received and internal replies answer `null` |
+
+For a linked original the summary comes from the Harness record; for `other_conversation` and
+`other_chat` it is the summary the channel sent, and no internal id of the original is exposed. The
+stored form is migration 0046 in [`data.md`](data.md).
+
 ## Limitations
 
 - **Cluster reload without audit (low):** it is configuration of the instance in memory; the log stays and the

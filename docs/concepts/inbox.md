@@ -851,3 +851,59 @@ defaults, ranges, excluded channels and environment overrides are in
   `poph_auto_close_cycle_failures_total` for cycles that ended with at least one failure, and
   `poph_auto_close_last_cycle_duration_seconds`). To audit past closes, query `audit_log` for
   `actor_kind = 'system'` and `actor_id = 'auto_close'`.
+
+## 14. Message replies
+
+A **reply** quotes one earlier message. The replying message carries a quote block between its header and
+its content; the block never contains another block. The Harness stores a summary of the quoted message —
+author, kind, text (at most 600 characters), duration, file name, mime type, a protected flag and a
+thumbnail in base64 (at most 16 KiB decoded; one page of messages carries at most 1 MiB of base64
+thumbnail data, newest first, and the rest return without a thumbnail). The block stays readable after
+the original is deleted or expires; only its thumbnail goes away when the original attachment expires.
+When the original is in the same conversation, the summary comes from the Harness record, not from what
+the channel sent, so a customer cannot put words in an agent's mouth through a forged quote. The stored
+form and its rules are in [`data.md`](../reference/data.md) §13.
+
+Every message that answers another one reports a `state`: `linked` (the original is in this conversation
+and the block jumps to it), `missing` (the original was in this conversation and is gone), `other_conversation`
+(the original belongs to an earlier conversation of the same contact) or `other_chat` (the original
+belongs to another chat on the channel, or to a status). Only `linked` carries the internal
+`message_id`. Outbound replies also carry a `delivery`: `pending` while sending, `sent` when the quote
+went out on the channel, `skipped` when the message was delivered without the quote — the bubble then
+shows "Sent without the quote on WhatsApp". Received and internal replies have no delivery state
+(`null`). An original that arrives after the reply links late: the block starts jumping without a reload.
+
+**Sending.** Any of the four send routes (customer text and file, internal text and file) accepts an
+optional `reply_to_message_id`; the quoted message must belong to the same organization and conversation
+and be visible to the caller, and system, tool and definitively-failed messages cannot be quoted. The
+contract, its errors and the `can_reply`/`reply` response fields are in [`api.md`](../reference/api.md).
+The outbox item stores only the internal id of the quoted message; the external address is resolved
+from `message_channel_refs` at send time, so a retry keeps the quote even when the quoted message was
+still queued at send time. When no external address exists at send time the message still goes out, the
+delivery is marked `skipped` and the bubble warns. With several files, only the first one carries the
+quote; the client sends `reply_to_message_id` on that upload only.
+
+**Choosing a message to quote.** In the Console: the hover or focus actions next to a bubble (menu:
+Reply, React, Copy text), a double-click on the row space outside the bubble, or `Alt+R`, which quotes
+the focused message or, from the composer, the latest received quoteable one. A banner appears inside
+the composer frame, focus moves to the field, and sending attaches the quote. `Esc` closes an open menu,
+emoji list or dialog first and only then cancels the quote; the typed text is never deleted. The draft
+(text plus quote) is kept per conversation and the quote is cleared only after the send is accepted; if
+the target disappeared meanwhile, the banner closes, the text stays and the Console advises that the
+message being replied to no longer exists. In the app: swipe the bubble right (the gesture starts after
+12 px sideways, gives up past 10 px vertical, follows to at most 72 px and arms at 56 px with a light
+haptic; it does not start on the audio bar or on the 24 px left edge reserved for the system back), or
+long-press (450 ms) for a sheet with Reply and Copy text; the bubble also exposes a Reply accessibility
+action. The banner sits above the composer bar, Android back closes the sheet, then the keyboard, then
+leaves the conversation keeping draft and quote, and a failed send retries with the same quote. Internal
+chats use the same mechanism and the same block in direct and group conversations; in the Console the
+internal bubbles offer Reply and Copy text with no reactions, and the mobile internal thread does not
+render quotes yet, although the API fields are the same. Tapping or clicking a block jumps to the
+original when `linked` (scroll, focus, 1.6 s highlight; instant movement under reduced motion) and
+shows an explanatory notice for the other states. A channel that does not declare reply support shows
+no Reply action (`can_reply` false, or absent on an older server) while received quotes still render.
+For the assistant, the model history gains one line before the text — `[In reply to your message: "..."]`,
+`[In reply to the team's message: "..."]` or `[In reply to an unavailable message]`, at most 280
+characters with quotes, brackets and line breaks neutralized — while risk analysis and knowledge search
+keep receiving the plain text. What a channel must declare and send is in
+[`channel-contract.md`](../reference/channel-contract.md) and [`plugin-protocol.md`](../reference/plugin-protocol.md).

@@ -1378,3 +1378,51 @@ conversation `closed` with the Case closed in the same transaction.
 - **The push subscription is an upsert by endpoint.** The unique key is (`org_id`, `endpoint`); repeating the
   registration updates the actor and the keys, and only the owner removes it. A delivery to an endpoint the push
   service says is gone removes the row.
+
+## 13. Message replies (`message_replies`, migration 0046)
+
+One row per message that quotes another. The external address of a message stays in `message_channel_refs`
+(the reactions table); this table stores a snapshot of the address for linking and delivery, and the
+send-time resolution reads `message_channel_refs` again.
+
+| Columns | Rule |
+|---|---|
+| `org_id`, `message_id` | primary key: the replying message. The row is deleted with the message |
+| `conversation_id` | conversation of the reply |
+| `quoted_message_id` | the original, or null. Null when the original is outside this conversation or was deleted (`ON DELETE SET NULL`) |
+| `integration_id`, `chat_key`, `quoted_external_id` | external address of the original; null in internal chats |
+| `scope` | `conversation` (same conversation), `chat` (another conversation of the same contact) or `elsewhere` (another chat on the channel, or a status) |
+| `author_kind`, `author_id`, `author_name` | author of the original: `contact`, `agent`, `member`, `account`, `participant` or `unknown` |
+| `kind` | `text`, `image`, `video`, `gif`, `sticker`, `voice`, `audio`, `document`, `location`, `contact`, `poll` or `other` |
+| `text` | quoted text or caption, trimmed and cut at 600 characters on a character boundary |
+| `duration_ms`, `file_name`, `mime`, `protected` | duration (motion and audio kinds), file name, content type and the password-or-dangerous flag |
+| `thumb_mime`, `thumb_data` | thumbnail in base64, at most 16 KiB decoded; only JPEG, PNG or WebP signatures are kept |
+| `delivery` | `pending`, `sent` or `skipped` for outbound replies; null for received and internal ones |
+| `created_at` | milliseconds since the epoch |
+
+Indexes: `ix_message_replies_quoted` on (`org_id`, `quoted_message_id`) and `ix_message_replies_pending`
+on (`org_id`, `integration_id`, `chat_key`, `quoted_external_id`), the second one driving the late link.
+
+- **One quote per message, written atomically.** The primary key enforces it. Outbound, the message, the
+  quote and the outbox item enter in one transaction; received, the quote is written in a `SAVEPOINT`
+  after the message, so any failure there loses only the quote and the message (and its turn) still
+  count. A malformed inbound quote never blocks reception.
+- **The local record wins.** When the original is linked, author, kind and text come from the local
+  message even when the channel sent different ones; the received text is kept only for the parts of a
+  split assistant message, when it is contained in the local text. Unlinked quotes keep the
+  channel-sent summary; `chat` and `elsewhere` scopes never expose an internal id.
+- **Late linking.** When the original later receives its external reference, pending quotes of the same
+  integration and chat link once and publish `message.updated` with the message id only; a repeated
+  write does not publish again. `elsewhere` quotes never link.
+- **Idempotent resend.** The reply target takes part in the repetition comparison: the same client key
+  with the same target returns the stored message; the same key with another target, or with none, is
+  the usual idempotency conflict.
+- **Not quoteable.** System and tool messages and messages whose send failed definitively are refused;
+  a message still waiting in the outbox can be quoted.
+- **Retention and backup.** Deleting the original nulls the link and keeps the summary; purging an
+  attachment clears, in the same transaction, the thumbnails of the quotes that cite it. Backups carry
+  the table; a backup from before migration 0046 imports normally.
+- **Limits.** 600 characters of text and 16 KiB of thumbnail per quote, an oversize or wrong-signature
+  thumbnail dropped on its own. Reading a page spends at most 1 MiB of base64 thumbnail data, newest
+  messages first (`LIMIT_REPLY_PAGE_THUMBNAIL_BYTES`); beyond the budget the response carries
+  `thumbnail: null` for that page. Logs record ids and outcomes, never the quoted text, name or phone.
