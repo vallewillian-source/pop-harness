@@ -325,6 +325,8 @@ fn interpret_mode(
         metadata["push_name"] = Value::String(name.trim().to_owned());
     }
 
+    let reply = crate::reply_in::parse_reply(&data);
+
     let event = InboundEvent {
         integration,
         external_id: id,
@@ -334,7 +336,7 @@ fn interpret_mode(
         attachments: Vec::new(),
         occurred_at: ocorrido_em,
         metadata,
-        reply: None,
+        reply,
     };
 
     Decision::Inbound(ReceivedEntry {

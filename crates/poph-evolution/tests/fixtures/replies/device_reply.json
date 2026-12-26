@@ -1,0 +1,27 @@
+{
+  "event": "messages.upsert",
+  "instance": "fixture-instance",
+  "data": {
+    "key": {"remoteJid": "5511000000001@s.whatsapp.net", "fromMe": true, "id": "FIXTURE-RPL-DEV-1"},
+    "message": {"conversation": "Sent from the phone"},
+    "messageType": "conversation",
+    "messageTimestamp": "1795177121",
+    "source": "android",
+    "contextInfo": {
+      "stanzaId": "FIXTURE-QUOTED-DEV-1",
+      "participant": "5511000000001@s.whatsapp.net",
+      "quotedMessage": {
+        "imageMessage": {
+          "mimetype": "image/jpeg",
+          "caption": "Gate again",
+          "fileLength": "102400",
+          "jpegThumbnail": "/9j/4AAQSkZJRgAB"
+        }
+      }
+    }
+  },
+  "destination": "http://harness.fixture.invalid/webhook/evolution/fixture",
+  "date_time": "2026-12-23T12:00:21.000Z",
+  "server_url": "http://evolution.fixture.invalid:8080",
+  "apikey": "fixture-key-redacted"
+}

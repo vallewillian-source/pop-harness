@@ -1,0 +1,34 @@
+{
+  "event": "messages.upsert",
+  "instance": "fixture-instance",
+  "data": {
+    "key": {
+      "remoteJid": "120363000000000001@g.us",
+      "fromMe": false,
+      "id": "FIXTURE-RPL-GRP-1",
+      "participant": "5511000000003@s.whatsapp.net",
+      "participantAlt": "100000000000003@lid"
+    },
+    "pushName": "Participant Three",
+    "message": {"extendedTextMessage": {"text": "This one is the roof"}},
+    "messageType": "extendedTextMessage",
+    "messageTimestamp": "1795177112",
+    "source": "android",
+    "contextInfo": {
+      "stanzaId": "FIXTURE-QUOTED-GRP-1",
+      "participant": "5511000000002@s.whatsapp.net",
+      "quotedMessage": {
+        "imageMessage": {
+          "mimetype": "image/jpeg",
+          "caption": "Roof photo",
+          "fileLength": "180224",
+          "jpegThumbnail": "/9j/4AAQSkZJRgAB"
+        }
+      }
+    }
+  },
+  "destination": "http://harness.fixture.invalid/webhook/evolution/fixture",
+  "date_time": "2026-12-23T12:00:12.000Z",
+  "server_url": "http://evolution.fixture.invalid:8080",
+  "apikey": "fixture-key-redacted"
+}

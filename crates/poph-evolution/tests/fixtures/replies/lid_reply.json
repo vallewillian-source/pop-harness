@@ -1,0 +1,26 @@
+{
+  "event": "messages.upsert",
+  "instance": "fixture-instance",
+  "data": {
+    "key": {
+      "remoteJid": "100000000000001@lid",
+      "remoteJidAlt": "5511000000099@s.whatsapp.net",
+      "fromMe": false,
+      "id": "FIXTURE-RPL-LID-1"
+    },
+    "pushName": "Lid Contact",
+    "message": {"extendedTextMessage": {"text": "Morning works for me"}},
+    "messageType": "extendedTextMessage",
+    "messageTimestamp": "1795177111",
+    "source": "android",
+    "contextInfo": {
+      "stanzaId": "FIXTURE-QUOTED-LID-1",
+      "participant": "5511990000000@s.whatsapp.net",
+      "quotedMessage": {"conversation": "Is morning fine?"}
+    }
+  },
+  "destination": "http://harness.fixture.invalid/webhook/evolution/fixture",
+  "date_time": "2026-12-23T12:00:11.000Z",
+  "server_url": "http://evolution.fixture.invalid:8080",
+  "apikey": "fixture-key-redacted"
+}

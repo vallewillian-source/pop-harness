@@ -1,0 +1,38 @@
+{
+  "event": "messages.upsert",
+  "instance": "fixture-instance",
+  "data": {
+    "key": {"remoteJid": "5511000000001@s.whatsapp.net", "fromMe": false, "id": "FIXTURE-RPL-IMG-1"},
+    "pushName": "Fixture Customer",
+    "message": {
+      "imageMessage": {
+        "mimetype": "image/jpeg",
+        "fileLength": "204800",
+        "width": 800,
+        "height": 600,
+        "contextInfo": {
+          "stanzaId": "FIXTURE-QUOTED-IMG-1",
+          "participant": "5511000000001@s.whatsapp.net",
+          "quotedMessage": {
+            "imageMessage": {
+              "mimetype": "image/jpeg",
+              "caption": "This is the gate",
+              "fileName": "gate.jpg",
+              "fileLength": "153600",
+              "width": 640,
+              "height": 480,
+              "jpegThumbnail": "/9j/4AAQSkZJRgAB"
+            }
+          }
+        }
+      }
+    },
+    "messageType": "imageMessage",
+    "messageTimestamp": "1795177102",
+    "source": "android"
+  },
+  "destination": "http://harness.fixture.invalid/webhook/evolution/fixture",
+  "date_time": "2026-12-23T12:00:02.000Z",
+  "server_url": "http://evolution.fixture.invalid:8080",
+  "apikey": "fixture-key-redacted"
+}

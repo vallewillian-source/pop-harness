@@ -1,0 +1,26 @@
+{
+  "event": "messages.upsert",
+  "instance": "fixture-instance",
+  "data": {
+    "key": {"remoteJid": "5511000000001@s.whatsapp.net", "fromMe": false, "id": "FIXTURE-RPL-BTN-1"},
+    "pushName": "Fixture Customer",
+    "message": {"extendedTextMessage": {"text": "Booked, thanks"}},
+    "messageType": "extendedTextMessage",
+    "messageTimestamp": "1795177117",
+    "source": "android",
+    "contextInfo": {
+      "stanzaId": "FIXTURE-QUOTED-BTN-1",
+      "participant": "5511000000001@s.whatsapp.net",
+      "quotedMessage": {
+        "buttonsResponseMessage": {
+          "selectedButtonId": "book",
+          "selectedDisplayText": "Book a visit"
+        }
+      }
+    }
+  },
+  "destination": "http://harness.fixture.invalid/webhook/evolution/fixture",
+  "date_time": "2026-12-23T12:00:17.000Z",
+  "server_url": "http://evolution.fixture.invalid:8080",
+  "apikey": "fixture-key-redacted"
+}

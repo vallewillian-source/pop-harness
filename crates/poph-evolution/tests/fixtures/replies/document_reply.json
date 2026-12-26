@@ -1,0 +1,29 @@
+{
+  "event": "messages.upsert",
+  "instance": "fixture-instance",
+  "data": {
+    "key": {"remoteJid": "5511000000001@s.whatsapp.net", "fromMe": false, "id": "FIXTURE-RPL-DOC-1"},
+    "pushName": "Fixture Customer",
+    "message": {"conversation": "About the signed copy"},
+    "messageType": "conversation",
+    "messageTimestamp": "1795177108",
+    "source": "android",
+    "contextInfo": {
+      "stanzaId": "FIXTURE-QUOTED-DOC-1",
+      "participant": "5511000000001@s.whatsapp.net",
+      "quotedMessage": {
+        "documentMessage": {
+          "mimetype": "application/pdf",
+          "caption": "Signed contract",
+          "fileName": "contract.pdf",
+          "fileLength": "512000",
+          "pageCount": 3
+        }
+      }
+    }
+  },
+  "destination": "http://harness.fixture.invalid/webhook/evolution/fixture",
+  "date_time": "2026-12-23T12:00:08.000Z",
+  "server_url": "http://evolution.fixture.invalid:8080",
+  "apikey": "fixture-key-redacted"
+}

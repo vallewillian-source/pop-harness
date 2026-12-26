@@ -1,0 +1,21 @@
+{
+  "event": "messages.upsert",
+  "instance": "fixture-instance",
+  "data": {
+    "key": {"remoteJid": "5511000000001@s.whatsapp.net", "fromMe": false, "id": "FIXTURE-RPL-BAD-1"},
+    "pushName": "Fixture Customer",
+    "message": {"conversation": "Still readable"},
+    "messageType": "conversation",
+    "messageTimestamp": "1795177119",
+    "source": "android",
+    "contextInfo": {
+      "stanzaId": 987654,
+      "participant": "5511000000001@s.whatsapp.net",
+      "quotedMessage": {"conversation": "The ignored quote"}
+    }
+  },
+  "destination": "http://harness.fixture.invalid/webhook/evolution/fixture",
+  "date_time": "2026-12-23T12:00:19.000Z",
+  "server_url": "http://evolution.fixture.invalid:8080",
+  "apikey": "fixture-key-redacted"
+}
