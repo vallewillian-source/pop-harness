@@ -1056,16 +1056,32 @@ async fn sync_load_of_ten_thousand_contacts_keeps_message_latency_under_one_seco
     )
     .await;
     assert!(started_load, "sync did not show partial progress");
-    let mut worst = Duration::ZERO;
-    for index in 0..3 {
+    let mut samples: Vec<Duration> = Vec::new();
+    for index in 0..10 {
         let started = Instant::now();
         let response = running
             .message_webhook(&format!("MSG-LOAD-{index}"), "hello during contact load")
             .await;
         let elapsed = started.elapsed();
         assert_eq!(response.status, StatusCode::OK, "{}", response.raw);
-        worst = worst.max(elapsed);
+        samples.push(elapsed);
     }
+    let worst = samples.iter().copied().max().unwrap_or(Duration::ZERO);
+    let mut sorted_samples = samples.clone();
+    sorted_samples.sort();
+    let percentile = |rank: f64| {
+        let index = ((rank * sorted_samples.len() as f64).ceil() as usize)
+            .saturating_sub(1)
+            .min(sorted_samples.len() - 1);
+        sorted_samples[index]
+    };
+    eprintln!(
+        "CTT-17 load: messages={} during contacts=10000 p50={:.2}ms p95={:.2}ms max={:.2}ms",
+        samples.len(),
+        percentile(0.50).as_secs_f64() * 1000.0,
+        percentile(0.95).as_secs_f64() * 1000.0,
+        worst.as_secs_f64() * 1000.0
+    );
     assert!(
         worst <= Duration::from_secs(1),
         "message delayed {worst:?} during contact load"

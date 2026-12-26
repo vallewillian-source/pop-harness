@@ -1239,3 +1239,137 @@ async fn api_export_omits_personal_contacts_and_records_the_count() {
         "personal name in refusal"
     );
 }
+
+#[tokio::test]
+async fn api_backup_roundtrip_restores_company_saved_name_without_personal_contacts() {
+    let c = Scenario::new("roundtrip-contacts").await;
+    let org = c.create_org("Org roundtrip", "roundtrip").await;
+    let org_id = org["id"].as_str().unwrap().to_owned();
+    let token = c.create_token(&org_id, "roundtrip").await;
+    let parsed_org: OrgId = org_id.parse().expect("org id");
+    let agent = c
+        .store()
+        .agents()
+        .create(
+            parsed_org,
+            NewAgent {
+                name: "Bia".to_owned(),
+                slug: "bia".to_owned(),
+                ..NewAgent::default()
+            },
+        )
+        .expect("creates the agent");
+    let company: IntegrationId = c
+        .store()
+        .create_org_integration(
+            parsed_org,
+            IntegrationOwner::Agent(agent.id),
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            json!({ "evolution_instance_name": "company" }),
+            None,
+        )
+        .expect("creates company channel")
+        .id
+        .parse()
+        .expect("integration id");
+    let personal: IntegrationId = c
+        .store()
+        .create_org_integration(
+            parsed_org,
+            IntegrationOwner::Member("user:alice".to_owned()),
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            json!({}),
+            None,
+        )
+        .expect("creates personal channel")
+        .id
+        .parse()
+        .expect("integration id");
+    let phone_company = "5511999990901";
+    let phone_personal = "5511999990902";
+    for (integration, phone, saved, profile) in [
+        (company, phone_company, "Company Secret", "Company Profile"),
+        (
+            personal,
+            phone_personal,
+            "Personal Secret",
+            "Personal Profile",
+        ),
+    ] {
+        c.store()
+            .contacts()
+            .apply_observations(
+                parsed_org,
+                integration,
+                &[ContactObservation {
+                    external_key: phone.to_owned(),
+                    phone: Some(phone.to_owned()),
+                    alias: None,
+                    address_book_name: AddressBookName::Set(saved.to_owned()),
+                    business_name: None,
+                    profile_name: Some(profile.to_owned()),
+                    details: None,
+                    source: ObservationSource::AddressBookEvent,
+                    line_phone: None,
+                    observed_at: 1_800_000_000_000,
+                }],
+            )
+            .expect("applies contact");
+    }
+
+    let (status, downloaded) = c
+        .download_backup(&org_id, &token, "?with_conversations=true")
+        .await;
+    assert_eq!(status, StatusCode::OK, "{}", downloaded.text());
+    assert_eq!(downloaded.json()["personal_contacts_omitted"], 1);
+
+    let dest_scenario = Scenario::new("roundtrip-destino").await;
+    let dest = dest_scenario
+        .create_org("Org destino", "roundtrip-destino")
+        .await;
+    let dest_id = dest["id"].as_str().unwrap().to_owned();
+    let dest_token = dest_scenario.create_token(&dest_id, "destino").await;
+    let (status, report) = dest_scenario
+        .import(&dest_id, &dest_token, &downloaded.bytes)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{report}");
+
+    let (status, list) = dest_scenario
+        .send(
+            Method::GET,
+            &format!("/admin/v1/orgs/{dest_id}/contacts?integration_id={company}&limit=200"),
+            &dest_token,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    let items = list["items"].as_array().expect("restored contacts");
+    assert_eq!(items.len(), 1, "{list}");
+    assert_eq!(items[0]["name"], "Company Secret");
+
+    let contact_id = items[0]["id"].as_str().expect("restored contact id");
+    let (status, detail) = dest_scenario
+        .send(
+            Method::GET,
+            &format!("/admin/v1/orgs/{dest_id}/contacts/{contact_id}"),
+            &dest_token,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{detail}");
+    let rendered = detail.to_string();
+    assert!(!rendered.contains("Personal Secret"), "{detail}");
+    assert!(!rendered.contains(phone_personal), "{detail}");
+
+    let (status, personal_list) = dest_scenario
+        .send(
+            Method::GET,
+            &format!("/admin/v1/orgs/{dest_id}/contacts?integration_id={personal}&limit=200"),
+            &dest_token,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{personal_list}");
+}

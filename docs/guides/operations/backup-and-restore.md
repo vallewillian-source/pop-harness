@@ -11,7 +11,8 @@ new installation.
 | Agents and instructions | Turns (the "why" behind each reply) | Audit trail (`audit_log`) |
 | Knowledge base | Both queues (inbound and outbound) | Integration secret, not even encrypted (only the mark that it existed goes) |
 | File library (with the bytes) | Quote carts | Internal path of the files |
-| Integrations (without the secret) | | |
+| Integrations (without the secret) | Channel and org contacts, with their saved names | |
+| Channel-contact sync marks (paused, line-change cutoff; only when present) | | |
 
 Format: JSON with `format: "poph-backup-org"` and `format_version: 1`. A version the installation does not know is
 refused.
@@ -90,6 +91,31 @@ In the refusal test: importing the file into the same org without authorization 
 `import_overwrites` and nothing changed; with `?overwrite=true`, it returned `200` and the agent went back to
 the name in the file. Importing the same file into another org on the same installation returned `409` with the list
 of the conflict and the sentence saying nothing was written. The full error codes are in `docs/reference/api.md`.
+
+## Contacts in the backup
+
+Contacts travel only with conversations: use `--with-conversations` (CLI) or
+`?with_conversations=true` (API, the Console's "Include conversations" option) or the file carries no contact
+lists at all. The two durable sync marks (a paused channel and a line-change cutoff) travel even without
+conversations. The full rules are in [`backup-format.md`](../../reference/backup-format.md) and
+[`contacts.md`](../../concepts/contacts.md); the operational points:
+
+- **Saved names travel; pictures do not.** The name a user saved in their address book is stored in the file
+  because no later search can recreate it. Contact pictures are a cache like avatars: they are never in the file
+  and are re-requested from the integration on the next view after a restore.
+- **API/Console files exclude personal lines.** A file downloaded through the Console or the API leaves out the
+  contacts of member-owned (personal) lines and records `personal_contacts_omitted` with the count, so an
+  administrator cannot read in a file what the screens hide. A file made on the server (`--offline` CLI export, or
+  a database copy) includes them. Restoring from an API file therefore loses the personal-line saved names: the
+  line owner pairs again with the QR code to read that address book back.
+- **First search after a restore is additive.** A restored channel shows as never synced (unless it was paused,
+  which survives even a no-conversations file) and its first search only adds and updates contacts — it never
+  deletes a restored contact and never replaces a saved name, whatever the line number situation.
+- **When the QR code is needed again:** after restoring from an API file (personal lines, above); after a line
+  changes number or owner (the old address book is deliberately dropped and only a fresh pairing reads the new
+  one); and whenever the Console says many contacts have no saved name on an already-connected channel. A normal
+  restore from a server-side file with conversations needs no re-pairing for contacts: check the Contacts screen
+  after starting the server instead.
 
 ## What to check afterwards
 

@@ -66,6 +66,10 @@ GLOSSARY_TERMS = (
     "Org",
     "Handoff",
     "Knowledge base",
+    "Channel contact",
+    "Org contact",
+    "Saved name",
+    "Personal line",
 )
 GLOSSARY_LEGACY_HEADER = "termo_pt"
 GLOSSARY_LEGACY_MARKER = "glossario:tabela"

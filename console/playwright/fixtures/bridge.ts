@@ -212,6 +212,7 @@ interface MintPayload {
 
 interface SinkPayload {
     instance?: string;
+    contacts?: unknown;
     options?: Record<string, unknown>;
     state?: unknown;
     number?: unknown;
@@ -328,6 +329,30 @@ export async function startRuntimeBridge(deps: BridgeDeps): Promise<BridgeServer
                         return;
                     }
                     await deps.sink.setOwnerNumber(instance, number);
+                    sendJson(response, 200, { ok: true });
+                    return;
+                }
+                if (path === "/__e2e/bridge/sink/contacts") {
+                    if (deps.sink.setContacts === undefined) {
+                        sendJson(response, 500, { error: "the sink has no contacts control" });
+                        return;
+                    }
+                    const contacts = (
+                        Array.isArray(payload.contacts) ? payload.contacts : []
+                    ) as never;
+                    await deps.sink.setContacts(instance, contacts);
+                    sendJson(response, 200, { ok: true });
+                    return;
+                }
+                if (path === "/__e2e/bridge/sink/contacts-upsert") {
+                    if (deps.sink.contactsUpsert === undefined) {
+                        sendJson(response, 500, { error: "the sink has no contacts upsert control" });
+                        return;
+                    }
+                    const contacts = (
+                        Array.isArray(payload.contacts) ? payload.contacts : []
+                    ) as never;
+                    await deps.sink.contactsUpsert(instance, contacts);
                     sendJson(response, 200, { ok: true });
                     return;
                 }

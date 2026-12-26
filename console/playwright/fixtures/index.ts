@@ -356,6 +356,12 @@ function sinkClient(run: BootRun): SinkClient {
         setProfilePicture: async (contact, url) => {
             await bridgePost(bridgeUrl, "/__e2e/bridge/sink/profile-picture", { contact, url });
         },
+        setContacts: async (instance, contacts) => {
+            await bridgePost(bridgeUrl, "/__e2e/bridge/sink/contacts", { instance, contacts });
+        },
+        contactsUpsert: async (instance, contacts) => {
+            await bridgePost(bridgeUrl, "/__e2e/bridge/sink/contacts-upsert", { instance, contacts });
+        },
         outbound: async (instance) => {
             return (await bridgePost(bridgeUrl, "/__e2e/bridge/sink/outbound", {
                 instance,

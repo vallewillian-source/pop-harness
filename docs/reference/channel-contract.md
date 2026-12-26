@@ -26,7 +26,7 @@ The channel describes itself in the handshake (`Manifest`). The wire names below
 | Field | What it is for |
 |---|---|
 | `name`, `kind`, `version`, `protocol` | identification; `kind` is the same as in the `integrations` table |
-| `capabilities` | `text`, `image_in`, `file_in`, `file_out`, `typing`, `read_receipt` (absent = false) |
+| `capabilities` | `text`, `image_in`, `file_in`, `file_out`, `typing`, `read_receipt`, `contacts`, `start_conversation` (absent = false). `contacts` means the channel can feed contact observation batches (the server-side `ContactObservation` batch of [`contacts.md`](../concepts/contacts.md)); `start_conversation` means it can reach a peer that has never written, after the server's peer verification |
 | `limits` | `max_attachment_bytes` (default 16 MB; plugin channels only — the native WhatsApp channel is governed by `[media] max_file_bytes`, default 100 MiB, in [`configuration.md`](configuration.md#conversation-media-media-and-medias3)), `max_text_bytes` (0 = no declared limit), `accepted_kinds` |
 | `configuration` | JSON Schema of the configuration form (the Console draws it from this) |
 | `secrets` | JSON Schema of the secrets the operator fills in |

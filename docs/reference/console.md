@@ -1104,6 +1104,35 @@ import).
 returns the focus. Loading and result are announced (status region); an error is announced as an alert and does not
 depend on colour.
 
+## Contacts screen and the channel contacts modal
+
+The navigation item `contacts` (first section, after Channels) opens `/orgs/:orgId/contacts`: the org contact list
+by default, or one channel's list through the source select (the org first, then each visible channel with the
+`contacts` capability; the owner's personal line appears as "My WhatsApp"). The table shows picture, name and
+origin (the most recent channel, with `+N` for more) at 50 rows per page. Source, search, page and the open contact
+live in the URL (`integration_id`, `page`, `contact_id`); browser back closes the details modal. A direct link to an
+invisible contact shows "Contact not found".
+
+Each channel card or row that appears in the contacts sources also gets a **Contacts** action opening the channel
+modal (`SofaModal` `xl`): a letter-grouped list on the left (sticky letter, draggable A–Z index with a bubble,
+keyboard navigation, only visible rows in the DOM) and the details on the right; below 780 px one column at a time
+with Back. The modal header shows the sync state and, to who may write, **Sync**.
+
+Details (the same in both places) show picture, name, phone with copy button, the stored **About** fields (note,
+email, website, description — empty fields omitted; only `http(s)` websites become links, in a new tab with
+`rel="noopener noreferrer"`), the name used in each visible channel with first/last contact, up to five recent
+visible conversations, and the updated-at footer. **New conversation** opens the start dialog (channel radio list
+with disconnected channels disabled and the reason shown, message text, **Send**; a single compatible channel comes
+pre-selected); an existing open conversation turns the action into **Open conversation** instead of sending. The
+dialog generates one `client_message_id` per opening, blocks double clicks, and keeps the typed text on error.
+
+States follow the stored sync: skeleton while loading, "Fetching contacts from WhatsApp…" during the first sync,
+the org/channel empty texts, a no-results state naming the search term, load error with retry, and the disconnected
+notice with the last update date. When many contacts have no saved name, the screen hints that reconnecting the
+channel with the QR code brings back the names saved on the phone. The rules behind the data are in
+[`contacts.md`](../concepts/contacts.md); the wire contract is in [`api.md`](api.md#contacts). The mobile app has the
+same list, details and start-conversation sheet, gated on the instance `contacts.available` capability.
+
 ## Inbox, internal chat and Web Push
 
 The Inbox is part of the normal shell: the navigation item `inbox` (`shell.navInbox`) opens

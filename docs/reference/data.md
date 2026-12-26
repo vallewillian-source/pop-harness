@@ -374,6 +374,24 @@ The store repository `mcp_settings` reads `get(org) -> Option<OrgMcpSettings>` a
 expected_version) -> OrgMcpSettings`, with optimistic concurrency on `version` (`VersionConflict` on a stale or missing
 expected version, `NotFound` when the org does not exist). The row is not part of the organization backup in this stage.
 
+### Contacts (migration `0045`)
+
+`0045_contacts` is additive (four `STRICT` tables, every key and lookup scoped by `org_id`) and stores the channel
+and org contact lists of [Contacts](../concepts/contacts.md):
+
+| Table | Holds |
+|---|---|
+| `channel_contacts` | One row per (org, channel, `external_key`). `phone`/`alias` (alternative id, for later merge), the names by origin with their observation times (`address_book_name` + `address_book_name_at`, `business_name`, `profile_name`), the resolved `display_name`, `letter` and `sort_key` for ordering, the line number the contact was seen on (`line_phone`), versioned `details_json` (default `'{}'`), and first/last seen and contact times. Unique index `ux_channel_contacts_key (org_id, integration_id, external_key)`. Cascade-deleted with the channel. |
+| `channel_contact_sync` | One row per (org, channel): the transient sync state (`never`/`syncing`/`ok`/`error`, last timestamps, `total`, `hidden`, `error_code`, lease/reservation, pending request and last event time) plus the two durable marks `paused` and `ignore_before` (line-change cutoff). Only the durable marks travel in a backup. |
+| `org_contacts` | One row per (org, identity): `identity` is `phone:<digits>` or `channel:<integration>:<key>` when no phone is known, `phone`, the resolved `name`, `letter`/`sort_key`, and first/last contact times. Unique on `(org_id, identity)`. |
+| `org_contact_origins` | The links from an org contact to each seen channel: `integration_id` (set to `NULL` with the label kept when the channel is deleted, so the contact gains a "removed channel" origin), the channel contact key, the label snapshot, and first/last seen times. |
+
+Contacts are not removed by history retention. Deleting a channel cascade-deletes its `channel_contacts` and leaves
+`org_contacts` in place. Backup treatment: `org_contacts`, `org_contact_origins` and `channel_contacts` travel only
+with conversations; `channel_contact_sync` travels with only `paused` and `ignore_before`; a Console/API export
+additionally omits personal-line contacts and records `personal_contacts_omitted` (see
+[`backup-format.md`](backup-format.md)).
+
 ### Contact avatars (migration `0038`)
 
 `0038_contact_avatars` is additive and stores the authorized contact and account picture cache:
