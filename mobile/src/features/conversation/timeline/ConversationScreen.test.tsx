@@ -880,11 +880,18 @@ function replyTouchEvent(pageX: number, pageY: number) {
     } as never;
 }
 
+async function pressSheetItem(testId: string) {
+    const item = screen.getByTestId(testId);
+    await fireEvent(item, "pointerDown", { nativeEvent: {} });
+    await fireEvent.press(item);
+}
+
 async function longPressMessage(messageId: string) {
     const swipe = screen.getByTestId(`conversation-message-swipe-${messageId}`);
     await act(async () => {
         swipe.props.onStartShouldSetResponderCapture(replyTouchEvent(100, 300));
         await new Promise((resolve) => setTimeout(resolve, LONG_PRESS_MS + 40));
+        swipe.props.onTouchEnd?.();
     });
 }
 
@@ -998,13 +1005,13 @@ describe("ConversationScreen reply sheet, banner and Android back", () => {
         await longPressMessage("msg_sheet_actions");
         expect(screen.getByTestId("message-sheet-reply")).toBeTruthy();
         expect(screen.getByTestId("message-sheet-copy")).toBeTruthy();
-        await fireEvent.press(screen.getByTestId("message-sheet-reply"));
+        await pressSheetItem("message-sheet-reply");
         expect(screen.queryByTestId("message-sheet")).toBeNull();
         expect(screen.getByTestId("conversation-composer-reply-banner")).toBeTruthy();
         expect(screen.getByTestId("conversation-composer-context")).toBeTruthy();
 
         await longPressMessage("msg_sheet_actions");
-        await fireEvent.press(screen.getByTestId("message-sheet-copy"));
+        await pressSheetItem("message-sheet-copy");
         expect(mockClipboardSetString).toHaveBeenCalledWith("Sheet source text");
         expect(screen.queryByTestId("message-sheet")).toBeNull();
         await view.unmount();
