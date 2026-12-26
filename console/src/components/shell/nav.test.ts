@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { IconCalendar, IconGrid, IconUsers } from "@sofacoding/sofa-ui";
 import type { UiModuleConfig } from "../../ui/config";
+import { IconAddressBook } from "./icons";
 import {
     allowedShellNav,
     DEPARTMENT_NAV_LIMIT,
@@ -70,6 +71,22 @@ describe("shell navigation", () => {
         expect(USERS.requiresAdmin).toBe(true);
         expect(USERS.requiresPopAuth).toBe(true);
         expect(USERS.hidden).not.toBe(true);
+    });
+
+    it("adds Contacts right after Channels with its own address book icon", () => {
+        expect(shellRoute("contacts", "org_1")).toBe("/orgs/org_1/contacts");
+        const contacts = SHELL_NAV.find((item) => item.id === "contacts");
+        expect(contacts).toBeDefined();
+        if (contacts === undefined) return;
+        expect(contacts.labelKey).toBe("contacts.title");
+        expect(contacts.icon).toBe(IconAddressBook);
+        expect(contacts.section).toBe(1);
+        expect(contacts.seal).toBe("contatos");
+        expect(contacts.counter).toBeUndefined();
+        expect(isShellNavActive(contacts, "/orgs/org_1/contacts", "org_1")).toBe(true);
+        expect(isShellNavActive(contacts, "/orgs/org_1/agents", "org_1")).toBe(false);
+        const order = SHELL_NAV.map((item) => item.id);
+        expect(order.indexOf("contacts")).toBe(order.indexOf("channels") + 1);
     });
 
     it("keeps the legacy structure routes active on the departments item", () => {
@@ -340,6 +357,7 @@ describe("shell navigation panel groups", () => {
             "assistants",
             "knowledge",
             "channels",
+            "contacts",
             "catalog",
             "departments",
             "users",
@@ -368,6 +386,7 @@ describe("shell navigation panel groups", () => {
             "agentes",
             "conhecimento",
             "canais",
+            "contatos",
             "catalogo",
             "membros",
             "empresa",

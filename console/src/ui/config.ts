@@ -89,6 +89,7 @@ export const UI_MODULE_RESERVED_ROUTES: readonly string[] = [
     "knowledge",
     "inbox",
     "channels",
+    "contacts",
     "ajuda",
     "departamentos",
     "usuarios",

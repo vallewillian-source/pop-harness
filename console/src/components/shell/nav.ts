@@ -65,6 +65,7 @@ import { departmentInitial, departmentTone } from "../departments/DepartmentAvat
 import type { TranslationKey } from "../../i18n/catalog";
 import type { UiConfig, UiModuleConfig } from "../../ui/config";
 import {
+    IconAddressBook,
     IconBookOpen,
     IconBotOutline,
     IconChat,
@@ -82,6 +83,7 @@ export type ShellNavId =
     | "assistants"
     | "knowledge"
     | "channels"
+    | "contacts"
     | "catalog"
     | "departments"
     | "users"
@@ -195,6 +197,8 @@ export function shellRoute(id: ShellRouteId, orgId: string): string {
             return `${base}/knowledge`;
         case "channels":
             return `${base}/channels`;
+        case "contacts":
+            return `${base}/contacts`;
         case "catalog":
             return `${base}/products`;
         case "departments":
@@ -265,6 +269,14 @@ export const SHELL_NAV: readonly ShellNavItem[] = [
         route: (orgId) => shellRoute("channels", orgId),
         section: 1,
         counter: "channels",
+    },
+    {
+        id: "contacts",
+        labelKey: "contacts.title",
+        seal: "contatos",
+        icon: IconAddressBook,
+        route: (orgId) => shellRoute("contacts", orgId),
+        section: 1,
     },
     {
         id: "catalog",
