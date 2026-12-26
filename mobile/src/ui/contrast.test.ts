@@ -74,6 +74,30 @@ describe("D5 contrast pairs", () => {
         expect(ratio).toBeGreaterThanOrEqual(3);
     });
 
+    it.each(modes)("keeps every reply author name readable on the quote tile in %s", (_mode, tokens) => {
+        const tile = token(tokens, "popSurfaceCardTile");
+        const authors = [
+            "pophReplyContactInk",
+            "popInfoStrong",
+            "popIdentityMembers",
+            "popSuccessTextCard",
+            "popTextMutedCard",
+        ];
+        for (const author of authors) {
+            expect(contrast(token(tokens, author), tile)).toBeGreaterThanOrEqual(4.5);
+        }
+    });
+
+    it.each(modes)("keeps quoted text readable on the quote tile in %s", (_mode, tokens) => {
+        const ratio = contrast(token(tokens, "popTextSecondary"), token(tokens, "popSurfaceCardTile"));
+        expect(ratio).toBeGreaterThanOrEqual(4.5);
+    });
+
+    it.each(modes)("keeps the hover quote name readable on the hover fill in %s", (_mode, tokens) => {
+        const ratio = contrast(token(tokens, "popTextPrimary"), token(tokens, "popSurfaceHover"));
+        expect(ratio).toBeGreaterThanOrEqual(4.5);
+    });
+
     it("keeps the placeholder token above the retired muted token on dark control fills", () => {
         const worstFill = controlFills("dark").reduce((worst, fill) =>
             contrast(token(darkTokens, "pophTextMutedStrong"), fill) <
