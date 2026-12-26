@@ -148,6 +148,157 @@ describe("ConversationMessageItem", () => {
         expect(screen.queryByTestId("attachment-name-att_img")).toBeNull();
     });
 
+    it("aligns the photo caption at 12 px with and without a quote", async () => {
+        const image = {
+            id: "att_caption",
+            name: "photo.png",
+            mime: "image/png",
+            size_bytes: 2048,
+            url: null,
+        };
+        for (const withQuote of [false, true]) {
+            const response = message({
+                id: withQuote ? "msg_caption_quote" : "msg_caption_plain",
+                text: "Caption text",
+                attachments: [image],
+                ...(withQuote
+                    ? {
+                          reply: {
+                              message_id: "msg_origin",
+                              state: "linked" as const,
+                              author: { kind: "contact", id: null, name: "Ana", participant_number: null },
+                              kind: "text" as const,
+                              text: "Original",
+                              duration_ms: null,
+                              file_name: null,
+                              protected: false,
+                              thumbnail: null,
+                              delivery: null,
+                          },
+                      }
+                    : {}),
+            });
+            const view = await renderMessage(response);
+            await fireEvent(screen.getByTestId(`attachment-image-${image.id}`), "load", {
+                nativeEvent: { source: { width: 400, height: 300 } },
+            });
+            const caption = screen.getByTestId(`attachment-caption-${image.id}`);
+            expect(flattenedStyle(caption.props.style)).toMatchObject({
+                width: 240,
+                paddingHorizontal: 8,
+            });
+            const card = screen.getByTestId(`attachment-image-card-${image.id}`);
+            expect(flattenedStyle(card.parent?.props.style)).toMatchObject({ padding: 4 });
+            await view.unmount();
+        }
+    });
+
+    it("grows the reply photo with the bubble when the header is wider than 240 px", async () => {
+        const reply = {
+            message_id: "msg_origin",
+            state: "linked" as const,
+            author: { kind: "contact" as const, id: null, name: "Ana Paula", participant_number: null },
+            kind: "text" as const,
+            text: "Original",
+            duration_ms: null,
+            file_name: null,
+            protected: false,
+            thumbnail: null,
+            delivery: null,
+        };
+        const value = message({
+            id: "msg_photo_wide",
+            text: "Caption",
+            reply,
+            can_reply: true,
+            attachments: [
+                {
+                    id: "att_wide",
+                    name: "photo.png",
+                    mime: "image/png",
+                    size_bytes: 2048,
+                    url: null,
+                    kind: "image",
+                },
+            ],
+        });
+        await renderMessage(value, { clientName: "A very long client name that widens the header" });
+        const bubble = screen.getByTestId("conversation-message-bubble-msg_photo_wide");
+        await fireEvent(bubble, "layout", {
+            nativeEvent: { layout: { width: 300, height: 200 } },
+        });
+        await fireEvent(screen.getByTestId("attachment-image-att_wide"), "load", {
+            nativeEvent: { source: { width: 400, height: 300 } },
+        });
+        const quote = screen.getByTestId("conversation-message-quote-msg_photo_wide");
+        expect(flattenedStyle(quote.props.style)).toMatchObject({
+            marginLeft: IMAGE_MARGIN,
+            marginRight: IMAGE_MARGIN,
+            marginBottom: 2,
+        });
+        const card = screen.getByTestId("attachment-image-card-att_wide");
+        expect(flattenedStyle(card.props.style).width).toBe(292);
+        const button = screen.getByTestId("attachment-image-button-att_wide");
+        expect(flattenedStyle(button.props.style)).toMatchObject({ width: 292, height: 219 });
+        const image = screen.getByTestId("attachment-image-att_wide");
+        expect(image.props.resizeMode).toBe("contain");
+        expect(flattenedStyle(image.props.style)).toMatchObject({ width: 292, height: 219 });
+        const caption = screen.getByTestId("attachment-caption-att_wide");
+        expect(flattenedStyle(caption.props.style)).toMatchObject({
+            width: 292,
+            paddingHorizontal: 8,
+        });
+    });
+
+    it("keeps the reply block and the photo at the same width with 4 px margins", async () => {
+        const reply = {
+            message_id: "msg_origin",
+            state: "linked" as const,
+            author: { kind: "contact" as const, id: null, name: "Ana Paula", participant_number: null },
+            kind: "text" as const,
+            text: "Original",
+            duration_ms: null,
+            file_name: null,
+            protected: false,
+            thumbnail: null,
+            delivery: null,
+        };
+        const value = message({
+            id: "msg_photo_fit",
+            text: null,
+            reply,
+            can_reply: true,
+            attachments: [
+                {
+                    id: "att_fit",
+                    name: "photo.png",
+                    mime: "image/png",
+                    size_bytes: 2048,
+                    url: null,
+                    kind: "image",
+                },
+            ],
+        });
+        await renderMessage(value);
+        const bubble = screen.getByTestId("conversation-message-bubble-msg_photo_fit");
+        await fireEvent(bubble, "layout", {
+            nativeEvent: { layout: { width: 248, height: 200 } },
+        });
+        await fireEvent(screen.getByTestId("attachment-image-att_fit"), "load", {
+            nativeEvent: { source: { width: 400, height: 300 } },
+        });
+        const quote = screen.getByTestId("conversation-message-quote-msg_photo_fit");
+        expect(flattenedStyle(quote.props.style)).toMatchObject({
+            marginLeft: IMAGE_MARGIN,
+            marginRight: IMAGE_MARGIN,
+            alignSelf: "stretch",
+        });
+        const card = screen.getByTestId("attachment-image-card-att_fit");
+        expect(flattenedStyle(card.props.style).width).toBe(240);
+        const stack = card.parent;
+        expect(flattenedStyle(stack?.props.style)).toMatchObject({ padding: IMAGE_MARGIN });
+    });
+
     it("renders two images stacked with 4 between them and a mixed PDF attachment", async () => {
         await renderMessage(
             message({

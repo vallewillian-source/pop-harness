@@ -88,10 +88,12 @@ import { listStructure } from "@console/api/structure";
 import { I18nProvider, setLocale } from "../../i18n";
 import { ThemeProvider } from "../../theme";
 import {
+    INTERNAL_MESSAGE_LIMIT,
     InternalInboxProvider,
     useInternalInbox,
     type InternalInboxContextValue,
 } from "./InternalInboxProvider";
+import type { ReplyTarget } from "@console/replies/types";
 import { conversation, message, NOW } from "./list/testFixtures";
 
 const listConversationsMock = listInternalConversations as jest.Mock;
@@ -323,6 +325,154 @@ describe("InternalInboxProvider", () => {
         );
         expect(current?.sendError).toBeNull();
         expect(sendMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("loads every page up to 2000 messages", async () => {
+        expect(INTERNAL_MESSAGE_LIMIT).toBe(2000);
+        const all = Array.from({ length: 2100 }, (_, index) =>
+            message({
+                id: `msg_${String(index + 1).padStart(4, "0")}`,
+                text: `Message ${index + 1}`,
+                created_at: NOW + index + 1,
+            }),
+        );
+        listMessagesMock.mockImplementation(
+            async (
+                _org: string,
+                _id: string,
+                cursor: string | null,
+            ): Promise<{ items: typeof all; next_cursor: string | null }> => {
+                if (cursor === null) {
+                    return { items: all.slice(0, 200), next_cursor: all[199]!.id };
+                }
+                const start = all.findIndex((item) => item.id === cursor) + 1;
+                if (start <= 0 || start >= all.length) {
+                    return { items: [], next_cursor: null };
+                }
+                const items = all.slice(start, start + 200);
+                const last = items[items.length - 1];
+                return {
+                    items,
+                    next_cursor: start + 200 < all.length && last !== undefined ? last.id : null,
+                };
+            },
+        );
+        await build("conv_d");
+        await waitFor(() => expect(current?.messages).toHaveLength(2000));
+        expect(current?.messages[0]?.id).toBe("msg_0001");
+        expect(current?.messages.some((item) => item.id === "msg_0201")).toBe(true);
+        expect(current?.messages[1999]?.id).toBe("msg_2000");
+        expect(listMessagesMock).toHaveBeenCalledTimes(10);
+        expect(listMessagesMock).toHaveBeenLastCalledWith("org_1", "conv_d", "msg_1800");
+    });
+
+    it("keeps a message that arrives while the pages are still loading", async () => {
+        listConversationsMock.mockResolvedValue({
+            items: [{ ...DIRECT, unread: 0, event_seq: 5 }],
+            next_cursor: null,
+        });
+        const firstPage = Array.from({ length: 200 }, (_, index) =>
+            message({
+                id: `msg_${String(index + 1).padStart(3, "0")}`,
+                text: `Message ${index + 1}`,
+                created_at: NOW + index + 1,
+            }),
+        );
+        const secondPage = [
+            message({ id: "msg_201", text: "Message 201", created_at: NOW + 201 }),
+        ];
+        const live = message({ id: "msg_202", text: "Arrived during load", created_at: NOW + 300 });
+        let resolveFirstPage: (value: unknown) => void = () => undefined;
+        const firstResponse = new Promise<unknown>((resolve) => {
+            resolveFirstPage = resolve;
+        });
+        listMessagesMock.mockImplementation(
+            async (
+                _org: string,
+                _id: string,
+                cursor: string | null,
+            ): Promise<{ items: typeof firstPage; next_cursor: string | null }> => {
+                if (cursor === null) return (await firstResponse) as { items: typeof firstPage; next_cursor: string | null };
+                if (cursor === "msg_200") return { items: secondPage, next_cursor: null };
+                if (cursor === "msg_201") return { items: [live], next_cursor: null };
+                return { items: [], next_cursor: null };
+            },
+        );
+        const view = await build("conv_d");
+        await waitFor(() => expect(listMessagesMock).toHaveBeenCalled());
+        await waitFor(() => expect(current?.listLoading).toBe(false));
+        await waitFor(() => expect(current?.selected?.id).toBe("conv_d"));
+        mockEvents = [
+            {
+                id: 6,
+                kind: "message.created",
+                conversationId: "conv_d",
+                data: { channel: "internal", author_id: "user:leo", author_name: "Leo Mendes" },
+            },
+        ];
+        await rerender(view, "conv_d");
+        await act(async () => {
+            resolveFirstPage({ items: firstPage, next_cursor: "msg_200" });
+        });
+        await waitFor(() =>
+            expect(current?.messages.map((item) => item.id)).toContain("msg_202"),
+        );
+        expect(current?.messages).toHaveLength(202);
+        expect(current?.messages.map((item) => item.id)).toContain("msg_201");
+        expect(listMessagesMock).toHaveBeenCalledWith("org_1", "conv_d", "msg_201");
+        expect(markReadMock).toHaveBeenCalledWith("org_1", "conv_d", "msg_202");
+    });
+
+    it("sends text with the cited message and keeps the citation on retry", async () => {
+        await build("conv_d");
+        await waitFor(() => expect(current?.selected?.id).toBe("conv_d"));
+        const replyTarget: ReplyTarget = {
+            message_id: "msg_target",
+            author: { kind: "member", id: "user:leo", name: "Leo Mendes", participant_number: null },
+            kind: "text",
+            text: "Question",
+            duration_ms: null,
+            file_name: null,
+            protected: false,
+            thumbnail: null,
+        };
+        let rejectSend: (error: unknown) => void = () => undefined;
+        sendMock.mockImplementationOnce(
+            () =>
+                new Promise((_, reject) => {
+                    rejectSend = reject;
+                }),
+        );
+        let pending: Promise<boolean> = Promise.resolve(false);
+        await act(async () => {
+            pending = current!.send("Answer", replyTarget);
+        });
+        await waitFor(() => expect(current?.outgoing).toHaveLength(1));
+        expect(current?.outgoing[0]?.reply).toEqual(replyTarget);
+        expect(sendMock).toHaveBeenCalledWith("org_1", "conv_d", "Answer", "msg_target");
+        await act(async () => {
+            rejectSend(new Error("offline"));
+            await pending;
+        });
+        expect(current?.outgoing[0]?.status).toBe("failed");
+        expect(current?.outgoing[0]?.reply).toEqual(replyTarget);
+        const key = current!.outgoing[0]!.key;
+        sendMock.mockResolvedValueOnce(
+            message({
+                id: "msg_reply_sent",
+                author_id: "user:me",
+                author_name: "Marina Souza",
+                text: "Answer",
+                created_at: NOW + 9,
+            }),
+        );
+        await act(async () => {
+            current!.retryOutgoing(key);
+        });
+        await waitFor(() =>
+            expect(current?.messages.some((item) => item.id === "msg_reply_sent")).toBe(true),
+        );
+        expect(sendMock).toHaveBeenLastCalledWith("org_1", "conv_d", "Answer", "msg_target");
     });
 
     it("ignores replayed events and applies live internal messages after the baseline", async () => {

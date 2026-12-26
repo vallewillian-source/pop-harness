@@ -327,6 +327,7 @@ export function ConversationMessageItem({
                             conversationId={conversationId}
                             attachments={attachments}
                             innerWidth={bubbleInnerWidth}
+                            fillImageWidth={bubbleWidth !== null}
                             authorName={name === "" ? "—" : name}
                             timeLabel={formatTimelineTime(locale, message.created_at)}
                             caption={
@@ -344,6 +345,7 @@ export function ConversationMessageItem({
                                 conversationId={conversationId}
                                 attachments={attachments}
                                 innerWidth={bubbleInnerWidth}
+                                fillImageWidth={bubbleWidth !== null}
                                 authorName={name === "" ? "—" : name}
                                 timeLabel={formatTimelineTime(locale, message.created_at)}
                             />

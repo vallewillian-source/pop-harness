@@ -101,6 +101,39 @@ export function imageLayout({
     return { width: roundedWidth, height: roundedHeight, resizeMode };
 }
 
+export function fillImageLayout({
+    naturalWidth,
+    naturalHeight,
+    innerWidth,
+}: ImageLayoutInput): ImageLayout {
+    const widthValue = positiveNumber(innerWidth);
+    if (widthValue === null) return imageLayout({ naturalWidth, naturalHeight });
+    const width = Math.max(1, Math.round(widthValue));
+    const widthLimit = positiveNumber(naturalWidth);
+    const heightLimit = positiveNumber(naturalHeight);
+    if (widthLimit === null || heightLimit === null) {
+        const height = Math.min(
+            IMAGE_MAX_HEIGHT,
+            Math.max(IMAGE_MIN_HEIGHT, Math.round(width / IMAGE_SKELETON_RATIO)),
+        );
+        return { width, height, resizeMode: "contain" };
+    }
+    const ratio = widthLimit / heightLimit;
+    let height = width / ratio;
+    let resizeMode: ImageResizeMode = "contain";
+    if (height > IMAGE_MAX_HEIGHT) {
+        height = IMAGE_MAX_HEIGHT;
+        resizeMode = "cover";
+    }
+    if (height < IMAGE_MIN_HEIGHT) {
+        height = IMAGE_MIN_HEIGHT;
+        resizeMode = "cover";
+    }
+    const roundedHeight = Math.max(1, Math.round(height));
+    if (Math.abs(width / roundedHeight - ratio) > 0.01) resizeMode = "cover";
+    return { width, height: roundedHeight, resizeMode };
+}
+
 export function imageErrorLayout(innerWidth?: number | null): ImageErrorLayout {
     return { width: maxImageWidth(innerWidth), height: IMAGE_ERROR_HEIGHT };
 }

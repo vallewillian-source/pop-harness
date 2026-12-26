@@ -20,11 +20,13 @@ import { AudioAttachment } from "./AudioAttachment";
 import { ImageViewer } from "./ImageViewer";
 import { downloadAttachmentSource, useAttachmentSource } from "./attachmentSource";
 import {
+    IMAGE_ERROR_HEIGHT,
     IMAGE_GAP,
     IMAGE_MARGIN,
     IMAGE_RADIUS,
     cacheImageSize,
     dimensionsFromLoadEvent,
+    fillImageLayout,
     getCachedImageSize,
     imageErrorLayout,
     imageLayout,
@@ -46,6 +48,7 @@ export type AttachmentListProps = {
     conversationId: string;
     attachments: ConversationAttachment[];
     innerWidth?: number | null;
+    fillImageWidth?: boolean;
     authorName?: string;
     timeLabel?: string;
     caption?: ReactNode;
@@ -361,6 +364,7 @@ function ImageAttachmentItem({
     orgId,
     conversationId,
     availableWidth,
+    fillImageWidth,
     authorName,
     timeLabel,
     onWidth,
@@ -369,6 +373,7 @@ function ImageAttachmentItem({
     orgId: string;
     conversationId: string;
     availableWidth?: number;
+    fillImageWidth?: boolean;
     authorName?: string;
     timeLabel?: string;
     onWidth: (id: string, width: number) => void;
@@ -394,16 +399,32 @@ function ImageAttachmentItem({
     const name = attachment.name ?? translate("conversation.attachmentName");
     const failed = !validId || source.status === "error" || manualError;
     const sticker = isStickerAttachment(attachment);
-    const layout = sticker
+    const standardLayout = sticker
         ? stickerLayout(dimensions?.width, dimensions?.height, availableWidth)
         : imageLayout({
               naturalWidth: dimensions?.width,
               naturalHeight: dimensions?.height,
               innerWidth: availableWidth,
           });
-    const errorShape = sticker
+    const fillWidth =
+        !sticker &&
+        fillImageWidth === true &&
+        typeof availableWidth === "number" &&
+        availableWidth > standardLayout.width;
+    const layout = fillWidth
+        ? fillImageLayout({
+              naturalWidth: dimensions?.width,
+              naturalHeight: dimensions?.height,
+              innerWidth: availableWidth,
+          })
+        : standardLayout;
+    const standardErrorShape: { width: number; height: number } = sticker
         ? { width: Math.min(STICKER_MAX_SIZE, positiveNumber(availableWidth) ?? STICKER_MAX_SIZE), height: STICKER_MAX_SIZE }
         : imageErrorLayout(availableWidth);
+    const errorShape =
+        fillWidth && typeof availableWidth === "number"
+            ? { width: availableWidth, height: IMAGE_ERROR_HEIGHT }
+            : standardErrorShape;
     const width = failed ? errorShape.width : layout.width;
     const height = failed ? errorShape.height : layout.height;
     const readySource = source.status === "ready" && source.url !== null;
@@ -578,6 +599,7 @@ export function AttachmentList({
     conversationId,
     attachments,
     innerWidth,
+    fillImageWidth,
     authorName,
     timeLabel,
     caption,
@@ -686,6 +708,7 @@ export function AttachmentList({
                         orgId={orgId}
                         conversationId={conversationId}
                         availableWidth={availableWidth}
+                        fillImageWidth={fillImageWidth}
                         authorName={authorName}
                         timeLabel={timeLabel}
                         onWidth={reportWidth}
@@ -694,7 +717,12 @@ export function AttachmentList({
                 {caption === undefined ? null : (
                     <View
                         testID={`attachment-caption-${images[0]?.id ?? ""}`}
-                        style={{ width: captionWidth, maxWidth: "100%", minWidth: 0 }}
+                        style={{
+                            width: captionWidth,
+                            maxWidth: "100%",
+                            minWidth: 0,
+                            paddingHorizontal: spacing.md,
+                        }}
                     >
                         {caption}
                     </View>

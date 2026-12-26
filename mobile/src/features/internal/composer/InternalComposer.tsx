@@ -1,9 +1,10 @@
 import { useCallback, useRef } from "react";
 import { View } from "react-native";
 import { ConversationFileError, resolveMaxFileBytes } from "@console/api/conversationFiles";
+import type { ReplyTarget } from "@console/replies/types";
 import { useUiConfig } from "../../../core/uiConfig";
 import { useI18n } from "../../../i18n";
-import { useTheme } from "../../../theme";
+import { spacing, useTheme } from "../../../theme";
 import { MessageBar } from "../../messaging";
 import {
     AttachmentTray,
@@ -11,6 +12,7 @@ import {
     type AttachmentUploadHandler,
 } from "../../messaging/AttachmentTray";
 import { uploadInternalAttachment } from "../../messaging/attachmentUpload";
+import { ReplyBanner } from "../../conversation/reply/ReplyBanner";
 
 export type InternalComposerProps = {
     value: string;
@@ -23,6 +25,10 @@ export type InternalComposerProps = {
     orgId?: string;
     conversationId?: string;
     onUploadFile?: AttachmentUploadHandler;
+    replyTarget?: ReplyTarget | null;
+    onCancelReply?: () => void;
+    onReplyConsumed?: (messageId: string) => void;
+    currentMemberId?: string | null;
 };
 
 export function InternalComposer({
@@ -36,6 +42,10 @@ export function InternalComposer({
     orgId,
     conversationId,
     onUploadFile,
+    replyTarget = null,
+    onCancelReply,
+    onReplyConsumed,
+    currentMemberId = null,
 }: InternalComposerProps) {
     const { translate } = useI18n();
     const { tokens } = useTheme();
@@ -59,6 +69,7 @@ export function InternalComposer({
                 file: request.file,
                 clientMessageId: request.clientMessageId,
                 caption: request.caption,
+                replyToMessageId: request.replyToMessageId ?? null,
                 onProgress: request.onProgress,
                 signal: request.signal,
             });
@@ -70,6 +81,7 @@ export function InternalComposer({
         maxFileBytes,
         resetKey: `${orgId ?? ""}:${conversationId ?? ""}`,
         text: value,
+        replyToMessageId: replyTarget?.message_id ?? null,
         onUpload: upload,
         onSendText: (text) => {
             if (readOnly) return false;
@@ -79,6 +91,7 @@ export function InternalComposer({
         onTextConsumed: (sentText) => {
             if (valueRef.current.trim() === sentText.trim()) onChange("");
         },
+        onReplyConsumed,
     });
     const queueEmpty = queue.items.length === 0;
     const queueReady = !queueEmpty && queue.hasFiles && !queue.hasRejected;
@@ -104,6 +117,16 @@ export function InternalComposer({
     };
     return (
         <View style={{ backgroundColor: tokens.popSurfacePanel }}>
+            {!readOnly && replyTarget !== null ? (
+                <View style={{ paddingHorizontal: spacing.md, paddingTop: spacing.sm }}>
+                    <ReplyBanner
+                        testID="internal-composer-reply-banner"
+                        reply={replyTarget}
+                        currentMemberId={currentMemberId}
+                        onCancel={() => onCancelReply?.()}
+                    />
+                </View>
+            ) : null}
             <AttachmentTray
                 testID="internal-composer-tray"
                 items={queue.items}
@@ -133,6 +156,7 @@ export function InternalComposer({
                 error={error}
                 readOnly={readOnly}
                 readOnlyNotice={translate("internal.readOnly")}
+                focusRequest={replyTarget?.message_id ?? null}
             />
         </View>
     );

@@ -11,7 +11,7 @@ import {
     replyFixturesL,
     type ReplyCFixture,
 } from "@console/replies/fixtures";
-import { replySummary } from "@console/replies/replySummary";
+import { replyDurationSuffix, replySummary } from "@console/replies/replySummary";
 import { I18nProvider, setLocale, translate } from "../../../i18n";
 import { storage } from "../../../platform/storage";
 import {
@@ -52,7 +52,7 @@ const ICON_FRAGMENT: Record<string, string> = {
     gif: "M9 10H7a1.6",
     sticker: "M15 3H6a3",
     voice: "M12 3.5a3 3 0 0 0-3 3v5",
-    audio: "M4 10v4",
+    audio: "M9 18V5l11-2v13",
     document: "M14 3H7.5",
     lock: "M8 10V7",
     location: "M12 21s7-5.5",
@@ -206,7 +206,13 @@ describe("ReplyQuote", () => {
                 if (expected.duration === "") {
                     expect(duration).toBeNull();
                 } else {
-                    expect(duration?.props.children).toBe(` · ${expected.duration}`);
+                    expect(duration?.props.children).toBe(
+                        replyDurationSuffix({
+                            text: expected.text,
+                            label: expected.label,
+                            duration: expected.duration,
+                        }),
+                    );
                     expect(flattenedStyle(duration?.props.style)).toMatchObject({
                         fontFamily: fontFamilies.monoRegular,
                         fontSize: 11,
@@ -290,7 +296,7 @@ describe("ReplyQuote", () => {
             : [line.props.children];
         expect(children[0]).toBe(fixture.expect.text);
         expect(screen.getByTestId("reply-quote-duration").props.children).toBe(
-            ` · ${fixture.expect.duration}`,
+            ` ${fixture.expect.duration}`,
         );
     });
 
@@ -366,5 +372,38 @@ describe("ReplyQuote", () => {
                 summary: fixture.expect.text,
             }),
         );
+    });
+
+    it("writes the duration without a dot for C4, C7 and C8 unless there is a caption", async () => {
+        const fixtures = ["C4", "C7", "C8"].flatMap((rule) =>
+            replyFixturesC.filter((entry) => entry.rule === rule),
+        );
+        expect(fixtures).toHaveLength(4);
+        for (const fixture of fixtures) {
+            const view = await renderQuote(fixture.reply, { locale: "pt-BR" });
+            const duration = screen.getByTestId("reply-quote-duration");
+            const hasCaption = fixture.expect.text !== fixture.expect.label;
+            expect(duration.props.children).toBe(
+                hasCaption ? ` · ${fixture.expect.duration}` : ` ${fixture.expect.duration}`,
+            );
+            await view.unmount();
+        }
+        const captionFixture = replyFixturesC.find(
+            (entry) => entry.rule === "C4" && entry.reply.text === "Demonstração",
+        );
+        expect(captionFixture).toBeDefined();
+        if (captionFixture !== undefined) {
+            await renderQuote(captionFixture.reply, { locale: "pt-BR" });
+            expect(screen.getByTestId("reply-quote-duration").props.children).toBe(" · 0:18");
+        }
+    });
+
+    it("draws C8 audio with the musical note icon, not a waveform", async () => {
+        const fixture = replyFixturesC.find((entry) => entry.rule === "C8") as ReplyCFixture;
+        await renderQuote(fixture.reply, { locale: "pt-BR" });
+        const tree = JSON.stringify(screen.toJSON());
+        expect(screen.getByTestId("reply-quote-icon")).toBeTruthy();
+        expect(tree).toContain(ICON_FRAGMENT.audio);
+        expect(tree).not.toContain("M4 10v4");
     });
 });

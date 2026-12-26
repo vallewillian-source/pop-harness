@@ -4,6 +4,7 @@ const mockSessionState = { canWrite: true, role: "operator" };
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
 const mockResetInternalUnread = jest.fn();
+const mockClipboardSetString = jest.fn(async (_value: string) => true);
 let mockEvents: import("@console/api/events").OrgEvent[] = [];
 
 jest.mock("@console/platform", () =>
@@ -25,6 +26,9 @@ jest.mock("@console/api/structure", () => ({
 }));
 jest.mock("expo-document-picker", () => ({
     getDocumentAsync: jest.fn(),
+}));
+jest.mock("expo-clipboard", () => ({
+    setStringAsync: (value: string) => mockClipboardSetString(value),
 }));
 const mockUploadInternalAttachment = jest.fn();
 jest.mock("../../messaging/attachmentUpload", () => ({
@@ -79,6 +83,7 @@ import "../../../ui/testMocks";
 import type { ReactElement } from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import * as DocumentPicker from "expo-document-picker";
+import { FlatList } from "react-native";
 import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 import { ApiError } from "@console/api/client";
 import type { OrgEvent } from "@console/api/events";
@@ -90,7 +95,9 @@ import {
     sendInternalMessage,
 } from "@console/api/internalChat";
 import { listStructure } from "@console/api/structure";
-import { I18nProvider, setLocale } from "../../../i18n";
+import { clearComposerDraft } from "../../conversation/composer/composerState";
+import { LONG_PRESS_MS } from "../../conversation/reply/SwipeToReply";
+import { I18nProvider, setLocale, translate } from "../../../i18n";
 import { darkTokens, ThemeProvider } from "../../../theme";
 import { flattenedStyle, positiveBorderWidths } from "../../../ui/testStyles";
 import { InternalInboxProvider } from "../InternalInboxProvider";
@@ -168,6 +175,10 @@ async function build(conversationId: string, bottomInset?: number) {
 
 beforeEach(() => {
     setLocale("en-US");
+    clearComposerDraft("internal:conv_d");
+    clearComposerDraft("internal:conv_g");
+    mockClipboardSetString.mockReset();
+    mockClipboardSetString.mockResolvedValue(true);
     mockSessionState.canWrite = true;
     mockPush.mockReset();
     mockReplace.mockReset();
@@ -513,11 +524,731 @@ describe("InternalThreadScreen", () => {
         expect(screen.getByTestId("internal-thread-back")).toBeTruthy();
         await fireEvent.press(screen.getByTestId("internal-thread-back"));
         expect(mockReplace).toHaveBeenCalledWith("/orgs/org_1/internal");
-        failed.unmount();
+        await failed.unmount();
         mockReplace.mockReset();
         listConversationsMock.mockRejectedValueOnce(new ApiError(403, "forbidden", "no"));
         await build("conv_d");
         expect(await screen.findByTestId("internal-thread-denied")).toBeTruthy();
         expect(screen.getByTestId("internal-thread-back")).toBeTruthy();
     });
+
+    it("shows every media attachment and the quote inside the internal bubble without reactions", async () => {
+        const items = [
+            message({
+                id: "msg_img",
+                text: "",
+                created_at: NOW + 1,
+                can_reply: true,
+                attachments: [
+                    {
+                        id: "att_img",
+                        name: "etiqueta.png",
+                        mime: "image/png",
+                        size_bytes: 1200,
+                        url: null,
+                        kind: "image",
+                        media_state: "ready",
+                    },
+                ],
+            }),
+            message({
+                id: "msg_audio",
+                text: "",
+                created_at: NOW + 2,
+                can_reply: true,
+                attachments: [
+                    {
+                        id: "att_audio",
+                        name: "nota.ogg",
+                        mime: "audio/ogg",
+                        size_bytes: 1200,
+                        url: null,
+                        kind: "audio",
+                        media_state: "ready",
+                        voice: true,
+                        duration_ms: 32_000,
+                        transcription_status: "ok",
+                        transcription_text: "Oi, equipe.",
+                    },
+                ],
+            }),
+            message({
+                id: "msg_video",
+                text: "Video caption",
+                created_at: NOW + 3,
+                can_reply: true,
+                attachments: [
+                    {
+                        id: "att_vid",
+                        name: "demo.mp4",
+                        mime: "video/mp4",
+                        size_bytes: 4096,
+                        url: null,
+                        kind: "video",
+                        media_state: "ready",
+                    },
+                ],
+            }),
+            message({
+                id: "msg_doc",
+                text: "",
+                created_at: NOW + 4,
+                can_reply: true,
+                attachments: [
+                    {
+                        id: "att_doc",
+                        name: "pedido.pdf",
+                        mime: "application/pdf",
+                        size_bytes: 2048,
+                        url: null,
+                        kind: "document",
+                        media_state: "ready",
+                    },
+                ],
+            }),
+            message({
+                id: "msg_pending",
+                text: "",
+                created_at: NOW + 5,
+                can_reply: true,
+                attachments: [
+                    {
+                        id: "att_pending",
+                        name: "novo.pdf",
+                        mime: "application/pdf",
+                        size_bytes: 100,
+                        url: null,
+                        kind: "document",
+                        media_state: "pending",
+                    },
+                ],
+            }),
+            message({
+                id: "msg_own",
+                author_id: "user:me",
+                author_name: "Marina Souza",
+                text: "Pode reimprimir pela impressora 2.",
+                created_at: NOW + 6,
+                can_reply: true,
+                reply: {
+                    message_id: "msg_img",
+                    state: "linked",
+                    author: {
+                        kind: "member",
+                        id: "user:leo",
+                        name: "Leo Mendes",
+                        participant_number: null,
+                    },
+                    kind: "image",
+                    text: null,
+                    duration_ms: null,
+                    file_name: null,
+                    protected: false,
+                    thumbnail: { mime: "image/jpeg", data: "Zm9v" },
+                    delivery: null,
+                },
+            }),
+            message({
+                id: "msg_own_photo",
+                author_id: "user:me",
+                author_name: "Marina Souza",
+                text: "",
+                created_at: NOW + 7,
+                can_reply: true,
+                attachments: [
+                    {
+                        id: "att_photo2",
+                        name: "foto.png",
+                        mime: "image/png",
+                        size_bytes: 2048,
+                        url: null,
+                        kind: "image",
+                        media_state: "ready",
+                    },
+                ],
+                reply: {
+                    message_id: "msg_img",
+                    state: "linked",
+                    author: {
+                        kind: "member",
+                        id: "user:leo",
+                        name: "Leo Mendes",
+                        participant_number: null,
+                    },
+                    kind: "image",
+                    text: "É esta aqui?",
+                    duration_ms: null,
+                    file_name: null,
+                    protected: false,
+                    thumbnail: { mime: "image/jpeg", data: "Zm9v" },
+                    delivery: null,
+                },
+            }),
+        ];
+        listMessagesMock.mockResolvedValue({ items, next_cursor: null });
+        await build("conv_d");
+        await waitFor(() =>
+            expect(screen.getByText("Pode reimprimir pela impressora 2.")).toBeTruthy(),
+        );
+        expect(
+            hasAncestor(
+                screen.getByTestId("attachment-image-card-att_img"),
+                "internal-message-msg_img",
+            ),
+        ).toBe(true);
+        expect(screen.getByTestId("attachment-audio-att_audio")).toBeTruthy();
+        expect(screen.getByTestId("attachment-file-att_vid")).toBeTruthy();
+        expect(screen.getByTestId("attachment-file-att_doc")).toBeTruthy();
+        expect(screen.getByTestId("attachment-pending-att_pending")).toBeTruthy();
+        const quote = screen.getByTestId("internal-message-quote-msg_own");
+        expect(hasAncestor(quote, "internal-message-msg_own")).toBe(true);
+        expect(quote.props.accessibilityLabel).toBe(
+            "In reply to Leo Mendes: Photo. Go to the original message",
+        );
+        expect(screen.getByTestId("internal-message-quote-msg_own-thumbnail")).toBeTruthy();
+        const photoQuote = screen.getByTestId("internal-message-quote-msg_own_photo");
+        expect(flattenedStyle(photoQuote.props.style)).toMatchObject({
+            marginLeft: 4,
+            marginRight: 4,
+            marginBottom: 2,
+        });
+        expect(
+            flattenedStyle(
+                screen.getByTestId("attachment-image-card-att_photo2").props.style,
+            ).width,
+        ).toBe(240);
+        expect(allTestIds().some((id) => id.startsWith("reaction-pill"))).toBe(false);
+    });
+
+    it("keeps colleagues on the left and you on the right in a group conversation", async () => {
+        listConversationsMock.mockResolvedValue({ items: [GROUP], next_cursor: null });
+        const items = [
+            message({
+                id: "g1",
+                text: "Quem abre a loja?",
+                created_at: NOW + 1,
+                can_reply: true,
+            }),
+            message({
+                id: "g2",
+                author_id: "user:bia",
+                author_name: "Bia Costa",
+                text: "Eu abro.",
+                created_at: NOW + 2,
+                can_reply: true,
+                reply: {
+                    message_id: "g1",
+                    state: "linked",
+                    author: {
+                        kind: "member",
+                        id: "user:leo",
+                        name: "Leo Mendes",
+                        participant_number: null,
+                    },
+                    kind: "text",
+                    text: "Quem abre a loja?",
+                    duration_ms: null,
+                    file_name: null,
+                    protected: false,
+                    thumbnail: null,
+                    delivery: null,
+                },
+            }),
+            message({
+                id: "g3",
+                author_id: "user:me",
+                author_name: "Marina Souza",
+                text: "E eu fecho 👍",
+                created_at: NOW + 3,
+                can_reply: true,
+                reply: {
+                    message_id: "g2",
+                    state: "linked",
+                    author: {
+                        kind: "member",
+                        id: "user:bia",
+                        name: "Bia Costa",
+                        participant_number: null,
+                    },
+                    kind: "text",
+                    text: "Eu abro.",
+                    duration_ms: null,
+                    file_name: null,
+                    protected: false,
+                    thumbnail: null,
+                    delivery: null,
+                },
+            }),
+            message({
+                id: "g4",
+                author_id: "user:me",
+                author_name: "Marina Souza",
+                text: "Combinado.",
+                created_at: NOW + 4,
+                can_reply: true,
+                reply: {
+                    message_id: "g3",
+                    state: "linked",
+                    author: {
+                        kind: "member",
+                        id: "user:me",
+                        name: "Marina Souza",
+                        participant_number: null,
+                    },
+                    kind: "text",
+                    text: "E eu fecho 👍",
+                    duration_ms: null,
+                    file_name: null,
+                    protected: false,
+                    thumbnail: null,
+                    delivery: null,
+                },
+            }),
+        ];
+        listMessagesMock.mockResolvedValue({ items, next_cursor: null });
+        await build("conv_g");
+        await waitFor(() => expect(screen.getByText("Combinado.")).toBeTruthy());
+        expect(
+            flattenedStyle(screen.getByTestId("internal-message-row-g1").props.style)
+                .justifyContent,
+        ).toBe("flex-start");
+        expect(
+            flattenedStyle(screen.getByTestId("internal-message-row-g3").props.style)
+                .justifyContent,
+        ).toBe("flex-end");
+        expect(
+            screen.getByTestId("internal-message-quote-g2").props.accessibilityLabel,
+        ).toBe("In reply to Leo Mendes: Quem abre a loja?. Go to the original message");
+        expect(
+            screen.getByTestId("internal-message-quote-g3").props.accessibilityLabel,
+        ).toBe("In reply to Bia Costa: Eu abro.. Go to the original message");
+        expect(
+            screen.getByTestId("internal-message-quote-g4").props.accessibilityLabel,
+        ).toBe("In reply to You: E eu fecho 👍. Go to the original message");
+    });
+
+    it("replies by swipe and sheet, copies text and sends quoting the original", async () => {
+        const origin = message({
+            id: "msg_origin",
+            text: "Question for the team",
+            created_at: NOW + 1,
+            can_reply: true,
+        });
+        const replied = message({
+            id: "msg_sent",
+            author_id: "user:me",
+            author_name: "Marina Souza",
+            text: "Answer text",
+            created_at: NOW + 9,
+            can_reply: true,
+            reply: {
+                message_id: "msg_origin",
+                state: "linked",
+                author: {
+                    kind: "member",
+                    id: "user:leo",
+                    name: "Leo Mendes",
+                    participant_number: null,
+                },
+                kind: "text",
+                text: "Question for the team",
+                duration_ms: null,
+                file_name: null,
+                protected: false,
+                thumbnail: null,
+                delivery: null,
+            },
+        });
+        listMessagesMock.mockResolvedValue({ items: [origin], next_cursor: null });
+        await build("conv_d");
+        await waitFor(() => expect(screen.getByText("Question for the team")).toBeTruthy());
+        const bubble = screen.getByTestId("internal-message-msg_origin");
+        expect(bubble.props.accessibilityActions).toEqual([{ name: "reply", label: "Reply" }]);
+        await act(async () => {
+            bubble.props.onAccessibilityAction({ nativeEvent: { actionName: "reply" } });
+        });
+        expect(screen.getByTestId("internal-composer-reply-banner")).toBeTruthy();
+        expect(
+            screen.getByTestId("internal-composer-reply-banner-quote").props.accessibilityLabel,
+        ).toBe("In reply to Leo Mendes: Question for the team. Go to the original message");
+        await fireEvent.press(screen.getByTestId("internal-composer-reply-banner-cancel"));
+        expect(screen.queryByTestId("internal-composer-reply-banner")).toBeNull();
+
+        await swipeMessage("msg_origin");
+        expect(screen.getByTestId("internal-composer-reply-banner")).toBeTruthy();
+        await fireEvent.changeText(screen.getByTestId("internal-composer-input"), "Answer text");
+        await fireEvent.press(screen.getByTestId("internal-composer-reply-banner-cancel"));
+        expect(screen.queryByTestId("internal-composer-reply-banner")).toBeNull();
+        expect(screen.getByTestId("internal-composer-input").props.value).toBe("Answer text");
+
+        await longPressMessage("msg_origin");
+        expect(screen.getByTestId("message-sheet")).toBeTruthy();
+        expect(screen.getByTestId("message-sheet-reply")).toBeTruthy();
+        await fireEvent.press(screen.getByTestId("message-sheet-copy"));
+        expect(mockClipboardSetString).toHaveBeenCalledWith("Question for the team");
+        expect(screen.queryByTestId("message-sheet")).toBeNull();
+        expect(screen.queryByTestId("internal-composer-reply-banner")).toBeNull();
+
+        await longPressMessage("msg_origin");
+        await fireEvent.press(screen.getByTestId("message-sheet-reply"));
+        expect(screen.queryByTestId("message-sheet")).toBeNull();
+        expect(screen.getByTestId("internal-composer-reply-banner")).toBeTruthy();
+
+        let resolveSend: (value: unknown) => void = () => undefined;
+        sendMock.mockImplementationOnce(
+            () =>
+                new Promise((resolve) => {
+                    resolveSend = resolve;
+                }),
+        );
+        await fireEvent.press(screen.getByTestId("internal-send"));
+        await waitFor(() =>
+            expect(screen.getByTestId("internal-outgoing-out:0")).toBeTruthy(),
+        );
+        expect(screen.getByTestId("internal-outgoing-quote-out:0")).toBeTruthy();
+        expect(
+            screen.getByTestId("internal-outgoing-quote-out:0").props.accessibilityLabel,
+        ).toBe("In reply to Leo Mendes: Question for the team. Go to the original message");
+        expect(sendMock).toHaveBeenCalledWith(
+            "org_1",
+            "conv_d",
+            "Answer text",
+            "msg_origin",
+        );
+        await act(async () => {
+            resolveSend(replied);
+        });
+        await waitFor(() =>
+            expect(screen.getByTestId("internal-message-msg_sent")).toBeTruthy(),
+        );
+        expect(screen.queryByTestId("internal-composer-reply-banner")).toBeNull();
+        expect(screen.getByTestId("internal-composer-input").props.value).toBe("");
+    });
+
+    it("jumps from the internal quote to the original and warns when it is gone", async () => {
+        const scroll = spyFlatListScroll();
+        try {
+            const items = [
+                message({
+                    id: "msg_orig",
+                    text: "Original question",
+                    created_at: NOW + 1,
+                    can_reply: true,
+                }),
+                message({
+                    id: "msg_reply",
+                    author_id: "user:me",
+                    author_name: "Marina Souza",
+                    text: "Reply with quote",
+                    created_at: NOW + 2,
+                    can_reply: true,
+                    reply: {
+                        message_id: "msg_orig",
+                        state: "linked",
+                        author: {
+                            kind: "member",
+                            id: "user:leo",
+                            name: "Leo Mendes",
+                            participant_number: null,
+                        },
+                        kind: "text",
+                        text: "Original question",
+                        duration_ms: null,
+                        file_name: null,
+                        protected: false,
+                        thumbnail: null,
+                        delivery: null,
+                    },
+                }),
+                message({
+                    id: "msg_gone",
+                    author_id: "user:me",
+                    author_name: "Marina Souza",
+                    text: "Reply to gone",
+                    created_at: NOW + 3,
+                    can_reply: true,
+                    reply: {
+                        message_id: null,
+                        state: "missing",
+                        author: {
+                            kind: "member",
+                            id: "user:leo",
+                            name: "Leo Mendes",
+                            participant_number: null,
+                        },
+                        kind: "text",
+                        text: "Gone",
+                        duration_ms: null,
+                        file_name: null,
+                        protected: false,
+                        thumbnail: null,
+                        delivery: null,
+                    },
+                }),
+            ];
+            listMessagesMock.mockResolvedValue({ items, next_cursor: null });
+            await build("conv_d");
+            await waitFor(() => expect(screen.getByText("Reply to gone")).toBeTruthy());
+            const data = screen.getByTestId("internal-thread-timeline").props.data as Array<{
+                kind: string;
+                message?: { id: string };
+            }>;
+            const index = data.findIndex(
+                (row) => row.kind === "message" && row.message?.id === "msg_orig",
+            );
+            expect(index).toBeGreaterThanOrEqual(0);
+            await fireEvent.press(screen.getByTestId("internal-message-quote-msg_reply"));
+            expect(scroll.scrollToIndex).toHaveBeenCalledWith({
+                index,
+                animated: true,
+                viewPosition: 0.5,
+            });
+            const highlight = screen.getByTestId("internal-message-highlight-msg_orig");
+            expect(flattenedStyle(highlight.props.style)).toMatchObject({
+                position: "absolute",
+                top: -6,
+                bottom: -6,
+                left: -8,
+                right: -8,
+                borderRadius: 14,
+                backgroundColor: darkTokens.popAccentSoft,
+            });
+            await fireEvent.press(screen.getByTestId("internal-message-quote-msg_gone"));
+            expect(screen.getByTestId("internal-reply-notice")).toBeTruthy();
+            expect(screen.getByText(translate("conversation.reply.missing"))).toBeTruthy();
+        } finally {
+            scroll.scrollToIndex.mockRestore();
+            scroll.scrollToOffset.mockRestore();
+        }
+    });
+
+    it("keeps the draft and the reply per conversation when switching", async () => {
+        listConversationsMock.mockResolvedValue({ items: [DIRECT, GROUP], next_cursor: null });
+        listMessagesMock.mockImplementation(async (_org: string, id: string, cursor: string | null) => {
+            if (cursor !== null) return { items: [], next_cursor: null };
+            if (id === "conv_d") {
+                return {
+                    items: [
+                        message({
+                            id: "msg_d1",
+                            text: "Question for Leo",
+                            created_at: NOW + 1,
+                            can_reply: true,
+                        }),
+                    ],
+                    next_cursor: null,
+                };
+            }
+            return {
+                items: [
+                    message({
+                        id: "msg_g1",
+                        conversation_id: "conv_g",
+                        author_id: "user:bia",
+                        author_name: "Bia Costa",
+                        text: "Hello group",
+                        created_at: NOW + 2,
+                        can_reply: true,
+                    }),
+                ],
+                next_cursor: null,
+            };
+        });
+        const view = await build("conv_d");
+        await waitFor(() => expect(screen.getByText("Question for Leo")).toBeTruthy());
+        await swipeMessage("msg_d1");
+        await fireEvent.changeText(screen.getByTestId("internal-composer-input"), "Draft for Leo");
+        expect(screen.getByTestId("internal-composer-reply-banner")).toBeTruthy();
+
+        await view.rerender(wrap("conv_g"));
+        await waitFor(() => expect(screen.getByText("Hello group")).toBeTruthy());
+        expect(screen.getByTestId("internal-composer-input").props.value).toBe("");
+        expect(screen.queryByTestId("internal-composer-reply-banner")).toBeNull();
+        await fireEvent.changeText(screen.getByTestId("internal-composer-input"), "Draft for group");
+        await swipeMessage("msg_g1");
+        expect(
+            screen.getByTestId("internal-composer-reply-banner-quote").props.accessibilityLabel,
+        ).toBe("In reply to Bia Costa: Hello group. Go to the original message");
+
+        await view.rerender(wrap("conv_d"));
+        await waitFor(() =>
+            expect(screen.getByTestId("internal-message-msg_d1")).toBeTruthy(),
+        );
+        await waitFor(() =>
+            expect(screen.getByTestId("internal-composer-input").props.value).toBe(
+                "Draft for Leo",
+            ),
+        );
+        expect(
+            screen.getByTestId("internal-composer-reply-banner-quote").props.accessibilityLabel,
+        ).toBe("In reply to Leo Mendes: Question for Leo. Go to the original message");
+    });
+
+    it("uploads internal files citing the original only on the first file", async () => {
+        listMessagesMock.mockResolvedValue({
+            items: [
+                message({
+                    id: "msg_orig",
+                    text: "Original file request",
+                    created_at: NOW + 1,
+                    can_reply: true,
+                }),
+            ],
+            next_cursor: null,
+        });
+        getDocumentAsync.mockResolvedValue({
+            canceled: false,
+            assets: [
+                {
+                    name: "one.pdf",
+                    size: 1024,
+                    mimeType: "application/pdf",
+                    uri: "content://documents/one.pdf",
+                    lastModified: 1,
+                },
+                {
+                    name: "two.pdf",
+                    size: 2048,
+                    mimeType: "application/pdf",
+                    uri: "content://documents/two.pdf",
+                    lastModified: 2,
+                },
+            ],
+        });
+        mockUploadInternalAttachment
+            .mockResolvedValueOnce(
+                message({
+                    id: "int_file_1",
+                    author_id: "user:me",
+                    author_name: "Marina Souza",
+                    text: "Caption",
+                    created_at: NOW + 10,
+                }),
+            )
+            .mockResolvedValueOnce(
+                message({
+                    id: "int_file_2",
+                    author_id: "user:me",
+                    author_name: "Marina Souza",
+                    text: "",
+                    created_at: NOW + 11,
+                }),
+            );
+        await build("conv_d");
+        await waitFor(() =>
+            expect(screen.getByText("Original file request")).toBeTruthy(),
+        );
+        await swipeMessage("msg_orig");
+        await fireEvent.changeText(screen.getByTestId("internal-composer-input"), "Caption");
+        await fireEvent.press(screen.getByTestId("internal-composer-attach"));
+        await waitFor(() => expect(screen.getByText("one.pdf")).toBeTruthy());
+        expect(screen.getByText("two.pdf")).toBeTruthy();
+        await fireEvent.press(screen.getByTestId("internal-send"));
+        await waitFor(() => expect(mockUploadInternalAttachment).toHaveBeenCalledTimes(2));
+        expect(mockUploadInternalAttachment.mock.calls[0]?.[0]).toMatchObject({
+            file: expect.objectContaining({ name: "one.pdf" }),
+            replyToMessageId: "msg_orig",
+            caption: "Caption",
+        });
+        expect(mockUploadInternalAttachment.mock.calls[1]?.[0]).toMatchObject({
+            file: expect.objectContaining({ name: "two.pdf" }),
+            replyToMessageId: null,
+            caption: "",
+        });
+        await waitFor(() =>
+            expect(screen.getByTestId("internal-message-int_file_2")).toBeTruthy(),
+        );
+        expect(screen.queryByTestId("internal-composer-reply-banner")).toBeNull();
+        expect(screen.getByTestId("internal-composer-input").props.value).toBe("");
+    });
+
+    it("offers copy text without reply when the server omits can_reply", async () => {
+        listMessagesMock.mockResolvedValue({
+            items: [message({ id: "msg_legacy", text: "Legacy internal text" })],
+            next_cursor: null,
+        });
+        await build("conv_d");
+        await waitFor(() => expect(screen.getByText("Legacy internal text")).toBeTruthy());
+        const bubble = screen.getByTestId("internal-message-msg_legacy");
+        expect(bubble.props.accessibilityActions).toBeUndefined();
+        await longPressMessage("msg_legacy");
+        expect(screen.getByTestId("message-sheet-copy")).toBeTruthy();
+        expect(screen.queryByTestId("message-sheet-reply")).toBeNull();
+        await fireEvent.press(screen.getByTestId("message-sheet-copy"));
+        expect(mockClipboardSetString).toHaveBeenCalledWith("Legacy internal text");
+        expect(screen.queryByTestId("internal-composer-reply-banner")).toBeNull();
+    });
 });
+
+function replyTouchEvent(pageX: number, pageY: number) {
+    const point = {
+        pageX,
+        pageY,
+        identifier: 1,
+        target: 1,
+        timestamp: 1,
+        locationX: pageX,
+        locationY: pageY,
+    };
+    return {
+        nativeEvent: { pageX, pageY, touches: [point], changedTouches: [point] },
+    } as never;
+}
+
+async function longPressMessage(messageId: string) {
+    const swipe = screen.getByTestId(`internal-message-swipe-${messageId}`);
+    await act(async () => {
+        swipe.props.onStartShouldSetResponderCapture(replyTouchEvent(100, 300));
+        await new Promise((resolve) => setTimeout(resolve, LONG_PRESS_MS + 40));
+    });
+}
+
+async function swipeMessage(messageId: string) {
+    const swipe = screen.getByTestId(`internal-message-swipe-${messageId}`);
+    await act(async () => {
+        swipe.props.onStartShouldSetResponderCapture(replyTouchEvent(100, 300));
+        expect(swipe.props.onMoveShouldSetResponder(replyTouchEvent(113, 300))).toBe(true);
+        swipe.props.onResponderGrant();
+        swipe.props.onResponderMove(replyTouchEvent(168, 300));
+        swipe.props.onResponderRelease();
+    });
+}
+
+function allTestIds(): string[] {
+    const ids: string[] = [];
+    const walk = (node: unknown): void => {
+        if (Array.isArray(node)) {
+            node.forEach(walk);
+            return;
+        }
+        if (node === null || typeof node !== "object") return;
+        const record = node as { props?: { testID?: unknown }; children?: unknown };
+        if (typeof record.props?.testID === "string") ids.push(record.props.testID);
+        if (record.children !== undefined) walk(record.children);
+    };
+    walk(screen.toJSON());
+    return ids;
+}
+
+function hasAncestor(node: { parent: unknown } | null, testID: string): boolean {
+    let current = node as { parent: unknown; props?: { testID?: unknown } } | null;
+    while (current !== null && current !== undefined) {
+        if (current.props?.testID === testID) return true;
+        current = current.parent as { parent: unknown; props?: { testID?: unknown } } | null;
+    }
+    return false;
+}
+
+function spyFlatListScroll() {
+    const prototype = FlatList.prototype as unknown as {
+        scrollToIndex: () => void;
+        scrollToOffset: () => void;
+    };
+    const scrollToIndex = jest
+        .spyOn(prototype, "scrollToIndex")
+        .mockImplementation(() => undefined);
+    const scrollToOffset = jest
+        .spyOn(prototype, "scrollToOffset")
+        .mockImplementation(() => undefined);
+    return { scrollToIndex, scrollToOffset };
+}

@@ -34,6 +34,7 @@ import { listStructure } from "@console/api/structure";
 import type { InboxLastMessageMedia } from "@console/api/inbox";
 import { messagePreviewText } from "@console/media/mediaText";
 import { useInternalReadMarker } from "@console/components/inbox/useReadMarker";
+import type { ReplyTarget } from "@console/replies/types";
 import {
     actorIdForUserId,
     conversationTitle,
@@ -61,6 +62,10 @@ import { useSession } from "../../session";
 import { useOrgEventsContext, type OrgEventsContextValue } from "../../shell";
 
 const MANAGER_ROLES = new Set(["manager", "admin", "owner"]);
+
+export const INTERNAL_MESSAGE_LIMIT = 2000;
+
+type LoadMode = "replace" | "merge" | "after";
 
 function internalMessageMedia(
     message: InternalMessage,
@@ -104,6 +109,7 @@ export type InternalOutgoingMessage = {
     authorId: string | null;
     authorName: string;
     status: "sending" | "failed";
+    reply: ReplyTarget | null;
 };
 
 export type InternalInboxContextValue = {
@@ -135,7 +141,7 @@ export type InternalInboxContextValue = {
     reloadMessages: () => void;
     sending: boolean;
     sendError: string | null;
-    send: (text: string) => Promise<boolean>;
+    send: (text: string, reply?: ReplyTarget | null) => Promise<boolean>;
     retryOutgoing: (key: string) => void;
     markingRead: boolean;
     readError: string | null;
@@ -264,6 +270,25 @@ export function InternalInboxProvider({
     outgoingRef.current = outgoing;
     const outgoingSeqRef = useRef(0);
     const sendingRef = useRef(false);
+    const messagesRef = useRef<InternalMessage[]>([]);
+    const messagesScopeRef = useRef("");
+    const messagesSeqRef = useRef(0);
+    const messagesInitialLoadingRef = useRef(false);
+    const queuedMessagesRefreshRef = useRef<{ id: string; mode: "merge" | "after" } | null>(
+        null,
+    );
+    const loadMessagesRef = useRef<(id: string, mode: LoadMode) => Promise<void>>(
+        async () => undefined,
+    );
+    const commitMessages = useCallback(
+        (next: InternalMessage[] | ((previous: InternalMessage[]) => InternalMessage[])) => {
+            const value =
+                typeof next === "function" ? next(messagesRef.current) : next;
+            messagesRef.current = value;
+            setMessages(value);
+        },
+        [],
+    );
 
     const newestMessageId =
         messages.length === 0 ? null : (messages[messages.length - 1]?.id ?? null);
@@ -446,55 +471,152 @@ export function InternalInboxProvider({
         };
     }, [orgId]);
 
+    const applyPreview = useCallback(
+        (id: string, messagesNow: readonly InternalMessage[]) => {
+            const preview = previewFromMessages(messagesNow);
+            const last = messagesNow[messagesNow.length - 1];
+            if (preview === null || last === undefined) return;
+            setThreadPreviews((previous) => ({
+                ...previous,
+                [id]: {
+                    ...preview,
+                    text: messagePreviewText(
+                        {
+                            text: last.text,
+                            media: internalMessageMedia(last),
+                        },
+                        locale,
+                    ),
+                },
+            }));
+        },
+        [locale],
+    );
+
     const loadMessages = useCallback(
-        async (id: string, silent: boolean) => {
-            if (!silent) {
-                setMessages([]);
+        async (id: string, mode: LoadMode) => {
+            if (mode !== "replace") {
+                if (messagesInitialLoadingRef.current && messagesScopeRef.current === id) {
+                    const queued = queuedMessagesRefreshRef.current;
+                    queuedMessagesRefreshRef.current = {
+                        id,
+                        mode:
+                            queued?.id === id && queued.mode === "merge"
+                                ? "merge"
+                                : mode === "merge"
+                                  ? "merge"
+                                  : "after",
+                    };
+                    return;
+                }
+                if (messagesScopeRef.current !== id) return;
+            }
+            const seq = messagesSeqRef.current + 1;
+            messagesSeqRef.current = seq;
+            if (mode === "replace") {
+                messagesScopeRef.current = id;
+                messagesInitialLoadingRef.current = true;
+                queuedMessagesRefreshRef.current = null;
+                commitMessages([]);
                 setMessagesLoading(true);
                 setMessagesFailed(false);
+                setMessagesLoaded(false);
             }
             try {
-                const page = await listInternalMessages(orgId, id);
-                if (selectedIdRef.current !== id) return;
-                setMessages(page.items);
-                setMessagesLoaded(true);
-                setMessageNames((previous) => namesFromMessages(previous, page.items));
-                const preview = previewFromMessages(page.items);
-                const last = page.items[page.items.length - 1];
-                if (preview !== null && last !== undefined) {
-                    setThreadPreviews((previous) => ({
-                        ...previous,
-                        [id]: {
-                            ...preview,
-                            text: messagePreviewText(
-                                {
-                                    text: last.text,
-                                    media: internalMessageMedia(last),
-                                },
-                                locale,
-                            ),
-                        },
-                    }));
+                if (mode === "after" && messagesRef.current.length > 0) {
+                    const last = messagesRef.current[messagesRef.current.length - 1];
+                    if (last !== undefined) {
+                        let collected: InternalMessage[] = [];
+                        let cursor: string | null = last.id;
+                        for (;;) {
+                            const page = await listInternalMessages(orgId, id, cursor);
+                            if (
+                                selectedIdRef.current !== id ||
+                                messagesSeqRef.current !== seq
+                            ) {
+                                return;
+                            }
+                            collected = mergeMessages(collected, page.items);
+                            cursor = page.next_cursor;
+                            if (cursor === null) break;
+                        }
+                        if (
+                            selectedIdRef.current !== id ||
+                            messagesSeqRef.current !== seq
+                        ) {
+                            return;
+                        }
+                        if (collected.length > 0) {
+                            commitMessages((previous) => mergeMessages(previous, collected));
+                            setMessageNames((previous) =>
+                                namesFromMessages(previous, collected),
+                            );
+                            applyPreview(id, messagesRef.current);
+                        }
+                        setMessagesLoaded(true);
+                        setMessagesFailed(false);
+                        setPending((previous) => withoutKey(previous, id));
+                        return;
+                    }
                 }
+                let collected: InternalMessage[] = [];
+                let cursor: string | null = null;
+                let page = await listInternalMessages(orgId, id, cursor);
+                if (selectedIdRef.current !== id || messagesSeqRef.current !== seq) return;
+                collected = mergeMessages(collected, page.items);
+                cursor = page.next_cursor;
+                while (cursor !== null && collected.length < INTERNAL_MESSAGE_LIMIT) {
+                    page = await listInternalMessages(orgId, id, cursor);
+                    if (
+                        selectedIdRef.current !== id ||
+                        messagesSeqRef.current !== seq
+                    ) {
+                        return;
+                    }
+                    collected = mergeMessages(collected, page.items);
+                    cursor = page.next_cursor;
+                }
+                if (selectedIdRef.current !== id || messagesSeqRef.current !== seq) return;
+                if (mode === "replace") {
+                    commitMessages(collected);
+                } else {
+                    commitMessages((previous) => mergeMessages(previous, collected));
+                }
+                setMessagesLoaded(true);
+                setMessageNames((previous) => namesFromMessages(previous, collected));
+                applyPreview(id, messagesRef.current);
                 setPending((previous) => withoutKey(previous, id));
                 setMessagesFailed(false);
             } catch {
-                if (selectedIdRef.current !== id) return;
-                if (!silent) {
-                    setMessages([]);
+                if (selectedIdRef.current !== id || messagesSeqRef.current !== seq) return;
+                if (mode === "replace") {
+                    commitMessages([]);
                     setMessagesFailed(true);
+                    setMessagesLoaded(false);
                 }
-                setMessagesLoaded(false);
             } finally {
-                if (!silent && selectedIdRef.current === id) setMessagesLoading(false);
+                if (mode === "replace" && messagesSeqRef.current === seq) {
+                    messagesInitialLoadingRef.current = false;
+                    if (selectedIdRef.current === id) setMessagesLoading(false);
+                    const queued = queuedMessagesRefreshRef.current;
+                    queuedMessagesRefreshRef.current = null;
+                    if (queued !== null && queued.id === id) {
+                        void loadMessagesRef.current(id, queued.mode);
+                    }
+                }
             }
         },
-        [orgId, locale],
+        [applyPreview, commitMessages, orgId],
     );
+    loadMessagesRef.current = loadMessages;
 
     useEffect(() => {
         if (selectedId === null) {
-            setMessages([]);
+            messagesScopeRef.current = "";
+            messagesInitialLoadingRef.current = false;
+            queuedMessagesRefreshRef.current = null;
+            messagesSeqRef.current += 1;
+            commitMessages([]);
             setMessagesFailed(false);
             setMessagesLoaded(false);
             setMessagesLoading(false);
@@ -506,8 +628,8 @@ export function InternalInboxProvider({
         setUnread((previous) => withoutKey(previous, selectedId));
         setSendError(null);
         setReadError(null);
-        void loadMessages(selectedId, false);
-    }, [selectedId, loadMessages, messagesToken]);
+        void loadMessages(selectedId, "replace");
+    }, [selectedId, loadMessages, messagesToken, commitMessages]);
 
     useEffect(() => {
         setOutgoing([]);
@@ -554,7 +676,7 @@ export function InternalInboxProvider({
 
         if (event.kind === ORG_EVENT_MESSAGE_UPDATED) {
             if (selectedIdRef.current === id) {
-                void loadMessages(id, true);
+                void loadMessages(id, "merge");
             } else {
                 scheduleListRefresh();
             }
@@ -567,7 +689,7 @@ export function InternalInboxProvider({
                 unreadAfterInternalMessage(previous, event, selectedIdRef.current, selfId),
             );
             if (selectedIdRef.current === id) {
-                void loadMessages(id, true);
+                void loadMessages(id, "after");
             } else {
                 setPending((previous) => (previous[id] ? previous : { ...previous, [id]: true }));
             }
@@ -628,7 +750,9 @@ export function InternalInboxProvider({
         generationRef.current = orgEvents.openGeneration;
         if (!baselineReadyRef.current) return;
         void loadConversations(true);
-        if (selectedIdRef.current !== null) void loadMessages(selectedIdRef.current, true);
+        if (selectedIdRef.current !== null) {
+            void loadMessages(selectedIdRef.current, "merge");
+        }
     }, [orgEvents.openGeneration, loadConversations, loadMessages]);
 
     const applyConversation = (updated: InternalConversation) => {
@@ -640,9 +764,22 @@ export function InternalInboxProvider({
     };
 
     const deliver = useCallback(
-        async (key: string, conversationId: string, text: string): Promise<boolean> => {
+        async (
+            key: string,
+            conversationId: string,
+            text: string,
+            reply: ReplyTarget | null,
+        ): Promise<boolean> => {
             try {
-                const message = await sendInternalMessage(orgId, conversationId, text);
+                const message =
+                    reply === null
+                        ? await sendInternalMessage(orgId, conversationId, text)
+                        : await sendInternalMessage(
+                              orgId,
+                              conversationId,
+                              text,
+                              reply.message_id,
+                          );
                 setOutgoing((previous) => previous.filter((item) => item.key !== key));
                 setMessageNames((previous) => namesFromMessages(previous, [message]));
                 setThreadPreviews((previous) => ({
@@ -676,7 +813,7 @@ export function InternalInboxProvider({
                     ),
                 );
                 if (selectedIdRef.current === conversationId) {
-                    setMessages((previous) => mergeMessages(previous, [message]));
+                    commitMessages((previous) => mergeMessages(previous, [message]));
                 }
                 setSendError(null);
                 return true;
@@ -690,10 +827,13 @@ export function InternalInboxProvider({
                 return false;
             }
         },
-        [orgId, t],
+        [commitMessages, orgId, t],
     );
 
-    const send = async (text: string): Promise<boolean> => {
+    const send = async (
+        text: string,
+        reply: ReplyTarget | null = null,
+    ): Promise<boolean> => {
         if (selectedId === null || !canWrite || sendingRef.current) return false;
         const clean = text.trim();
         if (clean === "") return false;
@@ -708,11 +848,12 @@ export function InternalInboxProvider({
             authorId: selfId,
             authorName: selfName,
             status: "sending",
+            reply,
         };
         setOutgoing((previous) => [...previous, item]);
         setSendError(null);
         try {
-            return await deliver(key, selectedId, clean);
+            return await deliver(key, selectedId, clean, reply);
         } finally {
             sendingRef.current = false;
         }
@@ -730,7 +871,7 @@ export function InternalInboxProvider({
             ),
         );
         setSendError(null);
-        void deliver(key, item.conversationId, item.text).finally(() => {
+        void deliver(key, item.conversationId, item.text, item.reply).finally(() => {
             sendingRef.current = false;
         });
     };
