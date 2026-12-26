@@ -363,3 +363,17 @@
         animation: none;
     }
 }
+
+.poph-reply-skipped {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    margin: 0;
+    color: var(--pop-warn-text);
+    font-size: 11px;
+    line-height: 15px;
+}
+
+.poph-reply-skipped svg {
+    flex: none;
+}

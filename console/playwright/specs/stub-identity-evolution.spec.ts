@@ -535,3 +535,238 @@ test("assets carry the expected magic bytes and oversize stays runtime-only", ()
         rmSync(directory, { recursive: true, force: true });
     }
 });
+
+function multipartRequest(
+    fields: Array<[string, string]>,
+    file?: { name: string; filename: string; mime: string; bytes: Uint8Array },
+): { body: Uint8Array; contentType: string } {
+    const boundary = "e2e-reply-boundary";
+    const chunks: Uint8Array[] = [];
+    const encoder = new TextEncoder();
+    for (const [name, value] of fields) {
+        chunks.push(encoder.encode(
+            `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`,
+        ));
+    }
+    if (file !== undefined) {
+        chunks.push(encoder.encode(
+            `--${boundary}\r\nContent-Disposition: form-data; name="${file.name}"; filename="${file.filename}"\r\nContent-Type: ${file.mime}\r\n\r\n`,
+        ));
+        chunks.push(file.bytes);
+        chunks.push(encoder.encode("\r\n"));
+    }
+    chunks.push(encoder.encode(`--${boundary}--\r\n`));
+    const total = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
+    const body = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+        body.set(chunk, offset);
+        offset += chunk.length;
+    }
+    return { body, contentType: `multipart/form-data; boundary=${boundary}` };
+}
+
+async function sinkRaw(
+    sink: EvolutionSink,
+    path: string,
+    payload: { body: Uint8Array; contentType: string },
+): Promise<{ status: number; body: Record<string, unknown> }> {
+    const response = await fetch(`${sink.url}${path}`, {
+        method: "POST",
+        headers: { apikey: sink.apiKey, "content-type": payload.contentType },
+        body: payload.body as unknown as BodyInit,
+    });
+    const text = await response.text();
+    return {
+        status: response.status,
+        body: (text === "" ? {} : JSON.parse(text)) as Record<string, unknown>,
+    };
+}
+
+test("evolution sink validates reply quote formats and puts contextInfo in inbound envelopes", async () => {
+    await withSink(async (sink) => {
+        await sinkCall(sink, "/instance/create", { body: { instanceName } });
+        const textPath = `/message/sendText/${instanceName}`;
+        const validJson = await sinkCall(sink, textPath, {
+            body: {
+                number: "5511000000099",
+                text: "valid json quote",
+                quoted: {
+                    key: {
+                        id: "QUOTED-JSON",
+                        remoteJid: contactJid,
+                        participant: contactJid,
+                    },
+                    message: { conversation: "quoted text" },
+                },
+            },
+        });
+        expect(validJson.status).toBe(200);
+        const onlyId = await sinkCall(sink, textPath, {
+            body: {
+                number: "5511000000099",
+                text: "only id",
+                quoted: { key: { id: "ONLY-ID" } },
+            },
+        });
+        expect(onlyId.status).toBe(200);
+        const fromMe = await sinkCall(sink, textPath, {
+            body: {
+                number: "5511000000099",
+                text: "from me",
+                quoted: {
+                    key: { id: "BAD", remoteJid: contactJid, participant: contactJid, fromMe: false },
+                    message: { conversation: "bad" },
+                },
+            },
+        });
+        expect(fromMe.status).toBe(400);
+        const quotedText = await sinkCall(sink, textPath, {
+            body: { number: "5511000000099", text: "string quote", quoted: '{"key":{"id":"X"}}' },
+        });
+        expect(quotedText.status).toBe(400);
+        const outbound = await sink.outbound(instanceName);
+        const validRecord = outbound.find((record) => record.text === "valid json quote");
+        expect(validRecord?.quoteApplied).toBe(true);
+        expect(validRecord?.quoted).toEqual({
+            key: { id: "QUOTED-JSON", remoteJid: contactJid, participant: contactJid },
+            message: { conversation: "quoted text" },
+        });
+        const onlyRecord = outbound.find((record) => record.text === "only id");
+        expect(onlyRecord?.quoteApplied).toBe(false);
+        expect(onlyRecord?.quoted).toBeNull();
+
+        const mediaPath = `/message/sendMedia/${instanceName}`;
+        const jsonText = await sinkRaw(sink, mediaPath, multipartRequest([
+            ["number", "5511000000099"],
+            ["mediatype", "image"],
+            ["quoted", '{"key":{"id":"JSON-TEXT"}}'],
+        ]));
+        expect(jsonText.status).toBe(500);
+        const fieldFromMe = await sinkRaw(sink, mediaPath, multipartRequest([
+            ["number", "5511000000099"],
+            ["mediatype", "image"],
+            ["quoted[key][id]", "BAD"],
+            ["quoted[key][fromMe]", "false"],
+        ]));
+        expect(fieldFromMe.status).toBe(400);
+        const onlyMediaId = await sinkRaw(sink, mediaPath, multipartRequest([
+            ["number", "5511000000099"],
+            ["mediatype", "image"],
+            ["fileName", "photo.jpg"],
+            ["quoted[key][id]", "ONLY-MEDIA-ID"],
+        ]));
+        expect(onlyMediaId.status).toBe(200);
+        const validMedia = await sinkRaw(sink, mediaPath, multipartRequest([
+            ["number", "5511000000099"],
+            ["mediatype", "image"],
+            ["mimetype", "image/jpeg"],
+            ["fileName", "photo.jpg"],
+            ["caption", "photo caption"],
+            ["quoted[key][id]", "QUOTED-MEDIA"],
+            ["quoted[key][remoteJid]", contactJid],
+            ["quoted[key][participant]", contactJid],
+            ["quoted[message][conversation]", "quoted media text"],
+        ], {
+            name: "file",
+            filename: "photo.jpg",
+            mime: "image/jpeg",
+            bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xe0]),
+        }));
+        expect(validMedia.status).toBe(200);
+        const mediaRecords = await sink.outbound(instanceName);
+        const onlyMedia = mediaRecords.find((record) => record.fileName === "photo.jpg" && record.text === undefined && !record.quoteApplied);
+        expect(onlyMedia?.quoted).toBeNull();
+        const quotedMedia = mediaRecords.find((record) => record.caption === "photo caption");
+        expect(quotedMedia?.quoteApplied).toBe(true);
+        expect(quotedMedia?.formFields?.["quoted[key][id]"]).toBe("QUOTED-MEDIA");
+        expect(quotedMedia?.quoted).toEqual({
+            key: { id: "QUOTED-MEDIA", remoteJid: contactJid, participant: contactJid },
+            message: { conversation: "quoted media text" },
+        });
+        const rejected = await sink.rejected(instanceName);
+        expect(rejected.some((record) => record.status === 500 && record.reason?.includes("JSON text"))).toBe(true);
+        expect(rejected.some((record) => record.status === 400 && record.reason?.includes("fromMe"))).toBe(true);
+
+        const capture = await startCapture();
+        try {
+            await sinkCall(sink, `/webhook/set/${instanceName}`, {
+                body: {
+                    webhook: {
+                        enabled: true,
+                        url: capture.url,
+                        headers: { "X-Evolution-Webhook-Secret": "secret-1" },
+                        events: ["MESSAGES_UPSERT"],
+                    },
+                },
+            });
+            await sink.inbound.text(instanceName, {
+                jid: contactJid,
+                id: "MSG-REPLY-TEXT",
+                text: "reply text",
+                pushName: "Carol Contact",
+                reply: {
+                    stanzaId: "QUOTED-1",
+                    participant: contactJid,
+                    quotedMessage: { conversation: "quoted original" },
+                },
+            });
+            const textHit = capture.received[0];
+            const textData = textHit?.body.data as Record<string, unknown>;
+            expect(textData.contextInfo).toEqual({
+                stanzaId: "QUOTED-1",
+                participant: contactJid,
+                quotedMessage: { conversation: "quoted original" },
+            });
+            await sink.inbound.image(instanceName, {
+                jid: contactJid,
+                id: "MSG-REPLY-IMAGE",
+                bytes: readFileSync(join(assetsDir, "tiny.png")),
+                caption: "reply image",
+                reply: {
+                    stanzaId: "QUOTED-2",
+                    participant: contactJid,
+                    quotedMessage: {
+                        imageMessage: { mimetype: "image/jpeg", caption: "quoted photo" },
+                    },
+                    placement: "inner",
+                },
+            });
+            const imageData = capture.received[1]?.body.data as Record<string, unknown>;
+            const imageMessage = (imageData.message as Record<string, unknown>).imageMessage as Record<string, unknown>;
+            expect(imageMessage.contextInfo).toEqual({
+                stanzaId: "QUOTED-2",
+                participant: contactJid,
+                quotedMessage: {
+                    imageMessage: { mimetype: "image/jpeg", caption: "quoted photo" },
+                },
+            });
+            expect(imageData.contextInfo).toBeUndefined();
+            await sink.inbound.document(instanceName, {
+                jid: contactJid,
+                id: "MSG-REPLY-DOC",
+                fileName: "reply.pdf",
+                caption: "document caption",
+                bytes: readFileSync(join(assetsDir, "tiny.pdf")),
+                reply: {
+                    stanzaId: "QUOTED-3",
+                    participant: contactJid,
+                    quotedMessage: { conversation: "quoted for document" },
+                    placement: "documentWithCaption",
+                },
+            });
+            const docData = capture.received[2]?.body.data as Record<string, unknown>;
+            expect(docData.messageType).toBe("documentWithCaptionMessage");
+            const wrapper = (docData.message as Record<string, unknown>).documentWithCaptionMessage as Record<string, unknown>;
+            const inner = (wrapper.message as Record<string, unknown>).documentMessage as Record<string, unknown>;
+            expect(inner.caption).toBe("document caption");
+            expect(inner.contextInfo).toEqual({
+                stanzaId: "QUOTED-3",
+                participant: contactJid,
+                quotedMessage: { conversation: "quoted for document" },
+            });
+        } finally {
+            await capture.stop();
+        }
+    });
+});

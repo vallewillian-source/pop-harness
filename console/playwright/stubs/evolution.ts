@@ -15,7 +15,33 @@ export type OutboundRecord = {
     presence?: string;
     key?: Record<string, unknown>;
     body: Record<string, unknown>;
+    formFields?: Record<string, string>;
+    quoted?: Record<string, unknown> | null;
+    quoteApplied?: boolean;
+    status?: number;
+    reason?: string;
     receivedAt: string;
+};
+
+export type SendFailureRule = {
+    kind?: "sendText" | "sendMedia";
+    status?: number;
+    textIncludes?: string;
+    captionIncludes?: string;
+    fileNameIncludes?: string;
+    times?: number;
+    delayMs?: number;
+};
+
+export type InboundReplyQuote = {
+    stanzaId: string;
+    participant?: string;
+    participantAlt?: string;
+    remoteJid?: string;
+    remoteJidAlt?: string;
+    fromMe?: boolean;
+    quotedMessage?: Record<string, unknown>;
+    placement?: "data" | "inner" | "ephemeral" | "documentWithCaption";
 };
 
 export type WebhookCapture = {
@@ -31,6 +57,7 @@ type InboundBase = {
     participant?: string;
     participantAlt?: string;
     timestampSeconds?: number;
+    reply?: InboundReplyQuote;
 };
 
 export type InboundTextOptions = InboundBase & { text: string };
@@ -89,6 +116,9 @@ export type EvolutionSink = {
     connectionUpdate?(instance: string, state: string): Promise<void>;
     setOwnerNumber?(instance: string, number: string): Promise<void>;
     setProfilePicture?(contact: string, url: string | null): Promise<void>;
+    failSend(instance: string, rule: SendFailureRule): Promise<void>;
+    clearFailures(instance: string): Promise<void>;
+    rejected(instance: string): Promise<OutboundRecord[]>;
     stop(): Promise<void>;
 };
 
@@ -107,6 +137,8 @@ type InstanceState = {
     webhook?: WebhookCapture & { events: string[] };
     settings?: Record<string, unknown>;
     outbound: OutboundRecord[];
+    rejectedOutbound: OutboundRecord[];
+    failures: SendFailureRule[];
     reactions: Record<string, unknown>[];
     mediaByMessageId: Map<string, { base64: string; mimetype: string; fileName?: string }>;
     contacts: SinkContact[];
@@ -143,26 +175,214 @@ async function readBody(request: IncomingMessage): Promise<string> {
     return Buffer.concat(chunks).toString("utf8");
 }
 
-function parseBody(text: string): Record<string, unknown> {
-    if (text.trim() === "") {
-        return {};
+type MultipartFile = {
+    name: string;
+    filename: string;
+    mime: string;
+    size: number;
+};
+
+type ParsedRequest = {
+    body: Record<string, unknown>;
+    formFields?: Record<string, string>;
+    file?: MultipartFile;
+    rawText: string;
+};
+
+function multipartBoundary(contentType: string): string {
+    const match = /boundary=(?:"([^"]+)"|([^;]+))/i.exec(contentType);
+    if (match === null) {
+        return "";
+    }
+    return (match[1] ?? match[2] ?? "").trim();
+}
+
+function parseMultipart(text: string, contentType: string): ParsedRequest {
+    const boundary = multipartBoundary(contentType);
+    if (boundary === "") {
+        return { body: {}, rawText: text };
+    }
+    const fields: Record<string, string> = {};
+    let file: MultipartFile | undefined;
+    const chunks = text.split(`--${boundary}`);
+    for (const chunk of chunks) {
+        if (chunk.startsWith("--")) {
+            continue;
+        }
+        const normalized = chunk.replace(/^\r?\n/, "").replace(/\r?\n$/, "");
+        const separator = normalized.indexOf("\r\n\r\n");
+        if (separator < 0) {
+            continue;
+        }
+        const headerText = normalized.slice(0, separator);
+        const content = normalized.slice(separator + 4);
+        const disposition = /content-disposition:\s*form-data;([^\r\n]+)/i.exec(headerText)?.[1] ?? "";
+        const name = /name="([^"]+)"/.exec(disposition)?.[1] ?? "";
+        const filename = /filename="([^"]+)"/.exec(disposition)?.[1];
+        if (name === "") {
+            continue;
+        }
+        if (filename !== undefined) {
+            const mime = /content-type:\s*([^\r\n]+)/i.exec(headerText)?.[1]?.trim() || "application/octet-stream";
+            file = { name, filename, mime, size: Buffer.byteLength(content, "utf8") };
+            continue;
+        }
+        fields[name] = content;
+    }
+    const body: Record<string, unknown> = { ...fields };
+    if (file !== undefined) {
+        body.fileName = file.filename;
+    }
+    return { body, formFields: fields, file, rawText: text };
+}
+
+function parseRequest(rawText: string, contentType: string): ParsedRequest {
+    if (rawText.trim() === "") {
+        return { body: {}, rawText };
+    }
+    if (contentType.toLowerCase().startsWith("multipart/form-data")) {
+        return parseMultipart(rawText, contentType);
     }
     try {
-        return asRecord(JSON.parse(text));
+        return { body: asRecord(JSON.parse(rawText)), rawText };
     } catch {
-        const fields: Record<string, unknown> = {};
-        for (const key of ["number", "mediatype", "mimetype", "fileName", "caption", "media", "file"]) {
-            const match = new RegExp(`name="${key}"\\r\\n\\r\\n([^\\r\\n]*)`).exec(text);
-            if (match !== null && match[1] !== undefined && !key.includes("file")) {
-                fields[key] = match[1];
-            }
-        }
-        const fileMatch = /name="(?:media|file)"; filename="([^"]+)"/.exec(text);
-        if (fileMatch !== null && fileMatch[1] !== undefined) {
-            fields.fileName = fileMatch[1];
-        }
-        return fields;
+        return parseMultipart(rawText, contentType);
     }
+}
+
+function bracketSegments(name: string): string[] | null {
+    const open = name.indexOf("[");
+    if (open < 0) {
+        return null;
+    }
+    const segments = [name.slice(0, open)];
+    let rest = name.slice(open);
+    while (rest.length > 0) {
+        if (!rest.startsWith("[")) {
+            return null;
+        }
+        const close = rest.indexOf("]");
+        if (close < 0) {
+            return null;
+        }
+        segments.push(rest.slice(1, close));
+        rest = rest.slice(close + 1);
+    }
+    return segments;
+}
+
+function insertNested(
+    root: Record<string, unknown>,
+    head: string,
+    tail: string[],
+    value: string,
+): void {
+    if (tail.length === 0) {
+        root[head] = value;
+        return;
+    }
+    let entry = root[head];
+    if (entry === null || typeof entry !== "object" || Array.isArray(entry)) {
+        entry = {};
+        root[head] = entry;
+    }
+    insertNested(entry as Record<string, unknown>, tail[0] ?? "", tail.slice(1), value);
+}
+
+function nestedQuoted(fields: Record<string, string>): Record<string, unknown> {
+    const root: Record<string, unknown> = {};
+    for (const [name, value] of Object.entries(fields)) {
+        const segments = bracketSegments(name);
+        if (segments === null || segments[0] !== "quoted" || segments.length < 3) {
+            continue;
+        }
+        const rest = segments.slice(1);
+        insertNested(root, rest[0] ?? "", rest.slice(1), value);
+    }
+    return root;
+}
+
+type QuoteCheck = {
+    status: number;
+    reason: string;
+    quoted: Record<string, unknown> | null;
+};
+
+function checkJsonQuoted(body: Record<string, unknown>): QuoteCheck {
+    if (!("quoted" in body)) {
+        return { status: 200, reason: "", quoted: null };
+    }
+    const quoted = body.quoted;
+    if (typeof quoted === "string") {
+        return { status: 400, reason: "the quoted field is JSON text", quoted: null };
+    }
+    if (quoted === null || typeof quoted !== "object" || Array.isArray(quoted)) {
+        return { status: 200, reason: "", quoted: null };
+    }
+    const object = quoted as Record<string, unknown>;
+    const key = asRecord(object.key);
+    if ("fromMe" in object || (object.key !== undefined && "fromMe" in key)) {
+        return { status: 400, reason: "the quoted key carries fromMe", quoted: null };
+    }
+    if (object.key === null || typeof object.key !== "object" || Array.isArray(object.key)) {
+        return { status: 200, reason: "", quoted: null };
+    }
+    const hasId = typeof key.id === "string" && key.id !== "";
+    const completeKey =
+        hasId && typeof key.remoteJid === "string" && typeof key.participant === "string";
+    const message = object.message;
+    const hasMessage =
+        message !== null &&
+        typeof message === "object" &&
+        !Array.isArray(message) &&
+        Object.keys(message as Record<string, unknown>).length > 0;
+    if (completeKey && hasMessage) {
+        return { status: 200, reason: "", quoted: structuredClone(object) };
+    }
+    if (hasId) {
+        return { status: 200, reason: "", quoted: null };
+    }
+    return { status: 400, reason: "the quoted key has no id", quoted: null };
+}
+
+function checkMultipartQuoted(fields: Record<string, string>): QuoteCheck {
+    const entries = Object.entries(fields);
+    if (entries.some(([name, value]) => name === "quoted" && value.trimStart().startsWith("{"))) {
+        return { status: 500, reason: "the quoted field is JSON text in a multipart body", quoted: null };
+    }
+    if (entries.some(([name]) => name === "fromMe" || name === "quoted[fromMe]" || name === "quoted[key][fromMe]")) {
+        return { status: 400, reason: "fromMe is not accepted as a field", quoted: null };
+    }
+    if (!entries.some(([name]) => name.startsWith("quoted["))) {
+        return { status: 200, reason: "", quoted: null };
+    }
+    const names = new Set(entries.map(([name]) => name));
+    if (!names.has("quoted[key][id]")) {
+        return { status: 400, reason: "the quoted key has no id", quoted: null };
+    }
+    const hasRemote = names.has("quoted[key][remoteJid]");
+    const hasParticipant = names.has("quoted[key][participant]");
+    const hasMessage = entries.some(([name]) => name.startsWith("quoted[message]["));
+    if (hasRemote && hasParticipant && hasMessage) {
+        return { status: 200, reason: "", quoted: nestedQuoted(fields) };
+    }
+    if (!hasMessage && !hasRemote && !hasParticipant) {
+        return { status: 200, reason: "", quoted: null };
+    }
+    return { status: 400, reason: "the quoted block is incomplete", quoted: null };
+}
+
+function checkQuote(request: ParsedRequest): QuoteCheck {
+    if (request.formFields !== undefined) {
+        return checkMultipartQuoted(request.formFields);
+    }
+    return checkJsonQuoted(request.body);
+}
+
+function delay(ms: number): Promise<void> {
+    return new Promise((resolve) => {
+        setTimeout(resolve, ms);
+    });
 }
 
 function sendJson(response: ServerResponse, status: number, value: unknown): void {
@@ -279,6 +499,8 @@ export async function startEvolutionSink(): Promise<EvolutionSink> {
             state: "connecting",
             ownerJid: OWNER_JID,
             outbound: [],
+            rejectedOutbound: [],
+            failures: [],
             reactions: [],
             mediaByMessageId: new Map(),
             contacts: [],
@@ -305,12 +527,107 @@ export async function startEvolutionSink(): Promise<EvolutionSink> {
         return record;
     }
 
+    function recordRejected(
+        state: InstanceState,
+        kind: string,
+        request: ParsedRequest,
+        fields: Partial<OutboundRecord> = {},
+    ): OutboundRecord {
+        const record: OutboundRecord = {
+            kind,
+            instance: state.name,
+            body: request.body,
+            formFields: request.formFields === undefined ? undefined : { ...request.formFields },
+            receivedAt: new Date().toISOString(),
+            ...fields,
+        };
+        state.rejectedOutbound.push(record);
+        return record;
+    }
+
+    function nextFailure(state: InstanceState, kind: string, request: ParsedRequest): SendFailureRule | null {
+        const body = request.body;
+        const text = asString(body.text);
+        const caption = asString(body.caption);
+        const fileName = asString(body.fileName) || (request.file?.filename ?? "");
+        for (const rule of state.failures) {
+            if (rule.kind !== undefined && rule.kind !== kind) {
+                continue;
+            }
+            if (rule.textIncludes !== undefined && !text.includes(rule.textIncludes)) {
+                continue;
+            }
+            if (rule.captionIncludes !== undefined && !caption.includes(rule.captionIncludes)) {
+                continue;
+            }
+            if (rule.fileNameIncludes !== undefined && !fileName.includes(rule.fileNameIncludes)) {
+                continue;
+            }
+            if (rule.times !== undefined) {
+                if (rule.times <= 0) {
+                    continue;
+                }
+                rule.times -= 1;
+            }
+            return rule;
+        }
+        return null;
+    }
+
     function sentKey(body: Record<string, unknown>): Record<string, unknown> {
         return {
             id: nextId(),
             remoteJid: jidForNumber(asString(body.number)),
             fromMe: true,
         };
+    }
+
+    async function answerSend(
+        state: InstanceState,
+        response: ServerResponse,
+        kind: string,
+        parsedRequest: ParsedRequest,
+        fields: Partial<OutboundRecord>,
+    ): Promise<void> {
+        const quoteCheck = checkQuote(parsedRequest);
+        if (quoteCheck.status >= 400) {
+            recordRejected(state, kind, parsedRequest, {
+                ...fields,
+                quoted: null,
+                quoteApplied: false,
+                status: quoteCheck.status,
+                reason: quoteCheck.reason,
+            });
+            sendJson(response, quoteCheck.status, { message: quoteCheck.reason });
+            return;
+        }
+        const failure = nextFailure(state, kind, parsedRequest);
+        if (failure !== null) {
+            if (failure.delayMs !== undefined && failure.delayMs > 0) {
+                await delay(failure.delayMs);
+            }
+            const status = failure.status ?? 500;
+            recordRejected(state, kind, parsedRequest, {
+                ...fields,
+                quoted: quoteCheck.quoted,
+                quoteApplied: quoteCheck.quoted !== null,
+                status,
+                reason: "simulated failure",
+            });
+            sendJson(response, status, { message: "simulated failure" });
+            return;
+        }
+        recordOutbound(state, kind, parsedRequest.body, {
+            ...fields,
+            formFields: parsedRequest.formFields,
+            quoted: quoteCheck.quoted,
+            quoteApplied: quoteCheck.quoted !== null,
+            status: 200,
+        });
+        sendJson(response, 200, {
+            key: sentKey(parsedRequest.body),
+            messageTimestamp: nowSeconds(),
+        });
     }
 
     async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -320,7 +637,10 @@ export async function startEvolutionSink(): Promise<EvolutionSink> {
             .filter((segment) => segment !== "")
             .map((segment) => decodeURIComponent(segment));
         const method = request.method ?? "GET";
-        const body = parseBody(await readBody(request));
+        const rawText = await readBody(request);
+        const contentType = asString(request.headers["content-type"]);
+        const parsedRequest = parseRequest(rawText, contentType);
+        const body = parsedRequest.body;
 
         if (
             segments[0] === "__e2e" &&
@@ -449,24 +769,22 @@ export async function startEvolutionSink(): Promise<EvolutionSink> {
 
         if (section === "message" && action === "sendText" && method === "POST" && target) {
             const state = ensureInstance(target);
-            recordOutbound(state, "sendText", body, {
+            await answerSend(state, response, "sendText", parsedRequest, {
                 number: asString(body.number),
                 text: asString(body.text),
             });
-            sendJson(response, 200, { key: sentKey(body), messageTimestamp: nowSeconds() });
             return;
         }
 
         if (section === "message" && action === "sendMedia" && method === "POST" && target) {
             const state = ensureInstance(target);
-            recordOutbound(state, "sendMedia", body, {
+            await answerSend(state, response, "sendMedia", parsedRequest, {
                 number: asString(body.number),
                 mediatype: asString(body.mediatype),
                 mimetype: asString(body.mimetype),
                 fileName: asString(body.fileName),
                 caption: asString(body.caption),
             });
-            sendJson(response, 200, { key: sentKey(body), messageTimestamp: nowSeconds() });
             return;
         }
 
@@ -711,11 +1029,72 @@ export async function startEvolutionSink(): Promise<EvolutionSink> {
         return fallback;
     }
 
+    function quoteContext(options: InboundBase): Record<string, unknown> | null {
+        const reply = options.reply;
+        if (reply === undefined) {
+            return null;
+        }
+        const context: Record<string, unknown> = { stanzaId: reply.stanzaId };
+        if (reply.participant !== undefined) {
+            context.participant = reply.participant;
+        }
+        if (reply.participantAlt !== undefined) {
+            context.participantAlt = reply.participantAlt;
+        }
+        if (reply.remoteJid !== undefined) {
+            context.remoteJid = reply.remoteJid;
+        }
+        if (reply.remoteJidAlt !== undefined) {
+            context.remoteJidAlt = reply.remoteJidAlt;
+        }
+        if (reply.fromMe !== undefined) {
+            context.fromMe = reply.fromMe;
+        }
+        if (reply.quotedMessage !== undefined) {
+            context.quotedMessage = reply.quotedMessage;
+        }
+        return context;
+    }
+
+    function withDataContext(
+        built: Record<string, unknown>,
+        context: Record<string, unknown> | null,
+    ): Record<string, unknown> {
+        if (context !== null) {
+            asRecord(built.data).contextInfo = context;
+        }
+        return built;
+    }
+
     async function inboundText(instance: string, options: InboundTextOptions): Promise<void> {
+        const context = quoteContext(options);
+        const placement = options.reply?.placement ?? "data";
+        if (context !== null && placement === "inner") {
+            await postInbound(
+                instance,
+                envelope(instance, options, "extendedTextMessage", {
+                    extendedTextMessage: { text: options.text, contextInfo: context },
+                }),
+            );
+            return;
+        }
+        if (context !== null && placement === "ephemeral") {
+            await postInbound(
+                instance,
+                envelope(instance, options, "ephemeralMessage", {
+                    ephemeralMessage: {
+                        message: {
+                            extendedTextMessage: { text: options.text, contextInfo: context },
+                        },
+                    },
+                }),
+            );
+            return;
+        }
         const built = envelope(instance, options, "conversation", {
             conversation: options.text,
         });
-        await postInbound(instance, built);
+        await postInbound(instance, withDataContext(built, context));
     }
 
     async function inboundImage(
@@ -727,6 +1106,7 @@ export async function startEvolutionSink(): Promise<EvolutionSink> {
         const mimetype = options.mimetype ?? "image/jpeg";
         const base64 = resolveMediaBase64(options, QR_BASE64);
         const key = baseKey(options);
+        const context = quoteContext(options);
         const imageMessage: Record<string, unknown> = {
             mimetype,
             width: options.width ?? 1,
@@ -744,12 +1124,19 @@ export async function startEvolutionSink(): Promise<EvolutionSink> {
         if (options.fileLength !== undefined) {
             imageMessage.fileLength = options.fileLength;
         }
+        if (context !== null && options.reply?.placement !== "data") {
+            imageMessage.contextInfo = context;
+        }
         state.mediaByMessageId.set(asString(key.id), {
             base64,
             mimetype,
             fileName: options.fileName,
         });
-        await postInbound(instance, envelope(instance, options, "imageMessage", { imageMessage }));
+        const built = envelope(instance, options, "imageMessage", { imageMessage });
+        if (context !== null && options.reply?.placement === "data") {
+            asRecord(built.data).contextInfo = context;
+        }
+        await postInbound(instance, built);
     }
 
     async function inboundDocument(
@@ -762,6 +1149,7 @@ export async function startEvolutionSink(): Promise<EvolutionSink> {
         const fileName = options.fileName ?? "document.pdf";
         const base64 = resolveMediaBase64(options, DOCUMENT_BASE64);
         const key = baseKey(options);
+        const context = quoteContext(options);
         const documentMessage: Record<string, unknown> = {
             mimetype,
             fileName,
@@ -776,10 +1164,27 @@ export async function startEvolutionSink(): Promise<EvolutionSink> {
             documentMessage.fileLength = options.fileLength;
         }
         state.mediaByMessageId.set(asString(key.id), { base64, mimetype, fileName });
-        await postInbound(
-            instance,
-            envelope(instance, options, "documentMessage", { documentMessage }),
-        );
+        if (context !== null && options.reply?.placement === "documentWithCaption") {
+            await postInbound(
+                instance,
+                envelope(instance, options, "documentWithCaptionMessage", {
+                    documentWithCaptionMessage: {
+                        message: {
+                            documentMessage: { ...documentMessage, contextInfo: context },
+                        },
+                    },
+                }),
+            );
+            return;
+        }
+        if (context !== null && options.reply?.placement !== "data") {
+            documentMessage.contextInfo = context;
+        }
+        const built = envelope(instance, options, "documentMessage", { documentMessage });
+        if (context !== null && options.reply?.placement === "data") {
+            asRecord(built.data).contextInfo = context;
+        }
+        await postInbound(instance, built);
     }
 
     async function inboundTypedMedia(
@@ -795,6 +1200,7 @@ export async function startEvolutionSink(): Promise<EvolutionSink> {
         const fileName = options.fileName ?? defaultFileName;
         const base64 = resolveMediaBase64(options, QR_BASE64);
         const key = baseKey(options);
+        const context = quoteContext(options);
         const media: Record<string, unknown> = {
             mimetype,
             fileName,
@@ -814,9 +1220,20 @@ export async function startEvolutionSink(): Promise<EvolutionSink> {
         if (options.forwarded === true) {
             media.contextInfo = { isForwarded: true, forwardingScore: 1 };
         }
+        if (context !== null && options.reply?.placement !== "data") {
+            const forwarded =
+                media.contextInfo !== null && typeof media.contextInfo === "object"
+                    ? (media.contextInfo as Record<string, unknown>)
+                    : {};
+            media.contextInfo = { ...forwarded, ...context };
+        }
         media.fileLength = options.fileLength ?? Buffer.from(base64, "base64").length;
         state.mediaByMessageId.set(asString(key.id), { base64, mimetype, fileName });
-        await postInbound(instance, envelope(instance, options, messageKey, { [messageKey]: media }));
+        const built = envelope(instance, options, messageKey, { [messageKey]: media });
+        if (context !== null && options.reply?.placement === "data") {
+            asRecord(built.data).contextInfo = context;
+        }
+        await postInbound(instance, built);
     }
 
     async function inboundReaction(
@@ -942,6 +1359,19 @@ export async function startEvolutionSink(): Promise<EvolutionSink> {
         return state ? state.outbound.map((record) => ({ ...record })) : [];
     }
 
+    async function failSend(instance: string, rule: SendFailureRule): Promise<void> {
+        ensureInstance(instance).failures.push({ ...rule });
+    }
+
+    async function clearFailures(instance: string): Promise<void> {
+        ensureInstance(instance).failures = [];
+    }
+
+    async function rejected(instance: string): Promise<OutboundRecord[]> {
+        const state = instances.get(instance);
+        return state ? state.rejectedOutbound.map((record) => ({ ...record })) : [];
+    }
+
     async function stop(): Promise<void> {
         await new Promise<void>((resolve) => {
             server.close(() => resolve());
@@ -972,6 +1402,9 @@ export async function startEvolutionSink(): Promise<EvolutionSink> {
         setProfilePicture,
         setContacts,
         contactsUpsert,
+        failSend,
+        clearFailures,
+        rejected,
         stop,
     };
 }
