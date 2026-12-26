@@ -756,6 +756,15 @@ fn build_flow(
     (flow, fake)
 }
 
+struct ReplyRow {
+    quoted_message_id: Option<String>,
+    quoted_external_id: Option<String>,
+    scope: String,
+    author_kind: String,
+    kind: String,
+    text: String,
+}
+
 struct Scenario {
     base: String,
     client: Client,
@@ -1276,6 +1285,51 @@ impl Scenario {
             .map(str::to_owned)
             .collect()
     }
+
+    fn reply_row(&self, external_id: &str) -> Option<ReplyRow> {
+        let connection =
+            rusqlite::Connection::open(self.store.harness_path()).expect("opens the database");
+        connection
+            .query_row(
+                "SELECT r.quoted_message_id, r.quoted_external_id, r.scope, r.author_kind,
+                        r.kind, r.text
+                   FROM message_replies r
+                   JOIN messages m ON m.org_id = r.org_id AND m.id = r.message_id
+                  WHERE m.external_id = ?1
+                  LIMIT 1",
+                [external_id],
+                |row| {
+                    Ok(ReplyRow {
+                        quoted_message_id: row.get(0)?,
+                        quoted_external_id: row.get(1)?,
+                        scope: row.get(2)?,
+                        author_kind: row.get(3)?,
+                        kind: row.get(4)?,
+                        text: row.get(5)?,
+                    })
+                },
+            )
+            .ok()
+    }
+
+    fn message_id_by_external(&self, external_id: &str) -> Option<String> {
+        let connection =
+            rusqlite::Connection::open(self.store.harness_path()).expect("opens the database");
+        connection
+            .query_row(
+                "SELECT id FROM messages WHERE external_id = ?1 AND direction = 'in' LIMIT 1",
+                [external_id],
+                |row| row.get(0),
+            )
+            .ok()
+    }
+
+    fn reply_count(&self) -> i64 {
+        rusqlite::Connection::open(self.store.harness_path())
+            .expect("opens the database")
+            .query_row("SELECT COUNT(*) FROM message_replies", [], |row| row.get(0))
+            .expect("counts replies")
+    }
 }
 
 async fn wait_for(label: &str, mut condition: impl FnMut() -> bool) {
@@ -1336,6 +1390,53 @@ fn message_event_from(
 
 fn device_record_at(id: &str, text: &str, timestamp_secs: i64) -> Value {
     message_record_from(PHONE, id, text, timestamp_secs, true)
+}
+
+fn reply_record_at(
+    id: &str,
+    text: &str,
+    stanza_id: &str,
+    quoted_text: &str,
+    timestamp_secs: i64,
+) -> Value {
+    let mut record = message_record_at(id, text, timestamp_secs);
+    record["contextInfo"] = json!({
+        "stanzaId": stanza_id,
+        "participant": format!("{PHONE}@s.whatsapp.net"),
+        "quotedMessage": {"conversation": quoted_text}
+    });
+    record
+}
+
+fn reply_event_at(
+    instance: &str,
+    id: &str,
+    text: &str,
+    stanza_id: &str,
+    quoted_text: &str,
+    timestamp_secs: i64,
+) -> Value {
+    json!({
+        "event": "messages.upsert",
+        "instance": instance,
+        "data": reply_record_at(id, text, stanza_id, quoted_text, timestamp_secs)
+    })
+}
+
+fn device_reply_record_at(
+    id: &str,
+    text: &str,
+    stanza_id: &str,
+    quoted_text: &str,
+    timestamp_secs: i64,
+) -> Value {
+    let mut record = device_record_at(id, text, timestamp_secs);
+    record["contextInfo"] = json!({
+        "stanzaId": stanza_id,
+        "participant": format!("{PHONE}@s.whatsapp.net"),
+        "quotedMessage": {"conversation": quoted_text}
+    });
+    record
 }
 
 fn reaction_record_at(id: &str, target: &str, timestamp_secs: i64) -> Value {
@@ -4023,4 +4124,191 @@ async fn v2_p4_websocket_deferral_expiry_schedules_catchup_and_keeps_genuine_pho
         )
         .expect("audits");
     assert_eq!(audits, 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn websocket_message_reply_is_stored_and_duplicate_does_not_duplicate_it() {
+    let scenario = build(
+        "ws-reply",
+        EvolutionInbound::Websocket,
+        &[("a", "store-rpl")],
+        None,
+        ClusterFixture::None,
+        None,
+    )
+    .await;
+    scenario.wait_connected(1).await;
+    let member = scenario.member(0).clone();
+    let event = reply_event_at(
+        "store-rpl",
+        "MSG-WS-RPL-1",
+        "Quoting on websocket",
+        "EXT-WS-RPL-1",
+        "Quoted over the socket",
+        1_795_177_000,
+    );
+    scenario.evo.emit("messages.upsert", event.clone());
+    wait_for("websocket reply row", || {
+        scenario.reply_row("MSG-WS-RPL-1").is_some()
+    })
+    .await;
+    let row = scenario.reply_row("MSG-WS-RPL-1").expect("reply row");
+    assert_eq!(row.quoted_message_id, None);
+    assert_eq!(row.quoted_external_id.as_deref(), Some("EXT-WS-RPL-1"));
+    assert_eq!(row.scope, "conversation");
+    assert_eq!(row.author_kind, "contact");
+    assert_eq!(row.kind, "text");
+    assert_eq!(row.text, "Quoted over the socket");
+    let (status, body) = scenario.webhook(&member, &event).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["situation"], "duplicate", "{body}");
+    assert_eq!(scenario.inbox_rows(), 1);
+    assert_eq!(scenario.reply_count(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn catchup_records_reply_quote() {
+    let scenario = catchup_scenario("catchup-reply", "reply-a", None, CLOCK_BASE_MS).await;
+    let record = reply_record_at(
+        "MSG-CATCHUP-RPL-1",
+        "Recovered reply",
+        "EXT-CATCHUP-RPL-1",
+        "Recovered quoted text",
+        CLOCK_BASE_SECS - 30,
+    );
+    scenario.evo.push_messages("reply-a", vec![record]);
+    scenario
+        .evo
+        .with(|data| data.find_messages_requests.clear());
+    let state = scenario.state.clone();
+    let channel = scenario.channel("reply-a");
+    let summary = run_catchup(&state, &channel, None).await;
+    assert_eq!(summary.scanned, 1);
+    assert_eq!(summary.new, 1);
+    let row = scenario
+        .reply_row("MSG-CATCHUP-RPL-1")
+        .expect("catch-up reply row");
+    assert_eq!(row.quoted_message_id, None);
+    assert_eq!(row.quoted_external_id.as_deref(), Some("EXT-CATCHUP-RPL-1"));
+    assert_eq!(row.scope, "conversation");
+    assert_eq!(row.author_kind, "contact");
+    assert_eq!(row.kind, "text");
+    assert_eq!(row.text, "Recovered quoted text");
+    assert_eq!(scenario.reply_count(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn websocket_reply_before_original_links_late() {
+    let scenario = build(
+        "ws-late",
+        EvolutionInbound::Websocket,
+        &[("a", "store-late")],
+        None,
+        ClusterFixture::None,
+        None,
+    )
+    .await;
+    scenario.wait_connected(1).await;
+    let early = reply_event_at(
+        "store-late",
+        "MSG-WS-EARLY-1",
+        "Early websocket reply",
+        "EXT-WS-ORIG-1",
+        "Early snippet",
+        1_795_176_970,
+    );
+    scenario.evo.emit("messages.upsert", early);
+    wait_for("early websocket reply", || {
+        scenario.reply_row("MSG-WS-EARLY-1").is_some()
+    })
+    .await;
+    let pending = scenario.reply_row("MSG-WS-EARLY-1").expect("pending row");
+    assert_eq!(pending.quoted_message_id, None);
+    assert_eq!(pending.scope, "conversation");
+    assert_eq!(pending.text, "Early snippet");
+    scenario.evo.emit(
+        "messages.upsert",
+        message_event("store-late", "EXT-WS-ORIG-1", "Original arrives"),
+    );
+    wait_for("late link over websocket", || {
+        scenario
+            .reply_row("MSG-WS-EARLY-1")
+            .and_then(|row| row.quoted_message_id)
+            .is_some()
+    })
+    .await;
+    let original_id = scenario
+        .message_id_by_external("EXT-WS-ORIG-1")
+        .expect("original message id");
+    let linked = scenario.reply_row("MSG-WS-EARLY-1").expect("linked row");
+    assert_eq!(
+        linked.quoted_message_id.as_deref(),
+        Some(original_id.as_str())
+    );
+    assert_eq!(linked.text, "Original arrives");
+    let connection = rusqlite::Connection::open(scenario.store.harness_path()).expect("database");
+    let events: i64 = connection
+        .query_row(
+            "SELECT COUNT(*) FROM org_events WHERE kind = 'message.updated'",
+            [],
+            |row| row.get(0),
+        )
+        .expect("counts updated events");
+    assert_eq!(events, 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn websocket_device_message_with_reply_stores_citation() {
+    let scenario = build(
+        "ws-device-reply",
+        EvolutionInbound::Websocket,
+        &[("a", "store-dev-rpl")],
+        None,
+        ClusterFixture::None,
+        None,
+    )
+    .await;
+    scenario.wait_connected(1).await;
+    let record = device_reply_record_at(
+        "MSG-WS-DEV-RPL-1",
+        "Answered from the phone",
+        "EXT-WS-DEV-QUOTED-1",
+        "Quoted customer message",
+        1_795_177_000,
+    );
+    scenario.evo.emit(
+        "messages.upsert",
+        json!({
+            "event": "messages.upsert",
+            "instance": "store-dev-rpl",
+            "data": record
+        }),
+    );
+    wait_for("device reply row", || {
+        scenario.reply_row("MSG-WS-DEV-RPL-1").is_some()
+    })
+    .await;
+    let row = scenario
+        .reply_row("MSG-WS-DEV-RPL-1")
+        .expect("device reply row");
+    assert_eq!(row.quoted_message_id, None);
+    assert_eq!(
+        row.quoted_external_id.as_deref(),
+        Some("EXT-WS-DEV-QUOTED-1")
+    );
+    assert_eq!(row.scope, "conversation");
+    assert_eq!(row.author_kind, "contact");
+    assert_eq!(row.kind, "text");
+    assert_eq!(row.text, "Quoted customer message");
+    let connection = rusqlite::Connection::open(scenario.store.harness_path()).expect("database");
+    let (direction, origin): (String, String) = connection
+        .query_row(
+            "SELECT direction, origin FROM messages WHERE external_id = 'MSG-WS-DEV-RPL-1'",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .expect("device message row");
+    assert_eq!(direction, "out");
+    assert_eq!(origin, "device");
+    assert_eq!(scenario.reply_count(), 1);
 }

@@ -1117,6 +1117,10 @@ async fn receive_from_device(
     let media_descriptor = media.clone();
     let pending_metadata = media_descriptor.as_ref().map(pending_media_metadata);
     let peer_for_avatar = event.peer.clone();
+    let reply = event
+        .reply
+        .as_ref()
+        .map(poph_store::InboundReply::from_wire);
 
     webhook_integration(state, channel)?;
 
@@ -1140,7 +1144,12 @@ async fn receive_from_device(
         let received = state
             .store
             .inbox()
-            .receive_from_device_with_media(channel.org, fresh.clone(), pending_metadata.clone())
+            .receive_from_device_with_media_and_reply(
+                channel.org,
+                fresh.clone(),
+                pending_metadata.clone(),
+                reply.clone(),
+            )
             .map_err(|error| store_failure("device message", &error))?;
         if !received.deferred {
             break received;

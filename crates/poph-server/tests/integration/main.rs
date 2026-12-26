@@ -107,6 +107,7 @@ mod ui_config;
 mod usage_tokens;
 mod webhook_evolution;
 mod webhook_reactions;
+mod webhook_replies;
 mod whatsapp_admin;
 mod whatsapp_media_output;
 mod whatsapp_output;
