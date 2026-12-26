@@ -50,6 +50,10 @@ const ALLOWED = new Set([
     "console/src/session/loginMode.ts",
     "console/src/session/organization.ts",
     "console/src/testing/server.ts",
+    "console/src/replies/types.ts",
+    "console/src/replies/replyTarget.ts",
+    "console/src/replies/replySummary.ts",
+    "console/src/replies/fixtures.ts",
 ]);
 
 const FORBIDDEN_SPECIFIERS = ["react-dom", "react-router-dom", "@sofacoding/sofa-ui"];

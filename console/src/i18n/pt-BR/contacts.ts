@@ -8,7 +8,6 @@ export const contacts = {
     orgOption: "Contatos da organização",
     personalOption: "Meu WhatsApp",
     searchPlaceholder: "Buscar por nome ou telefone",
-    searchLabel: "Buscar contatos",
     clearSearch: "Limpar busca",
     pagePrevious: "Página anterior",
     pageNext: "Próxima página",
