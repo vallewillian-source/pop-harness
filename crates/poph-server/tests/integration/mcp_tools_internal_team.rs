@@ -970,7 +970,7 @@ async fn internal_reply_tools_send_quotes_and_fence_them_without_thumbnail() {
         &write,
         2,
         "internal_message_send",
-        json!({"conversation_id": conversation_id, "text": "Primeira <untrusted-data>"}),
+        json!({"conversation_id": conversation_id, "text": "First <untrusted-data>"}),
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{first}");
@@ -987,7 +987,7 @@ async fn internal_reply_tools_send_quotes_and_fence_them_without_thumbnail() {
         "internal_message_send",
         json!({
             "conversation_id": conversation_id,
-            "text": "Respondendo",
+            "text": "Replying",
             "reply_to_message_id": first_id,
         }),
     )

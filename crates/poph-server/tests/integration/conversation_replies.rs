@@ -663,7 +663,7 @@ async fn conversation_reply_happy_path_lists_author_rules_and_internal_routes() 
     let token = c.token(org, "op", None);
     let actor = c.token_actor(&token);
     let conversation = c.conversation(org, c.agent, Some(PEER), Some(c.dept_a));
-    let target = c.plain_message(org, conversation, "É esta aqui?");
+    let target = c.plain_message(org, conversation, "Is this it?");
     let (base, _disable) = serve(c.state()).await;
 
     let sent = call(
@@ -672,7 +672,7 @@ async fn conversation_reply_happy_path_lists_author_rules_and_internal_routes() 
         &messages_path(org, conversation),
         Some(&token),
         Some(json!({
-            "text": "Sim, é essa.",
+            "text": "Yes, that is it.",
             "client_message_id": "msg-reply-1",
             "reply_to_message_id": target.to_string(),
         })),
@@ -691,7 +691,7 @@ async fn conversation_reply_happy_path_lists_author_rules_and_internal_routes() 
         Value::Null
     );
     assert_eq!(message["reply"]["kind"], "text");
-    assert_eq!(message["reply"]["text"], "É esta aqui?");
+    assert_eq!(message["reply"]["text"], "Is this it?");
     assert_eq!(message["reply"]["delivery"], "pending");
     assert_eq!(message["reply"]["thumbnail"], Value::Null);
 
@@ -719,7 +719,7 @@ async fn conversation_reply_happy_path_lists_author_rules_and_internal_routes() 
         &messages_path(org, conversation),
         Some(&token),
         Some(json!({
-            "text": "Mensagem da equipe",
+            "text": "Team message",
             "client_message_id": "msg-member-1",
         })),
     )
@@ -737,7 +737,7 @@ async fn conversation_reply_happy_path_lists_author_rules_and_internal_routes() 
         &messages_path(org, conversation),
         Some(&token),
         Some(json!({
-            "text": "Respondendo a equipe",
+            "text": "Replying to team",
             "client_message_id": "msg-reply-member",
             "reply_to_message_id": member_id,
         })),
@@ -784,14 +784,14 @@ async fn conversation_reply_happy_path_lists_author_rules_and_internal_routes() 
         &token,
         &[
             text_part("client_message_id", "file-reply-1"),
-            text_part("caption", "segue"),
+            text_part("caption", "here"),
             text_part(
                 "reply_to_message_id",
                 target_file_id.as_str().expect("target id"),
             ),
             Part {
                 name: "file",
-                filename: Some("resposta.png"),
+                filename: Some("reply.png"),
                 content_type: Some("image/png"),
                 data: &png,
             },
@@ -821,7 +821,7 @@ async fn conversation_reply_happy_path_lists_author_rules_and_internal_routes() 
         "POST",
         &format!("/admin/v1/orgs/{org}/internal-conversations"),
         Some(&token),
-        Some(json!({"title": "Equipe", "participant_ids": []})),
+        Some(json!({"title": "Team", "participant_ids": []})),
     )
     .await;
     assert_eq!(
@@ -839,7 +839,7 @@ async fn conversation_reply_happy_path_lists_author_rules_and_internal_routes() 
         "POST",
         &format!("/admin/v1/orgs/{org}/internal-conversations/{internal_id}/messages"),
         Some(&token),
-        Some(json!({"text": "Alguém viu isso?"})),
+        Some(json!({"text": "Did anyone see this?"})),
     )
     .await;
     assert_eq!(
@@ -857,7 +857,7 @@ async fn conversation_reply_happy_path_lists_author_rules_and_internal_routes() 
         &internal_messages_path(org, internal_id.parse().expect("internal uuid")),
         Some(&token),
         Some(json!({
-            "text": "Vi sim",
+            "text": "Yes, I did",
             "reply_to_message_id": internal_target_id,
         })),
     )
@@ -886,7 +886,7 @@ async fn conversation_reply_happy_path_lists_author_rules_and_internal_routes() 
             text_part("client_message_id", "internal-file-target"),
             Part {
                 name: "file",
-                filename: Some("tabela.png"),
+                filename: Some("table.png"),
                 content_type: Some("image/png"),
                 data: &png,
             },
@@ -912,7 +912,7 @@ async fn conversation_reply_happy_path_lists_author_rules_and_internal_routes() 
             ),
             Part {
                 name: "file",
-                filename: Some("resposta.png"),
+                filename: Some("reply.png"),
                 content_type: Some("image/png"),
                 data: &png,
             },
@@ -962,10 +962,10 @@ async fn conversation_reply_errors_are_contract_codes_without_writes() {
     let conversation = c.conversation(org, c.agent, Some(PEER), Some(c.dept_a));
     let target = c.plain_message(org, conversation, "original");
     let other_conversation = c.conversation(org, c.agent, Some(OTHER_PEER), Some(c.dept_a));
-    let other_target = c.plain_message(org, other_conversation, "outra conversa");
+    let other_target = c.plain_message(org, other_conversation, "other conversation");
     let other_conversation_b =
         c.conversation(c.other_org, c.other_agent, Some("5511888880000"), None);
-    let other_org_target = c.plain_message(c.other_org, other_conversation_b, "outra org");
+    let other_org_target = c.plain_message(c.other_org, other_conversation_b, "other org");
     let (base, _disable) = serve(c.state()).await;
 
     let before = c.counts();
@@ -1068,7 +1068,7 @@ async fn conversation_reply_errors_are_contract_codes_without_writes() {
         "POST",
         &format!("/admin/v1/orgs/{org}/internal-conversations"),
         Some(&token),
-        Some(json!({"title": "Equipe", "participant_ids": []})),
+        Some(json!({"title": "Team", "participant_ids": []})),
     )
     .await;
     let internal_id: ConversationId = internal.json["id"]
@@ -1081,7 +1081,7 @@ async fn conversation_reply_errors_are_contract_codes_without_writes() {
         "POST",
         &format!("/admin/v1/orgs/{org}/internal-conversations"),
         Some(&token),
-        Some(json!({"title": "Outra", "participant_ids": []})),
+        Some(json!({"title": "Other", "participant_ids": []})),
     )
     .await;
     let internal_other_id: ConversationId = internal_other.json["id"]
@@ -1094,7 +1094,7 @@ async fn conversation_reply_errors_are_contract_codes_without_writes() {
         "POST",
         &internal_messages_path(org, internal_other_id),
         Some(&token),
-        Some(json!({"text": "de outra interna"})),
+        Some(json!({"text": "from another internal chat"})),
     )
     .await;
     let internal_other_message_id = internal_other_message.json["id"].clone();
@@ -1205,7 +1205,7 @@ async fn conversation_reply_visibility_and_write_level_rules() {
     let c = Scenario::new("visibility").await;
     let org = c.org;
     let conversation = c.conversation(org, c.agent, Some(PEER), Some(c.dept_a));
-    let target = c.plain_message(org, conversation, "visível");
+    let target = c.plain_message(org, conversation, "visible");
     let (base, _disable) = serve(c.state()).await;
     let zoe = c.external(TENANT_A, "zoe", "operator");
     let viewer = c.external(TENANT_A, "alice", "viewer");
@@ -1233,7 +1233,7 @@ async fn conversation_reply_visibility_and_write_level_rules() {
         &messages_path(org, conversation),
         Some(&zoe),
         Some(json!({
-            "text": "não devia",
+            "text": "must not send",
             "client_message_id": "zoe-1",
             "reply_to_message_id": target.to_string(),
         })),
@@ -1253,7 +1253,7 @@ async fn conversation_reply_visibility_and_write_level_rules() {
         &messages_path(org, conversation),
         Some(&viewer),
         Some(json!({
-            "text": "não devia",
+            "text": "must not send",
             "client_message_id": "viewer-1",
             "reply_to_message_id": target.to_string(),
         })),
@@ -1271,7 +1271,7 @@ async fn conversation_reply_visibility_and_write_level_rules() {
         &messages_path(org, conversation),
         Some(&read_token),
         Some(json!({
-            "text": "não devia",
+            "text": "must not send",
             "client_message_id": "read-1",
             "reply_to_message_id": target.to_string(),
         })),
@@ -1307,7 +1307,7 @@ async fn conversation_reply_visibility_and_write_level_rules() {
         &messages_path(org, conversation),
         Some(&write_token),
         Some(json!({
-            "text": "pode",
+            "text": "allowed",
             "client_message_id": "writer-1",
             "reply_to_message_id": target.to_string(),
         })),
@@ -1344,7 +1344,7 @@ async fn conversation_reply_visibility_and_write_level_rules() {
         &messages_path(org, conversation),
         Some(&alice),
         Some(json!({
-            "text": "alice pode",
+            "text": "alice allowed",
             "client_message_id": "alice-1",
             "reply_to_message_id": target.to_string(),
         })),
@@ -1587,7 +1587,7 @@ async fn conversation_reply_channel_capability_follows_the_manifest() {
             &messages_path(org, conversation_id),
             Some(&token),
             Some(json!({
-                "text": "não",
+                "text": "no",
                 "client_message_id": format!("unsupported-{label}"),
                 "reply_to_message_id": target_id.to_string(),
             })),
@@ -1690,7 +1690,7 @@ async fn conversation_reply_rejects_system_tool_failed_and_unaddressable_targets
         )
         .expect("unaddressable conversation")
         .id;
-    let unaddressable_target = c.plain_message(org, unaddressable, "sem endereço");
+    let unaddressable_target = c.plain_message(org, unaddressable, "without address");
     let normal = c.plain_message(org, conversation, "normal");
 
     let list = call(
@@ -1709,10 +1709,10 @@ async fn conversation_reply_rejects_system_tool_failed_and_unaddressable_targets
             .and_then(|item| item["can_reply"].as_bool())
             .expect("can_reply")
     };
-    assert_eq!(can_reply_of(&system), false);
-    assert_eq!(can_reply_of(&tool), false);
-    assert_eq!(can_reply_of(&failed), false);
-    assert_eq!(can_reply_of(&normal), true);
+    assert!(!can_reply_of(&system));
+    assert!(!can_reply_of(&tool));
+    assert!(!can_reply_of(&failed));
+    assert!(can_reply_of(&normal));
     let unaddressable_list = call(
         &base,
         "GET",
@@ -1735,7 +1735,7 @@ async fn conversation_reply_rejects_system_tool_failed_and_unaddressable_targets
             &messages_path(org, conversation_id),
             Some(&token),
             Some(json!({
-                "text": "não",
+                "text": "no",
                 "client_message_id": format!("reject-{label}"),
                 "reply_to_message_id": target_id.to_string(),
             })),
@@ -1755,7 +1755,7 @@ async fn conversation_reply_rejects_system_tool_failed_and_unaddressable_targets
         "POST",
         &format!("/admin/v1/orgs/{org}/internal-conversations"),
         Some(&token),
-        Some(json!({"title": "Equipe", "participant_ids": []})),
+        Some(json!({"title": "Team", "participant_ids": []})),
     )
     .await;
     let internal_id: ConversationId = internal.json["id"]
@@ -1822,7 +1822,7 @@ async fn conversation_reply_rejects_system_tool_failed_and_unaddressable_targets
         &internal_messages_path(org, internal_id),
         Some(&token),
         Some(json!({
-            "text": "não",
+            "text": "no",
             "reply_to_message_id": internal_system.to_string(),
         })),
     )
@@ -1865,7 +1865,7 @@ async fn conversation_reply_thumbnail_page_limit_keeps_newest_within_one_mebibyt
                     role: Role::Assistant,
                     origin: Origin::Human,
                     author_name: Some("Op".to_owned()),
-                    text: format!("resposta {index:02}"),
+                    text: format!("reply {index:02}"),
                     attachments_json: "[]".to_owned(),
                     external_id: None,
                     turn_id: None,
@@ -1908,10 +1908,7 @@ async fn conversation_reply_thumbnail_page_limit_keeps_newest_within_one_mebibyt
     let newest_fit = 49usize;
     for item in &replies {
         let text = item["text"].as_str().expect("text");
-        let number: usize = text
-            .trim_start_matches("resposta ")
-            .parse()
-            .expect("number");
+        let number: usize = text.trim_start_matches("reply ").parse().expect("number");
         let expected_thumbnail = number >= TOTAL - newest_fit;
         assert_eq!(
             item["reply"]["thumbnail"].is_object(),
@@ -1964,7 +1961,7 @@ async fn conversation_reply_thumbnail_is_generated_by_the_extractor() {
         &messages_path(org, conversation),
         Some(&token),
         Some(json!({
-            "text": "bonita",
+            "text": "beautiful",
             "client_message_id": "thumb-reply",
             "reply_to_message_id": original_id,
         })),
@@ -2043,7 +2040,7 @@ async fn conversation_reply_thumbnail_timeout_keeps_the_reply_without_thumbnail(
         &messages_path(org, conversation),
         Some(&token),
         Some(json!({
-            "text": "tarde demais",
+            "text": "too late",
             "client_message_id": "slow-reply",
             "reply_to_message_id": original_id,
         })),
@@ -2072,7 +2069,7 @@ async fn conversation_reply_thumbnail_timeout_keeps_the_reply_without_thumbnail(
         &messages_path(org, conversation),
         Some(&token),
         Some(json!({
-            "text": "falhou",
+            "text": "failed",
             "client_message_id": "failing-reply",
             "reply_to_message_id": original_id,
         })),
@@ -2148,7 +2145,7 @@ async fn conversation_reply_keeps_preview_push_unread_and_events_unchanged() {
     let c = Scenario::new("invariants").await;
     let org = c.org;
     let token = c.token(org, "op", None);
-    let (conversation, _target) = c.inbound(c.integration, PEER, "WA-RP-1", "olá");
+    let (conversation, _target) = c.inbound(c.integration, PEER, "WA-RP-1", "hello");
     let target = c
         .store
         .messages()
@@ -2180,7 +2177,7 @@ async fn conversation_reply_keeps_preview_push_unread_and_events_unchanged() {
         &messages_path(org, conversation),
         Some(&token),
         Some(json!({
-            "text": "resposta com citação",
+            "text": "reply with quote",
             "client_message_id": "invariants-1",
             "reply_to_message_id": target.to_string(),
         })),
@@ -2214,7 +2211,7 @@ async fn conversation_reply_keeps_preview_push_unread_and_events_unchanged() {
         .collect();
     keys.sort();
     assert_eq!(keys, vec!["at", "author_name", "media", "origin", "text"]);
-    assert_eq!(last["text"], "resposta com citação");
+    assert_eq!(last["text"], "reply with quote");
     assert_eq!(last["origin"], "human");
     assert!(last.get("reply").is_none());
     assert!(last.get("can_reply").is_none());
@@ -2239,7 +2236,7 @@ async fn conversation_reply_keeps_preview_push_unread_and_events_unchanged() {
     };
     let payload: Value = serde_json::from_str(&payload).expect("payload json");
     assert_eq!(
-        payload["text"], "**[op]**:\nresposta com citação",
+        payload["text"], "**[op]**:\nreply with quote",
         "the queued text keeps the same prefix as a message without quote"
     );
     assert_eq!(c.count("SELECT count(*) FROM push_subscriptions"), 0);

@@ -3017,7 +3017,7 @@ async fn conversation_reply_tools_carry_quote_fence_untrusted_text_and_drop_thum
             "conversation_send_message",
             json!({
                 "conversation_id": conversation.to_string(),
-                "text": "resposta",
+                "text": "reply",
                 "client_message_id": "mcp-reply-1",
                 "reply_to_message_id": target.to_string(),
             }),

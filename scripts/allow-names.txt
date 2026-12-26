@@ -285,6 +285,7 @@ name	ANTIGRAVITY_API_KEY	published environment variable: ANTIGRAVITY_API_KEY
 name	any	flow language word, frozen by P6
 name	any_of	flow language word, frozen by P6
 name	api	published json field: api
+name	api_key	published json field: api_key
 name	apikey	published plugin protocol: apikey
 name	applied	published json field: applied
 name	applied_at	published column: applied_at
@@ -333,6 +334,7 @@ name	authoring	published route: authoring
 name	auto	published cli command: auto
 name	auto_close	published toml key: auto_close
 name	automatic_message	published toml key: automatic_message
+name	available	published json field: available
 name	avatar	published route: avatar
 name	avatar_border_color	published column: avatar_border_color
 name	avatar_mime	published column: avatar_mime
@@ -343,6 +345,7 @@ name	avatars	published cli command: avatars
 name	avg_messages_per_conversation	published json field: avg_messages_per_conversation
 name	avg_resolution_ms	published json field: avg_resolution_ms
 name	backend	published toml key: backend
+name	backfill	published cli command: backfill
 name	backlog	published json field: backlog
 name	backup	published route: backup
 name	backup_export	published operation id: backup_export
@@ -394,7 +397,7 @@ name	channel	published column: channel
 name	channel_contact_sync	published table: channel_contact_sync
 name	channel_contacts	published table: channel_contacts
 name	ChannelJson	published openapi schema: ChannelJson
-name	channels	published json field: channels
+name	channels	published route: channels
 name	chat	published route: chat
 name	chat_alias	published column: chat_alias
 name	chat_key	published column: chat_key
@@ -423,7 +426,24 @@ name	configuration	published json field: configuration
 name	configured	published json field: configured
 name	connected	published json field: connected
 name	connection_state	published column: connection_state
+name	contact	published cli flag: contact
 name	contact_avatars	published table: contact_avatars
+name	ContactChannelJson	published openapi schema: ContactChannelJson
+name	ContactChannelsJson	published openapi schema: ContactChannelsJson
+name	ContactConversationJson	published openapi schema: ContactConversationJson
+name	ContactDetailJson	published openapi schema: ContactDetailJson
+name	ContactItemJson	published openapi schema: ContactItemJson
+name	ContactLetterJson	published openapi schema: ContactLetterJson
+name	ContactOriginDetailJson	published openapi schema: ContactOriginDetailJson
+name	ContactOriginJson	published openapi schema: ContactOriginJson
+name	contacts	published route: contacts
+name	ContactsCapabilityJson	published openapi schema: ContactsCapabilityJson
+name	ContactsListJson	published openapi schema: ContactsListJson
+name	ContactSourceJson	published openapi schema: ContactSourceJson
+name	ContactSourcesJson	published openapi schema: ContactSourcesJson
+name	ContactSyncAcceptedJson	published openapi schema: ContactSyncAcceptedJson
+name	ContactSyncJson	published openapi schema: ContactSyncJson
+name	ContactSyncRequest	published openapi schema: ContactSyncRequest
 name	contains	flow language word, frozen by P6
 name	content	published column: content
 name	context	published json field: context
@@ -470,6 +490,7 @@ name	create	published operation id: create
 name	create_case	published column: create_case
 name	CreateBody	published openapi schema: CreateBody
 name	CreateCategory	published openapi schema: CreateCategory
+name	created	published json field: created
 name	created_at	published column: created_at
 name	CreateDepartment	published openapi schema: CreateDepartment
 name	CreateOrg	published openapi schema: CreateOrg
@@ -533,6 +554,7 @@ name	derived_from_json	published column: derived_from_json
 name	description	published column: description
 name	destination	published json field: destination
 name	destructive	published column: destructive
+name	detail	published json field: detail
 name	detail_json	published column: detail_json
 name	details	published json field: details
 name	details_at	published column: details_at
@@ -562,6 +584,8 @@ name	eco	published binary: eco
 name	edit	published json field: edit
 name	edits	published json field: edits
 name	effect	published json field: effect
+name	effective	published json field: effective
+name	EffectiveModelJson	published openapi schema: EffectiveModelJson
 name	effects	published json field: effects
 name	emoji	published column: emoji
 name	empty	flow language word, frozen by P6
@@ -594,6 +618,8 @@ name	event_id	published column: event_id
 name	events	published route: events
 name	events_stream	published operation id: events_stream
 name	EVOLUTION_API_KEY	published environment variable: EVOLUTION_API_KEY
+name	example	published route: example
+name	ExampleOrgJson	published openapi schema: ExampleOrgJson
 name	excludes	published column: excludes
 name	execution_id	published column: execution_id
 name	expected_digest	published json field: expected_digest
@@ -716,6 +742,7 @@ name	g8	published toml key: g8
 name	g9	published toml key: g9
 name	gates	published toml key: gates
 name	generated_at	published json field: generated_at
+name	generation	published json field: generation
 name	global	published cli command: global
 name	global_tokens	published toml key: global_tokens
 name	greater	flow language word, frozen by P6
@@ -733,6 +760,7 @@ name	handoff	published json field: handoff
 name	handoff_department	published json field: handoff_department
 name	HandoffCapabilityJson	published openapi schema: HandoffCapabilityJson
 name	harness	published json field: harness
+name	has_key	published json field: has_key
 name	has_secret	published json field: has_secret
 name	head	published json field: head
 name	HealthJson	published openapi schema: HealthJson
@@ -763,9 +791,14 @@ name	includes	published column: includes
 name	index	published json field: index
 name	input_tokens	published column: input_tokens
 name	install	published cli command: install
-name	instance	published json field: instance
+name	instance	published route: instance
 name	instance_enabled	published json field: instance_enabled
 name	instance_id	published json field: instance_id
+name	instance_model_show	published operation id: instance_model_show
+name	instance_model_test	published operation id: instance_model_test
+name	instance_model_update	published operation id: instance_model_update
+name	InstanceModelJson	published openapi schema: InstanceModelJson
+name	InstanceReloadJson	published openapi schema: InstanceReloadJson
 name	InstanceStatusJson	published openapi schema: InstanceStatusJson
 name	instructions	published route: instructions
 name	instructions_create	published operation id: instructions_create
@@ -895,6 +928,8 @@ name	kb	published cli command: kb
 name	key	published column: key
 name	key_env	published toml key: key_env
 name	key_label	published json field: key_label
+name	key_read_only	published json field: key_read_only
+name	key_source	published json field: key_source
 name	kind	published column: kind
 name	knowledge	published route: knowledge
 name	knowledge_create	published operation id: knowledge_create
@@ -932,6 +967,7 @@ name	leave	published route: leave
 name	len	flow language word, frozen by P6
 name	less	flow language word, frozen by P6
 name	letter	published column: letter
+name	letters	published json field: letters
 name	level	published cli flag: level
 name	limit	published json field: limit
 name	limits	published json field: limits
@@ -963,6 +999,7 @@ name	lookup	published route: lookup
 name	lower	published route: lower
 name	LowerEditJson	published openapi schema: LowerEditJson
 name	LowerOpJson	published openapi schema: LowerOpJson
+name	managed	published cli flag: managed
 name	manifest	published plugin protocol: manifest
 name	manifests	published route: manifests
 name	manifests_list	published operation id: manifests_list
@@ -1050,7 +1087,13 @@ name	missing	published json field: missing
 name	model	published column: model
 name	model_failure_attempts	published toml key: model_failure_attempts
 name	model_failure_delay_ms	published toml key: model_failure_delay_ms
+name	model_read_only	published json field: model_read_only
+name	model_source	published json field: model_source
 name	model_turn_refusal	published toml key: model_turn_refusal
+name	ModelSettingsBody	published openapi schema: ModelSettingsBody
+name	ModelSourceJson	published openapi schema: ModelSourceJson
+name	ModelTestBody	published openapi schema: ModelTestBody
+name	ModelTestJson	published openapi schema: ModelTestJson
 name	modules	published json field: modules
 name	mxc	published column: mxc
 name	name	published column: name
@@ -1063,12 +1106,14 @@ name	node_kind	published json field: node_kind
 name	NodeCountJson	published openapi schema: NodeCountJson
 name	None	flow language word, frozen by P6
 name	not_	flow language word, frozen by P6
+name	notice	published json field: notice
 name	notification_decision	published operation id: notification_decision
 name	notifications	published route: notifications
 name	notify_whatsapp	flow language word, frozen by P6
 name	number	published column: number
 name	occurred_at	published plugin protocol: occurred_at
 name	offline	published cli flag: offline
+name	offset	published json field: offset
 name	oldest_seconds	published json field: oldest_seconds
 name	oldest_waiting_at	published json field: oldest_waiting_at
 name	on	published cli flag: on
@@ -1077,6 +1122,7 @@ name	only	published cli flag: only
 name	op	published json field: op
 name	open	published json field: open
 name	open_cases	published json field: open_cases
+name	open_conversation_id	published json field: open_conversation_id
 name	open_conversations	published json field: open_conversations
 name	openapi	published cli command: openapi
 name	opened_at	published column: opened_at
@@ -1099,11 +1145,19 @@ name	operator_actor_id	published column: operator_actor_id
 name	operator_name	published column: operator_name
 name	options	published json field: options
 name	order	published column: order
-name	org	published cli command: org
+name	org	published json field: org
 name	org_capabilities	published operation id: org_capabilities
+name	org_contact_avatar	published operation id: org_contact_avatar
+name	org_contact_channels	published operation id: org_contact_channels
+name	org_contact_conversation_start	published operation id: org_contact_conversation_start
+name	org_contact_detail	published operation id: org_contact_detail
 name	org_contact_id	published column: org_contact_id
 name	org_contact_origins	published table: org_contact_origins
+name	org_contact_refresh	published operation id: org_contact_refresh
+name	org_contact_sources	published operation id: org_contact_sources
+name	org_contact_sync_request	published operation id: org_contact_sync_request
 name	org_contacts	published table: org_contacts
+name	org_contacts_list	published operation id: org_contacts_list
 name	org_events	published table: org_events
 name	org_events_page	published operation id: org_events_page
 name	org_id	published column: org_id
@@ -1121,11 +1175,13 @@ name	OrgEventsPageJson	published openapi schema: OrgEventsPageJson
 name	OrgJson	published openapi schema: OrgJson
 name	orgs	published table: orgs
 name	orgs_create	published operation id: orgs_create
+name	orgs_create_example	published operation id: orgs_create_example
 name	orgs_delete	published operation id: orgs_delete
 name	orgs_list	published operation id: orgs_list
 name	orgs_show	published operation id: orgs_show
 name	orgs_update	published operation id: orgs_update
 name	origin	published column: origin
+name	origins	published json field: origins
 name	out	published cli flag: out
 name	outbox	published table: outbox
 name	outbox_id	published column: outbox_id
@@ -1155,6 +1211,7 @@ name	per_integration_per_day	published toml key: per_integration_per_day
 name	per_integration_per_minute	published toml key: per_integration_per_minute
 name	per_org_bytes	published toml key: per_org_bytes
 name	per_org_entries	published toml key: per_org_entries
+name	personal	published json field: personal
 name	phone	published column: phone
 name	plans_url	published json field: plans_url
 name	plugin	published binary: plugin
@@ -1189,6 +1246,7 @@ name	poph_avatars_route_other_total	published metric: poph_avatars_route_other_t
 name	poph_avatars_stored_bytes	published metric: poph_avatars_stored_bytes
 name	POPH_BINARY	published environment variable: POPH_BINARY
 name	poph_calls_evolution_apply_instance_settings_total	published metric: poph_calls_evolution_apply_instance_settings_total
+name	poph_calls_evolution_check_whatsapp_number_total	published metric: poph_calls_evolution_check_whatsapp_number_total
 name	poph_calls_evolution_connect_total	published metric: poph_calls_evolution_connect_total
 name	poph_calls_evolution_connection_state_total	published metric: poph_calls_evolution_connection_state_total
 name	poph_calls_evolution_create_instance_total	published metric: poph_calls_evolution_create_instance_total
@@ -1197,7 +1255,10 @@ name	poph_calls_evolution_delete_instance_total	published metric: poph_calls_evo
 name	poph_calls_evolution_disable_webhook_total	published metric: poph_calls_evolution_disable_webhook_total
 name	poph_calls_evolution_disconnect_total	published metric: poph_calls_evolution_disconnect_total
 name	poph_calls_evolution_download_attachment_total	published metric: poph_calls_evolution_download_attachment_total
+name	poph_calls_evolution_fetch_business_profile_total	published metric: poph_calls_evolution_fetch_business_profile_total
+name	poph_calls_evolution_fetch_profile_status_total	published metric: poph_calls_evolution_fetch_profile_status_total
 name	poph_calls_evolution_find_contact_picture_total	published metric: poph_calls_evolution_find_contact_picture_total
+name	poph_calls_evolution_find_contacts_total	published metric: poph_calls_evolution_find_contacts_total
 name	poph_calls_evolution_find_messages_total	published metric: poph_calls_evolution_find_messages_total
 name	poph_calls_evolution_find_reactions_total	published metric: poph_calls_evolution_find_reactions_total
 name	poph_calls_evolution_list_instances_total	published metric: poph_calls_evolution_list_instances_total
@@ -1310,10 +1371,18 @@ name	POPH_MCP_RATE_LIMIT_PER_MINUTE	published environment variable: POPH_MCP_RAT
 name	POPH_MCP_TOKEN	published environment variable: POPH_MCP_TOKEN
 name	POPH_MCP_WRITE_RATE_LIMIT_PER_MINUTE	published environment variable: POPH_MCP_WRITE_RATE_LIMIT_PER_MINUTE
 name	poph_media_pending_uploads	published metric: poph_media_pending_uploads
+name	poph_media_reading_duration_seconds	published metric: poph_media_reading_duration_seconds
+name	poph_media_reading_failures_total	published metric: poph_media_reading_failures_total
+name	poph_media_reading_total	published metric: poph_media_reading_total
 name	POPH_MEDIA_S3_ACCESS_KEY	published environment variable: POPH_MEDIA_S3_ACCESS_KEY
 name	POPH_MEDIA_S3_SECRET_KEY	published environment variable: POPH_MEDIA_S3_SECRET_KEY
 name	POPH_MEDIA_SIGNING_KEY	published environment variable: POPH_MEDIA_SIGNING_KEY
 name	poph_media_store_ops_total	published metric: poph_media_store_ops_total
+name	poph_media_transcription_audio_seconds_total	published metric: poph_media_transcription_audio_seconds_total
+name	poph_media_transcription_cost_micros_total	published metric: poph_media_transcription_cost_micros_total
+name	poph_media_transcription_duration_seconds	published metric: poph_media_transcription_duration_seconds
+name	poph_media_transcription_failures_total	published metric: poph_media_transcription_failures_total
+name	poph_media_transcription_total	published metric: poph_media_transcription_total
 name	poph_media_uploads_total	published metric: poph_media_uploads_total
 name	POPH_NETWORK	published environment variable: POPH_NETWORK
 name	poph_output_queue	published metric: poph_output_queue
@@ -1412,6 +1481,7 @@ name	reason	published column: reason
 name	receipt_json	published column: receipt_json
 name	received_at	published column: received_at
 name	redacted_at	published column: redacted_at
+name	refresh	published route: refresh
 name	refresh_after	published column: refresh_after
 name	refresh_after_days	published toml key: refresh_after_days
 name	registered_at	published column: registered_at
@@ -1428,7 +1498,9 @@ name	removed	published json field: removed
 name	reopen	published route: reopen
 name	reply	published plugin protocol: reply
 name	reply_message_id	published column: reply_message_id
+name	reply_to_message_id	published json field: reply_to_message_id
 name	request_digest	published column: request_digest
+name	requested	published json field: requested
 name	requested_at	published column: requested_at
 name	require_https	published toml key: require_https
 name	requires	published json field: requires
@@ -1454,6 +1526,9 @@ name	rounds	published cli flag: rounds
 name	route	published json field: route
 name	run	published json field: run
 name	runs	published route: runs
+name	save	published cli flag: save
+name	saved	published json field: saved
+name	SavedModelJson	published openapi schema: SavedModelJson
 name	schema_version	published column: schema_version
 name	scope	published column: scope
 name	score	published cli flag: score
@@ -1504,6 +1579,7 @@ name	source_org	published backup: source_org
 name	source_sha256	published column: source_sha256
 name	source_ts_ms	published column: source_ts_ms
 name	source_type	published column: source_type
+name	sources	published route: sources
 name	space	published json field: space
 name	space_room_id	published column: space_room_id
 name	SpaceJson	published openapi schema: SpaceJson
@@ -1513,8 +1589,10 @@ name	spans	published json field: spans
 name	stale_items	published json field: stale_items
 name	StaleItem	published openapi schema: StaleItem
 name	start	published json field: start
+name	StartConversationBody	published openapi schema: StartConversationBody
 name	StartData	published openapi schema: StartData
 name	started_at	published column: started_at
+name	StartedConversationJson	published openapi schema: StartedConversationJson
 name	state	published column: state
 name	status	published column: status
 name	stdin	published cli flag: stdin
@@ -1529,8 +1607,10 @@ name	structured	published json field: structured
 name	structured_json	published column: structured_json
 name	submit	published operation id: submit
 name	subscriptions	published route: subscriptions
+name	suggested_questions	published json field: suggested_questions
 name	summary	published column: summary
 name	SummaryJson	published openapi schema: SummaryJson
+name	sync	published route: sync
 name	sync_calendar	flow language word, frozen by P6
 name	synthetic	published json field: synthetic
 name	tables	published backup: tables
@@ -1574,6 +1654,7 @@ name	tokens_revoke	published operation id: tokens_revoke
 name	tokens_show	published operation id: tokens_show
 name	TokenUsageJson	published openapi schema: TokenUsageJson
 name	tool	published json field: tool
+name	tool_called	published json field: tool_called
 name	tool_name	published column: tool_name
 name	tools	published json field: tools
 name	tools_json	published column: tools_json
@@ -1627,7 +1708,9 @@ name	UpdateOrg	published openapi schema: UpdateOrg
 name	upload	published cli command: upload
 name	uptime_seconds	published json field: uptime_seconds
 name	url	published json field: url
-name	url_base	published toml key: url_base
+name	url_base	published json field: url_base
+name	url_base_read_only	published json field: url_base_read_only
+name	url_base_source	published json field: url_base_source
 name	usage	published route: usage
 name	usage_tokens	published operation id: usage_tokens
 name	user_sub	published column: user_sub

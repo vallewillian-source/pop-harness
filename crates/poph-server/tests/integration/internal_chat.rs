@@ -2586,7 +2586,7 @@ async fn internal_messages_and_files_carry_reply_fields_and_contract_errors() {
         Method::POST,
         &action_path(org.id, &conversation, "messages"),
         &alice,
-        Some(json!({"text": "primeira"})),
+        Some(json!({"text": "first"})),
     )
     .await;
     assert_eq!(first.status, reqwest::StatusCode::CREATED, "{}", first.text);
@@ -2599,7 +2599,7 @@ async fn internal_messages_and_files_carry_reply_fields_and_contract_errors() {
         Method::POST,
         &action_path(org.id, &conversation, "messages"),
         &bob,
-        Some(json!({"text": "respondendo", "reply_to_message_id": first_id})),
+        Some(json!({"text": "replying", "reply_to_message_id": first_id})),
     )
     .await;
     assert_eq!(reply.status, reqwest::StatusCode::CREATED, "{}", reply.text);
@@ -2684,7 +2684,7 @@ async fn internal_messages_and_files_carry_reply_fields_and_contract_errors() {
         Method::POST,
         &action_path(org.id, &other_id, "messages"),
         &alice,
-        Some(json!({"text": "outra"})),
+        Some(json!({"text": "other"})),
     )
     .await;
     let other_message_id = other_message.json["id"]
@@ -2718,7 +2718,7 @@ async fn internal_messages_and_files_carry_reply_fields_and_contract_errors() {
                 role: poph_store::Role::System,
                 origin: poph_store::Origin::Agent,
                 author_name: None,
-                text: "evento".to_owned(),
+                text: "event".to_owned(),
                 attachments_json: "[]".to_owned(),
                 external_id: None,
                 turn_id: None,
