@@ -604,12 +604,13 @@ pub const UI_MODULE_ICONS: [&str; 59] = [
     "x-circle",
 ];
 
-pub const UI_MODULE_RESERVED_ROUTES: [&str; 15] = [
+pub const UI_MODULE_RESERVED_ROUTES: [&str; 16] = [
     "inicio",
     "empresa",
     "knowledge",
     "inbox",
     "channels",
+    "contacts",
     "ajuda",
     "departamentos",
     "usuarios",
@@ -4704,6 +4705,7 @@ mod tests {
             "knowledge",
             "inbox",
             "channels",
+            "contacts",
             "ajuda",
             "departamentos",
             "usuarios",

@@ -19,6 +19,7 @@ const ORG_PAGES: Record<string, TranslationKey> = {
     inicio: "home.pageTitle",
     empresa: "shell.navCompany",
     knowledge: "shell.navKnowledge",
+    contacts: "contacts.title",
     ajuda: "shell.navHelp",
     departamentos: "shell.navDepartments",
     structure: "shell.navDepartments",

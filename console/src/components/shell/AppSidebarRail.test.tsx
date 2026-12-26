@@ -231,6 +231,7 @@ describe("AppSidebarRail panel", () => {
             "Assistants",
             "Knowledge base",
             "Channels",
+            "Contacts",
             "Catalog",
             "Company",
         ]);
@@ -339,6 +340,18 @@ describe("AppSidebarRail panel", () => {
         await user.click(screen.getByRole("button", { name: "Expand panel" }));
         expect(nav()).not.toHaveClass("poph-navrail--collapsed");
         expect(window.localStorage.getItem("poph-console.rail")).toBe("expanded");
+    });
+
+    it("keeps the Contacts link in the collapsed rail", () => {
+        window.localStorage.setItem("poph-console.rail", "collapsed");
+        build();
+
+        expect(nav()).toHaveClass("poph-navrail--collapsed");
+        expect(screen.getByRole("link", { name: "Contacts" })).toHaveAttribute(
+            "href",
+            "/orgs/org_1/contacts",
+        );
+        expect(labels()).toContain("Contacts");
     });
 
     it("toggles the panel with Ctrl Shift D", () => {
@@ -1262,6 +1275,7 @@ describe("AppSidebarRail configured modules", () => {
             "Assistants",
             "Knowledge base",
             "Channels",
+            "Contacts",
             "Samples",
             "Catalog",
             "Company",
@@ -1287,6 +1301,7 @@ describe("AppSidebarRail configured modules", () => {
             "Assistants",
             "Knowledge base",
             "Channels",
+            "Contacts",
             "Catalog",
             "Company",
             "Samples",
@@ -1345,6 +1360,7 @@ describe("AppSidebarRail configured modules", () => {
             "Assistants",
             "Knowledge base",
             "Channels",
+            "Contacts",
             "Catalog",
             "Company",
         ]);

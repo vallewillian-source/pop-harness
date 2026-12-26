@@ -1,0 +1,231 @@
+.poph-contacts {
+    box-sizing: border-box;
+    flex: 1 0 auto;
+    width: 100%;
+    max-width: calc(var(--poph-content-width) + var(--poph-content-x) * 2);
+    margin: 0 auto;
+    padding: var(--poph-page-top) var(--poph-page-x) 32px;
+    color: var(--poph-text-primary);
+}
+
+.poph-contacts *,
+.poph-contacts *::before,
+.poph-contacts *::after {
+    box-sizing: border-box;
+}
+
+.poph-contacts__banner {
+    width: 100%;
+    margin-bottom: 12px;
+}
+
+.poph-contacts__note {
+    margin: 0 0 10px;
+    color: var(--poph-text-muted);
+    font-family: var(--pop-font-sans, "IBM Plex Sans", sans-serif);
+    font-size: var(--pop-font-size-body-sm, 12px);
+    line-height: var(--pop-line-height-body-sm, 1.4);
+}
+
+.poph-contacts__toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 12px;
+    padding: 0 0 12px;
+}
+
+.poph-contacts__search {
+    flex: 0 1 280px;
+    width: 280px;
+    max-width: 100%;
+}
+
+.poph-contacts__source {
+    max-width: 100%;
+}
+
+.poph-contacts__table-wrap {
+    min-width: 0;
+}
+
+.poph-contacts__table.sofa-table {
+    background: var(--pop-surface-card, var(--pop-surface-raised));
+    margin-bottom: 12px;
+}
+
+.poph-contacts__table .sofa-table__th {
+    height: 40px;
+    background: var(--pop-surface-card-tile, var(--pop-neutral-fill));
+}
+
+.poph-contacts__table .sofa-table__td {
+    height: 64px;
+    padding-top: 8px;
+    padding-bottom: 8px;
+}
+
+.poph-contacts__row-button {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 44px;
+    padding: 4px 0;
+    border: none;
+    border-radius: var(--pop-radius-sm, 8px);
+    background: transparent;
+    color: var(--poph-text-primary);
+    font-family: var(--pop-font-sans, "IBM Plex Sans", sans-serif);
+    font-size: var(--pop-font-size-body-md, 13px);
+    line-height: var(--pop-line-height-body-md, 1.45);
+    text-align: left;
+    cursor: pointer;
+}
+
+.poph-contacts__row-button:hover .poph-contacts__row-name {
+    color: var(--poph-text-primary);
+}
+
+.poph-contacts__row-button:focus-visible {
+    outline: 2px solid var(--pop-accent-ink, var(--poph-accent-ink));
+    outline-offset: 2px;
+}
+
+.poph-contacts__row-name {
+    min-width: 0;
+    color: var(--poph-text-primary);
+    font-weight: var(--pop-font-weight-medium, 650);
+    overflow-wrap: anywhere;
+}
+
+.poph-contacts__origin {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 2px 6px;
+    min-width: 0;
+    color: var(--poph-text-secondary);
+    font-family: var(--pop-font-sans, "IBM Plex Sans", sans-serif);
+    font-size: var(--pop-font-size-body-sm, 12px);
+    line-height: var(--pop-line-height-body-sm, 1.4);
+}
+
+.poph-contacts__origin-label {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.poph-contacts__origin-more {
+    flex: none;
+    color: var(--poph-text-muted);
+    font-family: var(--pop-font-mono, "IBM Plex Mono", monospace);
+    font-size: var(--pop-font-size-eyebrow, 11px);
+    line-height: 1.4;
+}
+
+.poph-contacts .poph-contact-states__skeleton-row {
+    height: 64px;
+}
+
+.poph-contacts__state {
+    margin-top: 8px;
+}
+
+.poph-contacts__pagination .sofa-icon-button {
+    width: 32px;
+    height: 32px;
+}
+
+.poph-contacts__pagination .sofa-pagination {
+    flex-wrap: wrap;
+}
+
+.poph-contacts .sofa-table__scroll:focus-visible {
+    outline: 2px solid var(--pop-accent-ink, var(--poph-accent-ink));
+    outline-offset: 2px;
+}
+
+.poph-contacts .sofa-search-field__box,
+.poph-contacts .sofa-filter-chip {
+    border-radius: var(--pop-radius-md, 10px);
+}
+
+.poph-contacts .sofa-filter-select__control:focus-visible {
+    outline: none;
+}
+
+@media (max-width: 640px) {
+    .poph-contacts__toolbar {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .poph-contacts__search {
+        flex: 1 1 auto;
+        width: 100%;
+    }
+
+    .poph-contacts__source {
+        display: flex;
+        height: auto;
+        min-height: 36px;
+        width: 100%;
+        padding: 7px 10px 7px 12px;
+        white-space: normal;
+    }
+
+    .poph-contacts__source .sofa-filter-select__value {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow-wrap: anywhere;
+        white-space: normal;
+    }
+
+    .poph-contacts__table .sofa-table__th,
+    .poph-contacts__table .sofa-table__td {
+        padding-left: 12px;
+        padding-right: 12px;
+    }
+
+    .poph-contacts__table .sofa-table__footer {
+        padding: 10px 12px;
+    }
+
+    .poph-contacts__row-button {
+        gap: 10px;
+    }
+}
+
+@media (max-width: 390px) {
+    .poph-contacts__table .sofa-table__th,
+    .poph-contacts__table .sofa-table__td {
+        padding-left: 10px;
+        padding-right: 10px;
+    }
+}
+
+@media (pointer: coarse) {
+    .poph-contacts__row-button {
+        min-height: 44px;
+    }
+
+    .poph-contacts__pagination .sofa-icon-button {
+        width: 44px;
+        height: 44px;
+    }
+
+    .poph-contacts__toolbar .sofa-search-field__box {
+        min-height: 44px;
+    }
+
+    .poph-contacts__source {
+        min-height: 44px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .poph-contacts__row-button {
+        transition: none;
+    }
+}

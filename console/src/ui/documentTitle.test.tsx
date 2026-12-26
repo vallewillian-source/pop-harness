@@ -58,6 +58,7 @@ describe("buildDocumentTitle", () => {
         ["/orgs/o1/structure", "Departamentos · Acme"],
         ["/orgs/o1/usuarios", "Equipe · Acme"],
         ["/orgs/o1/knowledge", "Base de conhecimento · Acme"],
+        ["/orgs/o1/contacts", "Contatos · Acme"],
         ["/orgs/o1/products/categories", "Catálogo · Acme"],
         ["/login", "Entrar · Acme"],
         ["/qualquer-coisa", "Console · Acme"],

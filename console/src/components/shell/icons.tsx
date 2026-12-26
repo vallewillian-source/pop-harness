@@ -192,3 +192,14 @@ export function IconMoon(props: SofaIconProps) {
         </SofaIcon>
     );
 }
+
+export function IconAddressBook(props: SofaIconProps) {
+    return (
+        <SofaIcon {...props} strokeWidth={1.4}>
+            <path d="M6 3h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z" />
+            <path d="M4 7h2M4 12h2M4 17h2" />
+            <circle cx="12" cy="10" r="2.2" />
+            <path d="M8.5 16.5a3.5 3.5 0 0 1 7 0" />
+        </SofaIcon>
+    );
+}

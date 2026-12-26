@@ -13,6 +13,7 @@ import { Shell } from "./components/shell/Shell";
 import { Home } from "./screens/Home";
 import { KnowledgeScreen } from "./screens/knowledge/KnowledgeScreen";
 import { ChannelsScreen } from "./screens/channels/ChannelsScreen";
+import { ContactsScreen } from "./screens/contacts/ContactsScreen";
 import { ConnectWhatsapp } from "./screens/channels/ConnectWhatsapp";
 import { ElementMatrix } from "./screens/channels/ElementMatrix";
 import { Help } from "./screens/Help";
@@ -347,6 +348,7 @@ export function App() {
                     <Route path="internal/:conversationId" element={<KeyedInternalChat />} />
                 </Route>
                 <Route path="/orgs/:orgId/channels" element={<ChannelsScreen />} />
+                <Route path="/orgs/:orgId/contacts" element={<ContactsScreen />} />
                 <Route
                     path="/orgs/:orgId/channels/whatsapp/connect"
                     element={<ConnectWhatsapp />}

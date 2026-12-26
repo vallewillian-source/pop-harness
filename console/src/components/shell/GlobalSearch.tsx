@@ -46,6 +46,7 @@ const NAV_KEYWORDS: Record<ShellNavId, string[]> = {
     assistants: ["agents", "assistants"],
     knowledge: ["knowledge", "base", "passages"],
     channels: ["whatsapp", "channels", "channel", "site", "connect"],
+    contacts: ["contacts", "address book", "people", "phone", "whatsapp"],
     catalog: ["catalog", "products", "categories"],
     departments: ["departments", "team", "service"],
     users: ["users", "team", "people", "roles"],
