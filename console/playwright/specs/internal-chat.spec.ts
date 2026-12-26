@@ -1,3 +1,4 @@
+import type { Locator, Page } from "@playwright/test";
 import {
     expect,
     test,
@@ -323,4 +324,242 @@ test("[INT-04] leaving a group denies direct access afterwards", async ({
         status = error instanceof ApiError ? error.status : -1;
     }
     expect(status).toBe(404);
+});
+
+function internalHistory(page: Page): Locator {
+    return page.getByRole("list", { name: t("internal.composerLabel") });
+}
+
+function internalRow(page: Page, text: string): Locator {
+    return internalHistory(page)
+        .locator("li.poph-conv-msg")
+        .filter({ has: page.getByText(text, { exact: true }) });
+}
+
+function internalQuote(row: Locator): Locator {
+    return row.locator(".poph-reply-quote");
+}
+
+function internalBanner(page: Page): Locator {
+    return page.locator(".poph-reply-banner");
+}
+
+async function dismissInternalPrompt(page: Page): Promise<void> {
+    const prompt = page.locator(".poph-notify-prompt");
+    const dismiss = prompt.getByRole("button", { name: t("notifications.promptDismiss") });
+    try {
+        await dismiss.first().waitFor({ state: "visible", timeout: 3_000 });
+        await dismiss.first().click();
+    } catch {
+        return;
+    }
+    await expect(prompt).toHaveCount(0);
+}
+
+async function openInternalReply(page: Page, row: Locator): Promise<void> {
+    await row.scrollIntoViewIfNeeded();
+    await row.hover().catch(() => undefined);
+    await row.getByRole("button", { name: t("conversation.reply.more") }).click();
+    await expect(page.getByRole("menu", { name: t("conversation.reply.more") })).toBeVisible({
+        timeout: 15_000,
+    });
+    await page.getByRole("menuitem", { name: t("conversation.reply.action") }).click();
+    await expect(internalBanner(page)).toBeVisible({ timeout: 15_000 });
+}
+
+async function listAllInternalMessages(
+    org: E2eOrg,
+    token: string,
+    conversationId: string,
+): Promise<{ items: Array<{ id: string; text: string; reply?: unknown }> }> {
+    const collected: Array<{ id: string; text: string; reply?: unknown }> = [];
+    let cursor: string | null = null;
+    for (let pageIndex = 0; pageIndex < 20; pageIndex += 1) {
+        let query = "?limit=200";
+        if (cursor !== null) {
+            query += `&cursor=${encodeURIComponent(cursor)}`;
+        }
+        const batch: {
+            items: Array<{ id: string; text: string; reply?: unknown }>;
+            next_cursor: string | null;
+        } = await org.api.request(
+            "GET",
+            `/admin/v1/orgs/${org.id}/internal-conversations/${conversationId}/messages${query}`,
+            token,
+        );
+        collected.push(...batch.items);
+        if (batch.next_cursor === null || batch.next_cursor === "") {
+            break;
+        }
+        cursor = batch.next_cursor;
+    }
+    return { items: collected };
+}
+
+test("[INT-05] internal direct and group replies quote text and files", async ({
+    harness,
+    org,
+    loginAs,
+    identity,
+}) => {
+    const suffix = uniquePart();
+    const alice = person("operator", "alice", suffix);
+    const bob = person("operator", "bob", suffix);
+    const carol = person("operator", "carol", suffix);
+    await seedDepartment(org, `Int05 Dept ${suffix}`, [alice, bob, carol]);
+    await warmPerson(loginAs, harness, org, carol);
+    const bobSide = await warmPerson(loginAs, harness, org, bob);
+    const aliceSide = await warmPerson(loginAs, harness, org, alice);
+    const alicePage = aliceSide.page.page;
+    const bobPage = bobSide.page.page;
+    await dismissInternalPrompt(alicePage);
+    await dismissInternalPrompt(bobPage);
+
+    await aliceSide.page.openNewConversation();
+    await expect(aliceSide.page.colleagueRadio(bob.name)).toBeVisible({ timeout: 15_000 });
+    await aliceSide.page.colleagueRadio(bob.name).click();
+    await aliceSide.page.startConversationButton().click();
+    const directId = await expectConversationUrl(aliceSide.page);
+    await expect(aliceSide.page.threadHeading(bob.name)).toBeVisible({ timeout: 30_000 });
+    await bobSide.page.openConversation(alice.name);
+
+    await bobSide.page.sendMessage("int05 direct original");
+    await aliceSide.page.expectMessageVisible("int05 direct original");
+    const directOriginal = internalRow(alicePage, "int05 direct original").first();
+    await openInternalReply(alicePage, directOriginal);
+    await expect(internalBanner(alicePage)).toHaveAttribute(
+        "aria-label",
+        t("conversation.reply.replyingTo", { name: bob.name }),
+    );
+    await expect(internalQuote(internalBanner(alicePage))).toContainText(bob.name);
+    await expect(aliceSide.page.composer()).toBeFocused();
+    await aliceSide.page.composer().fill("int05 direct reply");
+    await aliceSide.page.sendButton().click();
+    await aliceSide.page.expectMessageVisible("int05 direct reply");
+    const directReply = internalRow(alicePage, "int05 direct reply");
+    await expect(internalQuote(directReply)).toContainText(bob.name);
+    await expect(internalQuote(directReply)).toContainText("int05 direct original");
+    await expect(
+        bobSide.page.timeline().getByText("int05 direct reply", { exact: true }),
+    ).toBeVisible({ timeout: 30_000 });
+    await internalQuote(directReply).click();
+    await expect(directOriginal).toHaveClass(/poph-conv-msg--jump/, { timeout: 15_000 });
+
+    await openInternalReply(alicePage, directOriginal);
+    await aliceSide.page.composer().fill("int05 direct file");
+    await alicePage.locator('input[type="file"]').setInputFiles({
+        name: `int05-direct-${suffix}.png`,
+        mimeType: "image/png",
+        buffer: PNG_1X1,
+    });
+    await expect(
+        alicePage
+            .getByRole("group", { name: t("conversation.files.queueLabel") })
+            .getByText(`int05-direct-${suffix}.png`),
+    ).toBeVisible({ timeout: 15_000 });
+    await aliceSide.page.sendButton().click();
+    await aliceSide.page.expectAttachmentVisible(`int05-direct-${suffix}.png`);
+    const directFileRow = internalRow(alicePage, `int05-direct-${suffix}.png`);
+    await expect(internalQuote(directFileRow)).toContainText(bob.name);
+    await expect(internalQuote(directFileRow)).toContainText("int05 direct original");
+
+    const groupName = `Int05 Group ${suffix}`;
+    await aliceSide.page.openNewConversation();
+    await aliceSide.page.groupTypeButton().click();
+    await aliceSide.page.groupNameInput().fill(groupName);
+    await expect(aliceSide.page.colleagueCheckbox(bob.name)).toBeVisible({ timeout: 15_000 });
+    await aliceSide.page.colleagueCheckbox(bob.name).click();
+    await aliceSide.page.colleagueCheckbox(carol.name).click();
+    await aliceSide.page.startConversationButton().click();
+    await expectConversationUrl(aliceSide.page);
+    await expect(aliceSide.page.threadHeading(groupName)).toBeVisible({ timeout: 30_000 });
+    await bobSide.page.openConversation(groupName);
+    await bobSide.page.sendMessage("int05 group original");
+    await aliceSide.page.expectMessageVisible("int05 group original");
+    const groupOriginal = internalRow(alicePage, "int05 group original").first();
+    await openInternalReply(alicePage, groupOriginal);
+    await expect(internalQuote(internalBanner(alicePage))).toContainText(bob.name);
+    await aliceSide.page.composer().fill("int05 group reply");
+    await aliceSide.page.sendButton().click();
+    await aliceSide.page.expectMessageVisible("int05 group reply");
+    const groupReply = internalRow(alicePage, "int05 group reply");
+    await expect(internalQuote(groupReply)).toContainText(bob.name);
+    await expect(internalQuote(groupReply)).toContainText("int05 group original");
+    await internalQuote(groupReply).click();
+    await expect(groupOriginal).toHaveClass(/poph-conv-msg--jump/, { timeout: 15_000 });
+
+    await openInternalReply(alicePage, groupOriginal);
+    await aliceSide.page.composer().fill("int05 group file");
+    await alicePage.locator('input[type="file"]').setInputFiles({
+        name: `int05-group-${suffix}.png`,
+        mimeType: "image/png",
+        buffer: PNG_1X1,
+    });
+    await expect(
+        alicePage
+            .getByRole("group", { name: t("conversation.files.queueLabel") })
+            .getByText(`int05-group-${suffix}.png`),
+    ).toBeVisible({ timeout: 15_000 });
+    await aliceSide.page.sendButton().click();
+    await aliceSide.page.expectAttachmentVisible(`int05-group-${suffix}.png`);
+    const groupFileRow = internalRow(alicePage, `int05-group-${suffix}.png`);
+    await expect(internalQuote(groupFileRow)).toContainText(bob.name);
+    await expect(internalQuote(groupFileRow)).toContainText("int05 group original");
+
+    const aliceToken = await tokenFor(identity, org, alice);
+    const stored = await listAllInternalMessages(org, aliceToken, directId);
+    const storedReply = stored.items.find((item) => item.text === "int05 direct reply");
+    expect(storedReply).toBeDefined();
+    expect(JSON.stringify(storedReply?.reply)).toContain("int05 direct original");
+});
+
+test("[INT-06] internal conversation loads all 201 messages and quotes the newest one", async ({
+    harness,
+    org,
+    loginAs,
+    identity,
+}) => {
+    const suffix = uniquePart();
+    const alice = person("operator", "alice", suffix);
+    const bob = person("operator", "bob", suffix);
+    await seedDepartment(org, `Int06 Dept ${suffix}`, [alice, bob]);
+    const aliceToken = await tokenFor(identity, org, alice);
+    const bobToken = await tokenFor(identity, org, bob);
+    const created = await org.api.request<{ id: string }>(
+        "POST",
+        `/admin/v1/orgs/${org.id}/internal-conversations`,
+        aliceToken,
+        { participant_ids: [bob.actorId] },
+    );
+    for (let index = 1; index <= 201; index += 1) {
+        await org.api.request(
+            "POST",
+            `/admin/v1/orgs/${org.id}/internal-conversations/${created.id}/messages`,
+            bobToken,
+            { text: `int06 message ${String(index).padStart(3, "0")}` },
+        );
+    }
+    const stored = await listAllInternalMessages(org, aliceToken, created.id);
+    const lastStored = stored.items.find((item) => item.text === "int06 message 201");
+    expect(lastStored).toBeDefined();
+    const aliceSide = await warmPerson(loginAs, harness, org, alice);
+    await aliceSide.page.gotoConversation(org.id, created.id);
+    await dismissInternalPrompt(aliceSide.page.page);
+    await aliceSide.page.expectMessageVisible("int06 message 201", 60_000);
+    await expect(aliceSide.page.timeline().locator("li.poph-conv-msg")).toHaveCount(201, {
+        timeout: 30_000,
+    });
+    const lastRow = internalRow(aliceSide.page.page, "int06 message 201").first();
+    await openInternalReply(aliceSide.page.page, lastRow);
+    await expect(internalQuote(internalBanner(aliceSide.page.page))).toContainText(
+        "int06 message 201",
+    );
+    await aliceSide.page.composer().fill("int06 reply to 201");
+    await aliceSide.page.sendButton().click();
+    await aliceSide.page.expectMessageVisible("int06 reply to 201");
+    const replyRow = internalRow(aliceSide.page.page, "int06 reply to 201");
+    await expect(internalQuote(replyRow)).toContainText("int06 message 201");
+    const all = await listAllInternalMessages(org, aliceToken, created.id);
+    const replyStored = all.items.find((item) => item.text === "int06 reply to 201");
+    expect(JSON.stringify(replyStored?.reply)).toContain(lastStored?.id ?? "");
 });

@@ -219,6 +219,7 @@ interface SinkPayload {
     contact?: unknown;
     jid?: unknown;
     url?: unknown;
+    rule?: unknown;
 }
 
 function parseJson(body: Buffer): Record<string, unknown> {
@@ -297,6 +298,20 @@ export async function startRuntimeBridge(deps: BridgeDeps): Promise<BridgeServer
                 }
                 if (path === "/__e2e/bridge/sink/outbound") {
                     sendJson(response, 200, await deps.sink.outbound(instance));
+                    return;
+                }
+                if (path === "/__e2e/bridge/sink/rejected") {
+                    sendJson(response, 200, await deps.sink.rejected(instance));
+                    return;
+                }
+                if (path === "/__e2e/bridge/sink/fail-send") {
+                    await deps.sink.failSend(instance, (payload.rule ?? {}) as never);
+                    sendJson(response, 200, { ok: true });
+                    return;
+                }
+                if (path === "/__e2e/bridge/sink/clear-failures") {
+                    await deps.sink.clearFailures(instance);
+                    sendJson(response, 200, { ok: true });
                     return;
                 }
                 if (path === "/__e2e/bridge/sink/connection") {

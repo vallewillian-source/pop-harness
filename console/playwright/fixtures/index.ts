@@ -367,6 +367,17 @@ function sinkClient(run: BootRun): SinkClient {
                 instance,
             })) as OutboundRecord[];
         },
+        rejected: async (instance) => {
+            return (await bridgePost(bridgeUrl, "/__e2e/bridge/sink/rejected", {
+                instance,
+            })) as OutboundRecord[];
+        },
+        failSend: async (instance, rule) => {
+            await bridgePost(bridgeUrl, "/__e2e/bridge/sink/fail-send", { instance, rule });
+        },
+        clearFailures: async (instance) => {
+            await bridgePost(bridgeUrl, "/__e2e/bridge/sink/clear-failures", { instance });
+        },
         inbound: {
             text: async (instance, options: InboundTextOptions) => {
                 await bridgePost(bridgeUrl, "/__e2e/bridge/sink/inbound/text", { instance, options });
