@@ -1867,6 +1867,7 @@ async fn run_turn_pause_parity(label: &str, phone: bool) -> (usize, usize, Vec<S
                     author_name: "Attendant",
                     attachment_ids: &[],
                 },
+                None,
             )
             .expect("console message during the turn");
     }

@@ -2015,19 +2015,26 @@ async fn participants_fall_back_to_the_newest_message_author_name() {
         .expect("conversation id");
     c.store
         .internal_chat()
-        .post(org.id, conversation, "user:bob", "Old Bob", "old")
+        .post(org.id, conversation, "user:bob", "Old Bob", "old", None)
         .expect("posts the old message");
     c.store
         .internal_chat()
-        .post(org.id, conversation, "user:bob", "Bob Stone", "new")
+        .post(org.id, conversation, "user:bob", "Bob Stone", "new", None)
         .expect("posts the named message");
     c.store
         .internal_chat()
-        .post(org.id, conversation, "user:bob", "bob", "raw subject")
+        .post(org.id, conversation, "user:bob", "bob", "raw subject", None)
         .expect("posts the raw subject");
     c.store
         .internal_chat()
-        .post(org.id, conversation, "user:bob", "user:bob", "raw actor id")
+        .post(
+            org.id,
+            conversation,
+            "user:bob",
+            "user:bob",
+            "raw actor id",
+            None,
+        )
         .expect("posts the raw actor id");
 
     let listed = request(
@@ -2121,7 +2128,14 @@ async fn members_carry_display_names_and_remember_the_caller() {
         .expect("conversation id");
     c.store
         .internal_chat()
-        .post(org.id, conversation, "user:carol", "Carol Dias", "hello")
+        .post(
+            org.id,
+            conversation,
+            "user:carol",
+            "Carol Dias",
+            "hello",
+            None,
+        )
         .expect("posts the message");
 
     let listed = request(
@@ -2278,11 +2292,12 @@ async fn a_historical_subject_name_reads_with_the_profile_name() {
             "user:usr_local_owner",
             "usr_local_owner",
             "old hello",
+            None,
         )
         .expect("posts the historical message");
     c.store
         .internal_chat()
-        .post(org.id, conversation, "user:bob", "bob", "bob hello")
+        .post(org.id, conversation, "user:bob", "bob", "bob hello", None)
         .expect("posts the message without a profile");
 
     let listed = request(

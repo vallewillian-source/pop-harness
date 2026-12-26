@@ -3395,6 +3395,7 @@ impl Core {
                     extraction_status: "failed",
                 },
                 None,
+                None,
             )
             .expect("posts pending file");
         (message.id, sha, content.to_vec())

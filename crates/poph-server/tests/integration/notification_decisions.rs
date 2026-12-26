@@ -308,7 +308,14 @@ async fn decision_notifies_each_target_and_never_leaks_non_targets() {
         .expect("internal conversation");
     c.store
         .internal_chat()
-        .post(org_a.id, internal.id, &actor_carol, "Carol", "hello team")
+        .post(
+            org_a.id,
+            internal.id,
+            &actor_carol,
+            "Carol",
+            "hello team",
+            None,
+        )
         .expect("internal message");
     let internal_message_seq = c
         .store

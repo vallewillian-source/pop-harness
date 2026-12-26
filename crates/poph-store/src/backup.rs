@@ -119,6 +119,10 @@ const CONVERSATION_TABLES: &[Table] = &[
         key: &["integration_id", "chat_key", "external_id"],
     },
     Table {
+        name: "message_replies",
+        key: &["message_id"],
+    },
+    Table {
         name: "message_reactions",
         key: &[
             "integration_id",
@@ -932,6 +936,7 @@ fn import(
             }));
         }
     }
+    validate_imported_message_replies(conn, org_id)?;
     Ok(report)
 }
 
@@ -3049,7 +3054,127 @@ fn write_row(
             }));
         }
     }
+    if table.name == "message_replies" {
+        complete_message_reply_row(&mut object);
+        validate_message_reply_row(&object)?;
+    }
     write_object(conn, table, &object, Some(org_id), columns)
+}
+
+fn complete_message_reply_row(object: &mut Map<String, Value>) {
+    for column in [
+        "quoted_message_id",
+        "integration_id",
+        "chat_key",
+        "quoted_external_id",
+        "author_id",
+        "author_name",
+        "duration_ms",
+        "file_name",
+        "mime",
+        "thumb_mime",
+        "thumb_data",
+        "delivery",
+    ] {
+        if !object.contains_key(column) {
+            object.insert(column.to_owned(), Value::Null);
+        }
+    }
+}
+
+fn validate_imported_message_replies(conn: &Connection, org_id: OrgId) -> TransitionOutcome<()> {
+    let invalid: bool = conn.query_row(
+        "SELECT EXISTS(
+            SELECT 1
+              FROM message_replies r
+              LEFT JOIN messages own
+                ON own.org_id = r.org_id AND own.id = r.message_id
+              LEFT JOIN messages quoted
+                ON quoted.org_id = r.org_id AND quoted.id = r.quoted_message_id
+             WHERE r.org_id = ?1
+               AND (
+                   own.id IS NULL
+                   OR own.conversation_id <> r.conversation_id
+                   OR (r.quoted_message_id IS NOT NULL AND (
+                         quoted.id IS NULL
+                         OR quoted.conversation_id <> r.conversation_id
+                   ))
+                   OR (r.scope <> 'conversation' AND r.quoted_message_id IS NOT NULL)
+               )
+         )",
+        rusqlite::params![org_id.to_string()],
+        |row| row.get(0),
+    )?;
+    if invalid {
+        return Err(backup_validation(
+            "one or more message replies do not belong to the target organization and conversation",
+        ));
+    }
+    Ok(())
+}
+
+fn validate_message_reply_row(object: &Map<String, Value>) -> TransitionOutcome<()> {
+    const TABLE: &str = "message_replies";
+    let _message_id = text_field(TABLE, "message_id", object, true)?;
+    let _conversation_id = text_field(TABLE, "conversation_id", object, true)?;
+    let scope = text_field(TABLE, "scope", object, true)?.unwrap_or_default();
+    let author_kind = text_field(TABLE, "author_kind", object, true)?.unwrap_or_default();
+    let kind = text_field(TABLE, "kind", object, true)?.unwrap_or_default();
+    let text = text_field(TABLE, "text", object, true)?.unwrap_or_default();
+    let _created_at = int_field(TABLE, "created_at", object, true)?;
+    if !matches!(scope.as_str(), "conversation" | "chat" | "elsewhere") {
+        return Err(backup_validation("the reply row carries an unknown scope"));
+    }
+    if crate::repos::replies::ReplyAuthorKind::from_text(&author_kind).is_err() {
+        return Err(backup_validation(
+            "the reply row carries an unknown author kind",
+        ));
+    }
+    if crate::repos::replies::ReplyKind::from_text(&kind).is_err() {
+        return Err(backup_validation("the reply row carries an unknown kind"));
+    }
+    if let Some(delivery) = text_field(TABLE, "delivery", object, false)?
+        && crate::repos::replies::ReplyDelivery::from_text(&delivery).is_err()
+    {
+        return Err(backup_validation(
+            "the reply row carries an unknown delivery state",
+        ));
+    }
+    if text.chars().count() > crate::repos::replies::LIMIT_REPLY_TEXT_CHARS {
+        return Err(backup_validation(
+            "the reply text is above the characters limit",
+        ));
+    }
+    if let Some(duration_ms) = int_field(TABLE, "duration_ms", object, false)?
+        && duration_ms < 0
+    {
+        return Err(backup_validation("the reply duration cannot be negative"));
+    }
+    if let Some(protected) = int_field(TABLE, "protected", object, true)?
+        && !matches!(protected, 0 | 1)
+    {
+        return Err(backup_validation("the reply protected flag must be 0 or 1"));
+    }
+    let _quoted_message_id = text_field(TABLE, "quoted_message_id", object, false)?;
+    let thumb_mime = text_field(TABLE, "thumb_mime", object, false)?;
+    let thumb_data = text_field(TABLE, "thumb_data", object, false)?;
+    match (thumb_mime, thumb_data) {
+        (None, None) => {}
+        (Some(mime), Some(data)) => {
+            let thumbnail = crate::repos::replies::ReplyThumbnail { mime, data };
+            if !crate::repos::replies::thumbnail_is_valid(&thumbnail) {
+                return Err(backup_validation(
+                    "the reply thumbnail is invalid or above the limit",
+                ));
+            }
+        }
+        _ => {
+            return Err(backup_validation(
+                "the reply thumbnail must carry both mime and data",
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn row_object(table: &str, row: &Value) -> TransitionOutcome<Map<String, Value>> {

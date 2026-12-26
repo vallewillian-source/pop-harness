@@ -391,6 +391,10 @@ impl Store {
         Reactions(self)
     }
 
+    pub fn replies(&self) -> Replies<'_> {
+        Replies(self)
+    }
+
     pub fn avatars(&self) -> Avatars<'_> {
         Avatars(self)
     }

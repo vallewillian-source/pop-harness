@@ -1320,6 +1320,7 @@ async fn historical_human_message_reads_with_the_profile_name() {
                 author_name: "usr_local_owner",
                 attachment_ids: &[],
             },
+            None,
         )
         .expect("seeds the historical message");
     assert!(matches!(outcome, HumanMessageOutcome::Stored(_)));

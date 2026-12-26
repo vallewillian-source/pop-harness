@@ -419,6 +419,7 @@ pub async fn upload_conversation_file(
             },
             stored_at: Some(e.store.now()),
         },
+        None,
     )?;
     let (status, human, repeated) = match outcome {
         HumanMessageOutcome::Stored(human) => (StatusCode::CREATED, human, false),
@@ -493,6 +494,7 @@ pub async fn upload_internal_file(
             extraction_status: EXTRACTION_STATUS,
         },
         Some(e.store.now()),
+        None,
     )?;
     super::audit::register(
         &e,

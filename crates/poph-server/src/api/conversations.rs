@@ -1488,6 +1488,7 @@ pub async fn post_message(
             author_name: &name,
             attachment_ids: &attachment_ids,
         },
+        None,
     )?;
     let (status, human, repeated) = match outcome {
         HumanMessageOutcome::Stored(human) => (StatusCode::CREATED, human, false),

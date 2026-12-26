@@ -193,13 +193,13 @@ fn migration_adds_stored_at_and_partial_index_and_keeps_rows() {
     );
 
     let last = HARNESS_MIGRATIONS.last().expect("last migration");
-    assert_eq!(last.name, "0045_contacts");
-    assert_eq!(last.version, 45);
+    assert_eq!(last.name, "0046_message_replies");
+    assert_eq!(last.version, 46);
     assert_eq!(
         file_version(store.harness_path()).expect("version"),
         Some(harness_target_version())
     );
-    assert_eq!(harness_target_version(), 45);
+    assert_eq!(harness_target_version(), 46);
 
     let conn = connection(store);
     let index_sql: String = conn
@@ -358,6 +358,7 @@ fn human_file_stores_author_caption_attachment_stored_at_and_file_outbox() {
                     },
                     Some(stored_at),
                 ),
+                None,
             )
             .expect("records the human file"),
     );
@@ -500,6 +501,7 @@ fn human_file_repeat_returns_same_message_and_conflict_on_different_content() {
                     attachment_input("photo.png", &sha_a, "org/a"),
                     Some(T0),
                 ),
+                None,
             )
             .expect("records"),
     );
@@ -518,6 +520,7 @@ fn human_file_repeat_returns_same_message_and_conflict_on_different_content() {
                 attachment_input("photo.png", &sha_a, "org/a"),
                 Some(T0 + 100),
             ),
+            None,
         )
         .expect("repeats")
     {
@@ -580,6 +583,7 @@ fn human_file_repeat_returns_same_message_and_conflict_on_different_content() {
                 attachment_input("photo.png", &sha_b, "org/b"),
                 Some(T0 + 200),
             ),
+            None,
         )
         .expect("conflicts");
     assert_eq!(different_sha, HumanMessageOutcome::Conflict);
@@ -597,6 +601,7 @@ fn human_file_repeat_returns_same_message_and_conflict_on_different_content() {
                 attachment_input("photo.png", &sha_a, "org/a"),
                 Some(T0 + 300),
             ),
+            None,
         )
         .expect("conflicts");
     assert_eq!(different_caption, HumanMessageOutcome::Conflict);
@@ -657,6 +662,7 @@ fn human_file_on_closed_conversation_reopens_to_sender() {
                 attachment_input("photo.png", &sha_a, "org/a"),
                 Some(T0),
             ),
+            None,
         )
         .expect("calls");
     let human = stored_human(outcome);
@@ -726,6 +732,7 @@ fn human_file_missing_or_other_org_conversation_writes_nothing() {
                     attachment_input("photo.png", &sha_a, "org/a"),
                     Some(T0),
                 ),
+                None,
             )
             .expect("calls");
         assert_eq!(outcome, HumanMessageOutcome::ConversationMissing);
@@ -784,6 +791,7 @@ fn second_human_file_keeps_transferred_conversation_without_raising_version() {
                     attachment_input("one.png", &sha_a, "org/a"),
                     Some(T0),
                 ),
+                None,
             )
             .expect("first"),
     );
@@ -803,6 +811,7 @@ fn second_human_file_keeps_transferred_conversation_without_raising_version() {
                     attachment_input("two.png", &sha_b, "org/b"),
                     Some(T0 + 50),
                 ),
+                None,
             )
             .expect("second"),
     );
@@ -850,6 +859,7 @@ fn internal_chat_post_file_stores_message_and_attachment_without_outbox() {
                 extraction_status: "ok",
             },
             Some(stored_at),
+            None,
         )
         .expect("posts the file");
 
@@ -920,7 +930,14 @@ fn internal_chat_post_file_stores_message_and_attachment_without_outbox() {
 
     let text_message = store
         .internal_chat()
-        .post(org.id, conversation.id, "user:bia", "Bia", "plain text")
+        .post(
+            org.id,
+            conversation.id,
+            "user:bia",
+            "Bia",
+            "plain text",
+            None,
+        )
         .expect("text post");
     assert!(text_message.attachments.is_empty());
 
@@ -960,6 +977,7 @@ fn internal_chat_file_only_last_message_preview_uses_file_name() {
             "   ",
             attachment_input("photo.png", &sha_a, "org/a"),
             Some(T0),
+            None,
         )
         .expect("file only");
     assert_eq!(file_only.text, "");
@@ -1000,6 +1018,7 @@ fn internal_chat_file_only_last_message_preview_uses_file_name() {
             "with caption",
             attachment_input("report.pdf", &sha_b, "org/b"),
             None,
+            None,
         )
         .expect("captioned");
     let items = store
@@ -1039,6 +1058,7 @@ fn internal_chat_post_file_is_refused_for_non_participant_and_other_org() {
             "hi",
             attachment_input("photo.png", &sha_a, "org/a"),
             Some(T0),
+            None,
         )
         .expect_err("non participant refused");
     assert!(non_participant.is_not_found());
@@ -1053,6 +1073,7 @@ fn internal_chat_post_file_is_refused_for_non_participant_and_other_org() {
             "hi",
             attachment_input("photo.png", &sha_a, "org/a"),
             Some(T0),
+            None,
         )
         .expect_err("other org refused");
     assert!(other_org.is_not_found());
@@ -1113,6 +1134,7 @@ fn pending_attachment_uploads_lists_oldest_unstored_and_mark_sets_stored_at() {
             "already stored",
             attachment_input("stored.png", &sha_stored, "org/stored"),
             Some(1000),
+            None,
         )
         .expect("stored file");
 
@@ -1126,6 +1148,7 @@ fn pending_attachment_uploads_lists_oldest_unstored_and_mark_sets_stored_at() {
             "Bia",
             "e",
             attachment_input("e.png", &sha_e, "org/e"),
+            None,
             None,
         )
         .expect("pending e");
@@ -1141,6 +1164,7 @@ fn pending_attachment_uploads_lists_oldest_unstored_and_mark_sets_stored_at() {
             "b",
             attachment_input("b.png", &sha_b, "org/b"),
             None,
+            None,
         )
         .expect("pending b");
 
@@ -1154,6 +1178,7 @@ fn pending_attachment_uploads_lists_oldest_unstored_and_mark_sets_stored_at() {
             "Ana",
             "c",
             attachment_input("c.png", &sha_c, "org/c"),
+            None,
             None,
         )
         .expect("pending c");
@@ -1272,6 +1297,7 @@ fn attachment_hashes_are_isolated_per_org() {
             "a1",
             attachment_input("one.png", &sha_a, "org/a1"),
             Some(T0),
+            None,
         )
         .expect("a1");
     store
@@ -1283,6 +1309,7 @@ fn attachment_hashes_are_isolated_per_org() {
             "Ana",
             "a2",
             attachment_input("two.png", &sha_b, "org/a2"),
+            None,
             None,
         )
         .expect("a2");
@@ -1296,6 +1323,7 @@ fn attachment_hashes_are_isolated_per_org() {
             "a3",
             attachment_input("dup.png", &sha_a, "org/a3"),
             None,
+            None,
         )
         .expect("a3");
     store
@@ -1307,6 +1335,7 @@ fn attachment_hashes_are_isolated_per_org() {
             "Bia",
             "b1",
             attachment_input("three.png", &sha_c, "org/b1"),
+            None,
             None,
         )
         .expect("b1");

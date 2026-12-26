@@ -327,6 +327,7 @@ name	auth_mode	published json field: auth_mode
 name	auth_time	published json field: auth_time
 name	AUTHENTICATION_API_KEY	published environment variable: AUTHENTICATION_API_KEY
 name	author_id	published column: author_id
+name	author_kind	published column: author_kind
 name	author_name	published column: author_name
 name	authoring	published route: authoring
 name	auto	published cli command: auto
@@ -502,6 +503,7 @@ name	definition_json	published column: definition_json
 name	DelayJson	published openapi schema: DelayJson
 name	delete	published cli command: delete
 name	deleted_at	published column: deleted_at
+name	delivery	published column: delivery
 name	department	published route: department
 name	department_id	published column: department_id
 name	department_invites	published table: department_invites
@@ -619,7 +621,7 @@ name	fields	published json field: fields
 name	file	published json field: file
 name	file_in	published plugin protocol: file_in
 name	file_library	published table: file_library
-name	file_name	published plugin protocol: file_name
+name	file_name	published column: file_name
 name	file_out	published plugin protocol: file_out
 name	FileJson	published openapi schema: FileJson
 name	files	published route: files
@@ -870,6 +872,8 @@ name	ix_message_reaction_pending_expiry	published index: ix_message_reaction_pen
 name	ix_message_reaction_pending_target	published index: ix_message_reaction_pending_target
 name	ix_message_reactions_message	published index: ix_message_reactions_message
 name	ix_message_reactions_updated	published index: ix_message_reactions_updated
+name	ix_message_replies_pending	published index: ix_message_replies_pending
+name	ix_message_replies_quoted	published index: ix_message_replies_quoted
 name	ix_messages_conversation	published index: ix_messages_conversation
 name	ix_messages_human_turn	published index: ix_messages_human_turn
 name	ix_org_contact_origins_channel	published index: ix_org_contact_origins_channel
@@ -1027,6 +1031,7 @@ name	message_reaction_dirty_chats	published table: message_reaction_dirty_chats
 name	message_reaction_events	published table: message_reaction_events
 name	message_reaction_pending	published table: message_reaction_pending
 name	message_reactions	published table: message_reactions
+name	message_replies	published table: message_replies
 name	message_to_customer	flow language word, frozen by P6
 name	MessageBody	published openapi schema: MessageBody
 name	MessageReactionsJson	published openapi schema: MessageReactionsJson
@@ -1352,6 +1357,7 @@ name	profile_name	published column: profile_name
 name	profile_name_at	published column: profile_name_at
 name	project	published route: project
 name	properties	published plugin protocol: properties
+name	protected	published column: protected
 name	protocol	published plugin protocol: protocol
 name	protocol_versions	published json field: protocol_versions
 name	provider	published column: provider
@@ -1376,6 +1382,8 @@ name	quantity	published column: quantity
 name	queue	published json field: queue
 name	queued_outbox	published json field: queued_outbox
 name	queued_turns	published json field: queued_turns
+name	quoted_external_id	published column: quoted_external_id
+name	quoted_message_id	published column: quoted_message_id
 name	rag	published json field: rag
 name	rag_min_score	published column: rag_min_score
 name	rag_top_k	published column: rag_top_k
@@ -1447,6 +1455,7 @@ name	route	published json field: route
 name	run	published json field: run
 name	runs	published route: runs
 name	schema_version	published column: schema_version
+name	scope	published column: scope
 name	score	published cli flag: score
 name	ScriptData	published openapi schema: ScriptData
 name	search	published json field: search
@@ -1545,6 +1554,8 @@ name	text	published column: text
 name	theme	published json field: theme
 name	thread_id	published column: thread_id
 name	threads	published route: threads
+name	thumb_data	published column: thumb_data
+name	thumb_mime	published column: thumb_mime
 name	thumbnail	published plugin protocol: thumbnail
 name	timeline	published json field: timeline
 name	timeout_seconds	published toml key: timeout_seconds

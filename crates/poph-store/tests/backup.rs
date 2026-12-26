@@ -387,3 +387,20 @@ fn import_rejects_invalid_stored_owner_actor() {
         );
     }
 }
+
+#[test]
+fn snapshot_carries_message_replies_only_with_conversations() {
+    let origin = Scenario::new("replies-origin");
+    let org = origin.org("replies");
+    let with_conversations = origin.store().org_snapshot(org, true).expect("snapshot");
+    assert!(with_conversations.tables.contains_key("message_replies"));
+    let without_conversations = origin.store().org_snapshot(org, false).expect("snapshot");
+    assert!(!without_conversations.tables.contains_key("message_replies"));
+    let target = Scenario::new("replies-target");
+    let report = target
+        .store()
+        .import_snapshot(with_conversations, ImportTarget::Origin)
+        .expect("imports the snapshot");
+    assert!(report.created_org);
+    assert_eq!(target.count("SELECT count(*) FROM message_replies", &[]), 0);
+}

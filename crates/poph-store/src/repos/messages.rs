@@ -19,6 +19,7 @@ use crate::repos::org_events::{
 use crate::repos::reactions::{
     NewChannelRef, conversation_chat, latest_chat_jid, write_channel_ref,
 };
+use crate::repos::replies::{ReplyDelivery, insert_outbound_conn, resolve_target_conn};
 use crate::repos::{column_id, id_optional};
 
 const COLUMNS: &str = "id, org_id, conversation_id, direction, role, text, attachments_json,
@@ -58,6 +59,7 @@ struct HumanWriteRequest<'a> {
     attachment: Option<(AttachmentId, NewChannelAttachment)>,
     repeat: bool,
     repeat_file_sha256: Option<String>,
+    reply: Option<MessageId>,
 }
 
 pub(crate) struct HumanMessageInsert<'a> {
@@ -817,6 +819,7 @@ impl Messages<'_> {
         org: OrgId,
         conversation: ConversationId,
         fresh: NewHumanResponse<'_>,
+        reply: Option<MessageId>,
     ) -> TransitionOutcome<HumanResponse> {
         let payload = serde_json::json!({ "text": fresh.sent_text }).to_string();
         let outcome = self.write_response_human(
@@ -836,6 +839,7 @@ impl Messages<'_> {
                 attachment: None,
                 repeat: false,
                 repeat_file_sha256: None,
+                reply,
             },
         )?;
         Ok(match outcome {
@@ -853,6 +857,7 @@ impl Messages<'_> {
         org: OrgId,
         conversation: ConversationId,
         fresh: HumanResponseWithFile<'_>,
+        reply: Option<MessageId>,
     ) -> TransitionOutcome<HumanResponse> {
         let file = fresh.file;
         let attachment_id = AttachmentId::generate();
@@ -894,6 +899,7 @@ impl Messages<'_> {
                 attachment: Some((attachment_id, attachment)),
                 repeat: false,
                 repeat_file_sha256: None,
+                reply,
             },
         )?;
         Ok(match outcome {
@@ -911,6 +917,7 @@ impl Messages<'_> {
         org: OrgId,
         conversation: ConversationId,
         fresh: NewHumanFile<'_>,
+        reply: Option<MessageId>,
     ) -> TransitionOutcome<HumanMessageOutcome> {
         let file = fresh.file;
         let attachment_id = AttachmentId::generate();
@@ -952,6 +959,7 @@ impl Messages<'_> {
                 attachment: Some((attachment_id, attachment)),
                 repeat: true,
                 repeat_file_sha256: Some(file.sha256.to_owned()),
+                reply,
             },
         )?;
         Ok(match outcome {
@@ -974,6 +982,7 @@ impl Messages<'_> {
         org: OrgId,
         conversation: ConversationId,
         fresh: NewHumanMessage<'_>,
+        reply: Option<MessageId>,
     ) -> TransitionOutcome<HumanMessageOutcome> {
         let payload = serde_json::json!({ "text": fresh.sent_text }).to_string();
         let attachments_json = serde_json::json!(
@@ -1001,6 +1010,7 @@ impl Messages<'_> {
                 attachment: None,
                 repeat: true,
                 repeat_file_sha256: None,
+                reply,
             },
         )?;
         Ok(match outcome {
@@ -1032,6 +1042,7 @@ impl Messages<'_> {
             attachment,
             repeat,
             repeat_file_sha256,
+            reply,
         } = request;
         let now = self.0.now();
         let text_org = org.to_string();
@@ -1046,15 +1057,15 @@ impl Messages<'_> {
         let output_id = OutboxId::generate();
         let turn = TurnId::generate();
         self.0.write(move |conn| {
-            let situation: Option<String> = conn
+            let situation: Option<(String, String)> = conn
                 .query_row(
-                    "SELECT status FROM conversations WHERE org_id = ?1 AND id = ?2",
+                    "SELECT status, channel FROM conversations WHERE org_id = ?1 AND id = ?2",
                     params![&text_org, &text_conversation],
-                    |row| row.get::<_, String>(0),
+                    |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
                 )
                 .optional()
                 .map_err(StoreError::from)?;
-            let Some(situation) = situation else {
+            let Some((situation, channel)) = situation else {
                 return Ok(HumanWrite::ConversationMissing);
             };
             let existing = conn
@@ -1088,7 +1099,21 @@ impl Messages<'_> {
                     }
                     None => existing.text == raw && existing.attachments_json == attachments_json,
                 };
-                if !same_content {
+                let existing_reply: Option<Option<String>> = conn
+                    .query_row(
+                        "SELECT quoted_message_id FROM message_replies
+                          WHERE org_id = ?1 AND message_id = ?2",
+                        params![&text_org, existing.id.to_string()],
+                        |row| row.get::<_, Option<String>>(0),
+                    )
+                    .optional()
+                    .map_err(StoreError::from)?;
+                let same_reply = match (existing_reply, reply) {
+                    (None, None) => true,
+                    (Some(Some(stored)), Some(requested)) => stored == requested.to_string(),
+                    _ => false,
+                };
+                if !same_content || !same_reply {
                     return Ok(HumanWrite::Conflict);
                 }
                 let stored_author: Option<String> = conn
@@ -1129,6 +1154,15 @@ impl Messages<'_> {
                     stored_author.unwrap_or_default(),
                 ));
             }
+            let resolved_target = match reply {
+                Some(target) => Some(resolve_target_conn(
+                    conn,
+                    &text_org,
+                    &text_conversation,
+                    &target.to_string(),
+                )?),
+                None => None,
+            };
             let situation = ConversationStatus::from_text(&situation)?;
             let mut reopened = false;
             if situation == ConversationStatus::Closed {
@@ -1178,6 +1212,22 @@ impl Messages<'_> {
                     reopened,
                 },
             )?;
+            if let Some(target) = resolved_target {
+                let delivery = if channel == crate::repos::internal_chat::CHANNEL_INTERNAL {
+                    None
+                } else {
+                    Some(ReplyDelivery::Pending)
+                };
+                insert_outbound_conn(
+                    conn,
+                    &text_org,
+                    &text_conversation,
+                    &recording.message.id.to_string(),
+                    &target,
+                    delivery,
+                    now,
+                )?;
+            }
             Ok(HumanWrite::Stored(recording))
         })
     }

@@ -21,6 +21,7 @@ use crate::repos::column_id;
 use crate::repos::org_events::{
     EVENT_CONVERSATION_UPDATED, EVENT_MESSAGE_CREATED, max_seq_in, write as write_org_event,
 };
+use crate::repos::replies::{insert_outbound_conn, resolve_target_conn};
 
 pub const CHANNEL_INTERNAL: &str = "internal";
 
@@ -380,6 +381,7 @@ impl InternalChat<'_> {
         author_id: &str,
         author_name: &str,
         text: &str,
+        reply: Option<MessageId>,
     ) -> TransitionOutcome<InternalMessage> {
         let text = text.trim().to_owned();
         if text.is_empty() {
@@ -407,6 +409,15 @@ impl InternalChat<'_> {
         };
         self.0.write(move |conn| {
             let participants = membership(conn, &text_org, &text_id, &author)?;
+            let target = match reply {
+                Some(target) => Some(resolve_target_conn(
+                    conn,
+                    &text_org,
+                    &text_id,
+                    &target.to_string(),
+                )?),
+                None => None,
+            };
             conn.execute(
                 "INSERT INTO messages
                     (id, org_id, conversation_id, direction, role, text, attachments_json,
@@ -423,6 +434,9 @@ impl InternalChat<'_> {
                 ],
             )
             .map_err(StoreError::from)?;
+            if let Some(target) = target {
+                insert_outbound_conn(conn, &text_org, &text_id, &text_message, &target, None, now)?;
+            }
             conn.execute(
                 "UPDATE conversations
                     SET last_message_at = ?3, updated_at = ?3
@@ -462,6 +476,7 @@ impl InternalChat<'_> {
         caption: &str,
         file: NewAttachmentFile<'_>,
         stored_at: Option<i64>,
+        reply: Option<MessageId>,
     ) -> TransitionOutcome<InternalMessage> {
         let text = caption.trim().to_owned();
         let message_id = MessageId::generate();
@@ -519,6 +534,15 @@ impl InternalChat<'_> {
         };
         self.0.write(move |conn| {
             let participants = membership(conn, &text_org, &text_id, &author)?;
+            let target = match reply {
+                Some(target) => Some(resolve_target_conn(
+                    conn,
+                    &text_org,
+                    &text_id,
+                    &target.to_string(),
+                )?),
+                None => None,
+            };
             conn.execute(
                 "INSERT INTO messages
                     (id, org_id, conversation_id, direction, role, text, attachments_json,
@@ -558,6 +582,9 @@ impl InternalChat<'_> {
                 ],
             )
             .map_err(StoreError::from)?;
+            if let Some(target) = target {
+                insert_outbound_conn(conn, &text_org, &text_id, &text_message, &target, None, now)?;
+            }
             conn.execute(
                 "UPDATE conversations
                     SET last_message_at = ?3, updated_at = ?3

@@ -20,7 +20,7 @@ use poph_types::{AgentId, ConversationId, IntegrationId, MessageId, OrgId};
 mod seed;
 
 const MIGRATION: &str = "0037_message_reactions";
-const TARGET_VERSION: u32 = 45;
+const TARGET_VERSION: u32 = 46;
 const PEER: &str = "5511000000000";
 const OTHER_PEER: &str = "5511999990000";
 const PHONE: &str = "5511000000000";
@@ -2500,6 +2500,7 @@ fn refs_are_recorded_on_every_path_that_knows_a_whatsapp_id() {
                 author_name: "Ana",
                 attachment_ids: &[],
             },
+            None,
         )
         .expect("records the human message");
     let poph_store::HumanMessageOutcome::Stored(human) = human else {
@@ -2983,6 +2984,7 @@ fn target_for_returns_the_first_ref_on_every_path_and_none_without_one() {
                 author_name: "Ana",
                 attachment_ids: &[],
             },
+            None,
         )
         .expect("records the human message");
     let poph_store::HumanMessageOutcome::Stored(human) = human else {
