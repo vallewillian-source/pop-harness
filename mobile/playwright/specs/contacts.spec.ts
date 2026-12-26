@@ -7,6 +7,7 @@ import {
     seedCompanyChannel,
     setSinkContacts,
     snapshotContact,
+    waitForChannelContact,
     waitForOrgContact,
 } from "../../../console/playwright/fixtures/contacts";
 
@@ -23,11 +24,18 @@ test("[CTT17-MOBILE] org contact opens details and starts a conversation", async
 }) => {
     const channel = await seedCompanyChannel(api, harness, sink, org, [OPERATOR_ACTOR]);
     const digits = fictionalDigits(301);
+    const startDigits = fictionalDigits(302);
 
     await setSinkContacts(sink, channel.instance, [
-        snapshotContact(digits, "Mobile Carla Profile"),
+        snapshotContact(startDigits, "Mobile Bruno Profile"),
     ]);
     await requestSync(api, org.token, org.id, channel.integrationId);
+    const startContact = await waitForChannelContact(
+        api,
+        org,
+        channel.integrationId,
+        startDigits,
+    );
 
     await sink.inbound.text(channel.instance, {
         jid: fictionalJid(digits),
@@ -63,12 +71,26 @@ test("[CTT17-MOBILE] org contact opens details and starts a conversation", async
         timeout: LOAD_TIMEOUT,
     });
 
+    await page.getByTestId("contact-details-back").click();
+    await expect(page.getByTestId("contacts-list")).toBeVisible({ timeout: LOAD_TIMEOUT });
+    await page.getByTestId("contacts-source-button").click();
+    await expect(page.getByTestId("contacts-source-sheet")).toBeVisible({ timeout: LOAD_TIMEOUT });
+    await page.getByTestId(`source-option-${channel.integrationId}`).click();
+    await expect(page.getByTestId(`contact-row-${startContact.id}`)).toBeVisible({
+        timeout: LOAD_TIMEOUT,
+    });
+    await page.getByTestId(`contact-row-${startContact.id}`).click();
+    await expect(page.getByTestId("contact-details")).toBeVisible({ timeout: LOAD_TIMEOUT });
+    await expect(page.getByTestId("contact-detail-name")).toContainText("Mobile Bruno", {
+        timeout: LOAD_TIMEOUT,
+    });
+
     const marker = `CTT17 mobile first message ${Date.now()}`;
     await page.getByTestId("contact-new-conversation").click();
     await expect(page.getByTestId("contact-start-conversation")).toBeVisible({
         timeout: LOAD_TIMEOUT,
     });
-    await page.getByTestId("start-conversation-text").fill(marker);
+    await page.getByTestId("start-conversation-text-input").fill(marker);
     await page.getByTestId("start-conversation-send").click();
 
     await expect

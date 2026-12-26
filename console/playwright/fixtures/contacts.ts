@@ -265,6 +265,12 @@ export class ContactsScreenPage {
         await this.rowButton(name).click();
     }
 
+    async expectDetails(name: string, timeout = 30_000): Promise<void> {
+        await expect(
+            this.page.locator(".poph-contact-details__name").filter({ hasText: name }).first(),
+        ).toBeVisible({ timeout });
+    }
+
     newConversationButton() {
         return this.page.getByRole("button", { name: t("contacts.newConversation"), exact: true });
     }

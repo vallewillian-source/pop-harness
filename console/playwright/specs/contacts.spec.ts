@@ -3,6 +3,7 @@ import {
     ContactsScreenPage,
     contactAvatarPath,
     contactPath,
+    contactsListPath,
     fictionalDigits,
     fictionalJid,
     fetchContacts,
@@ -85,8 +86,12 @@ test("[CTT17-JOURNEY] sync, inbound message, org contact, details and new conver
 
     await screen.goto(org.id);
     await screen.openRow("Carla Profile");
+    await screen.expectDetails("Carla Profile");
 
     const marker = `CTT17 first message ${Date.now()}`;
+    await screen.goto(org.id, { integration_id: channel.integrationId });
+    await screen.openRow("Bruno Profile");
+    await screen.expectDetails("Bruno Profile");
     await screen.openNewConversation();
     await screen.messageField().fill(marker);
     await screen.sendButton().click();
@@ -109,7 +114,7 @@ test("[CTT17-JOURNEY] sync, inbound message, org contact, details and new conver
             async () => {
                 const conversations = await listConversations(stack, org);
                 const conversation = conversations.find(
-                    (item) => (item.external_peer ?? "").replace(/\D/g, "") === carlaDigits,
+                    (item) => (item.external_peer ?? "").replace(/\D/g, "") === brunoDigits,
                 );
                 if (conversation === undefined) {
                     return false;
@@ -122,16 +127,16 @@ test("[CTT17-JOURNEY] sync, inbound message, org contact, details and new conver
         .toBe(true);
 
     const conversation = (await listConversations(stack, org)).find(
-        (item) => (item.external_peer ?? "").replace(/\D/g, "") === carlaDigits,
+        (item) => (item.external_peer ?? "").replace(/\D/g, "") === brunoDigits,
     );
     expect(conversation).toBeDefined();
     if (conversation === undefined) {
-        throw new Error("conversation for the org contact was not created");
+        throw new Error("conversation for the channel contact was not created");
     }
 
     await sink.inbound.text(channel.instance, {
-        jid: fictionalJid(carlaDigits),
-        pushName: "Carla Profile",
+        jid: fictionalJid(brunoDigits),
+        pushName: "Bruno Profile",
         text: "CTT17 reply marker",
     });
     await expect
@@ -155,21 +160,19 @@ test("[CTT17-PRIVACY] personal line contacts are visible only to the owner", asy
     loginAs,
 }) => {
     const stack: OwnersStack = { baseUrl: harness.baseUrl, globalToken: harness.globalToken, api };
-    const { org, department } = await createOwnersOrg(stack, "ctt17");
+    const { org } = await createOwnersOrg(stack, "ctt17");
     const ownersOrg: E2eOrg = org;
     const ownerActorId = `user:${OWNER_SUB}`;
 
     const line = await connectLine(stack, ownersOrg, sink, {
         label: "ctt17-personal",
         ownerActorId,
-        departmentId: department.id,
     });
 
     const peteDigits = fictionalDigits(201);
     await setSinkContacts(sink, line.instance, [
         snapshotContact(peteDigits, "Pete Example"),
     ]);
-    await requestSync(api, org.token, org.id, line.integration.id);
 
     const ownerUser = userForRole("operator", org.tenant, {
         sub: OWNER_SUB,
@@ -190,6 +193,7 @@ test("[CTT17-PRIVACY] personal line contacts are visible only to the owner", asy
     const ownerToken = await mintActorToken(identity, org, ownerUser);
     const peerToken = await mintActorToken(identity, org, peerUser);
     const managerToken = await mintActorToken(identity, org, managerUser);
+    await requestSync(api, ownerToken, org.id, line.integration.id);
 
     let peteId = "";
     await expect
@@ -230,11 +234,16 @@ test("[CTT17-PRIVACY] personal line contacts are visible only to the owner", asy
         ["peer", peerToken],
         ["manager", managerToken],
     ] as const) {
-        const channelList = await fetchContacts(api, token, org.id, {
-            integrationId: line.integration.id,
-            limit: 200,
-        });
-        expect(channelList.items.some((item) => item.id === peteId), label).toBe(false);
+        const channelStatus = await requestStatus(
+            api,
+            "GET",
+            contactsListPath(org.id, {
+                integrationId: line.integration.id,
+                limit: 200,
+            }),
+            token,
+        );
+        expect(channelStatus, label).toBe(404);
         const search = await fetchContacts(api, token, org.id, { q: "Pete", limit: 200 });
         expect(search.items.some((item) => item.id === peteId), label).toBe(false);
         const orgList = await fetchContacts(api, token, org.id, { limit: 200 });
