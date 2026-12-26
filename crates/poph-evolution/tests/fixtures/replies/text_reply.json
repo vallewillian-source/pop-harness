@@ -1,0 +1,21 @@
+{
+  "event": "messages.upsert",
+  "instance": "fixture-instance",
+  "data": {
+    "key": {"remoteJid": "5511000000001@s.whatsapp.net", "fromMe": false, "id": "FIXTURE-RPL-TXT-1"},
+    "pushName": "Fixture Customer",
+    "message": {"extendedTextMessage": {"text": "Yes, that works for me"}},
+    "messageType": "extendedTextMessage",
+    "messageTimestamp": "1795177100",
+    "source": "android",
+    "contextInfo": {
+      "stanzaId": "FIXTURE-QUOTED-TEXT-1",
+      "participant": "5511000000001@s.whatsapp.net",
+      "quotedMessage": {"conversation": "Is Tuesday morning fine for the visit?"}
+    }
+  },
+  "destination": "http://harness.fixture.invalid/webhook/evolution/fixture",
+  "date_time": "2026-12-23T12:00:00.000Z",
+  "server_url": "http://evolution.fixture.invalid:8080",
+  "apikey": "fixture-key-redacted"
+}

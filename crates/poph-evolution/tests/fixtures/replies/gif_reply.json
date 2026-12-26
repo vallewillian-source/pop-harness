@@ -1,0 +1,30 @@
+{
+  "event": "messages.upsert",
+  "instance": "fixture-instance",
+  "data": {
+    "key": {"remoteJid": "5511000000001@s.whatsapp.net", "fromMe": false, "id": "FIXTURE-RPL-GIF-1"},
+    "pushName": "Fixture Customer",
+    "message": {"conversation": "That animation again"},
+    "messageType": "conversation",
+    "messageTimestamp": "1795177104",
+    "source": "android",
+    "contextInfo": {
+      "stanzaId": "FIXTURE-QUOTED-GIF-1",
+      "participant": "5511000000001@s.whatsapp.net",
+      "quotedMessage": {
+        "videoMessage": {
+          "mimetype": "video/mp4",
+          "gifPlayback": true,
+          "caption": "Looping clip",
+          "fileLength": "524288",
+          "seconds": 2,
+          "jpegThumbnail": {"type": "Buffer", "data": [255, 216, 255, 224, 0, 16, 74, 70, 73, 70, 0, 1]}
+        }
+      }
+    }
+  },
+  "destination": "http://harness.fixture.invalid/webhook/evolution/fixture",
+  "date_time": "2026-12-23T12:00:04.000Z",
+  "server_url": "http://evolution.fixture.invalid:8080",
+  "apikey": "fixture-key-redacted"
+}

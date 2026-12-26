@@ -1,0 +1,30 @@
+{
+  "event": "messages.upsert",
+  "instance": "fixture-instance",
+  "data": {
+    "key": {"remoteJid": "5511000000001@s.whatsapp.net", "fromMe": false, "id": "FIXTURE-RPL-VID-1"},
+    "pushName": "Fixture Customer",
+    "message": {"conversation": "Watch this one"},
+    "messageType": "conversation",
+    "messageTimestamp": "1795177103",
+    "source": "android",
+    "contextInfo": {
+      "stanzaId": "FIXTURE-QUOTED-VID-1",
+      "participant": "5511000000001@s.whatsapp.net",
+      "quotedMessage": {
+        "videoMessage": {
+          "mimetype": "video/mp4",
+          "caption": "Yard video",
+          "fileName": "yard.mp4",
+          "fileLength": "7864320",
+          "seconds": 31,
+          "jpegThumbnail": {"0": 255, "1": 216, "2": 255, "3": 224, "4": 0, "5": 16, "6": 74, "7": 70, "8": 73, "9": 70, "10": 0, "11": 1}
+        }
+      }
+    }
+  },
+  "destination": "http://harness.fixture.invalid/webhook/evolution/fixture",
+  "date_time": "2026-12-23T12:00:03.000Z",
+  "server_url": "http://evolution.fixture.invalid:8080",
+  "apikey": "fixture-key-redacted"
+}

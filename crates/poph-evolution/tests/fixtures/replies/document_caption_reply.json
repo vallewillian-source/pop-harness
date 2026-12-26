@@ -1,0 +1,33 @@
+{
+  "event": "messages.upsert",
+  "instance": "fixture-instance",
+  "data": {
+    "key": {"remoteJid": "5511000000001@s.whatsapp.net", "fromMe": false, "id": "FIXTURE-RPL-DOC-2"},
+    "pushName": "Fixture Customer",
+    "message": {
+      "documentWithCaptionMessage": {
+        "message": {
+          "documentMessage": {
+            "mimetype": "application/pdf",
+            "caption": "Invoice attached",
+            "fileName": "invoice.pdf",
+            "fileLength": "262144",
+            "pageCount": 1,
+            "contextInfo": {
+              "stanzaId": "FIXTURE-QUOTED-DOC-2",
+              "participant": "5511000000001@s.whatsapp.net",
+              "quotedMessage": {"conversation": "Please send the invoice"}
+            }
+          }
+        }
+      }
+    },
+    "messageType": "documentWithCaptionMessage",
+    "messageTimestamp": "1795177109",
+    "source": "android"
+  },
+  "destination": "http://harness.fixture.invalid/webhook/evolution/fixture",
+  "date_time": "2026-12-23T12:00:09.000Z",
+  "server_url": "http://evolution.fixture.invalid:8080",
+  "apikey": "fixture-key-redacted"
+}

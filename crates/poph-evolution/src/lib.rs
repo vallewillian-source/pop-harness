@@ -3,6 +3,7 @@ pub mod client;
 pub mod contacts;
 pub mod error;
 pub mod integration;
+pub mod reply_in;
 pub mod socket;
 pub mod transfer;
 pub mod webhook;
@@ -23,6 +24,7 @@ pub use contacts::{
 pub use error::{EvolutionError, TransferError};
 pub use integration::{AttachmentSource, ChannelConfig, DiskBlobs, WhatsAppEvolution};
 pub use poph_types::{TEXT_LIMIT, to_whatsapp, truncate};
+pub use reply_in::parse_reply;
 pub use socket::{
     DisconnectReason, EventSocket, MAX_FRAME_BYTES, SocketError, SocketEvent, SocketOptions,
 };

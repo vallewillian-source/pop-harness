@@ -1,0 +1,36 @@
+{
+  "event": "messages.upsert",
+  "instance": "fixture-instance",
+  "data": {
+    "key": {"remoteJid": "5511000000001@s.whatsapp.net", "fromMe": false, "id": "FIXTURE-RPL-EPH-1"},
+    "pushName": "Fixture Customer",
+    "message": {
+      "ephemeralMessage": {
+        "message": {
+          "extendedTextMessage": {
+            "text": "That one, please",
+            "contextInfo": {
+              "stanzaId": "FIXTURE-QUOTED-EPH-1",
+              "participant": "5511000000001@s.whatsapp.net",
+              "quotedMessage": {
+                "imageMessage": {
+                  "mimetype": "image/png",
+                  "caption": "Label photo",
+                  "fileName": "label.png",
+                  "fileLength": "92160"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "messageType": "ephemeralMessage",
+    "messageTimestamp": "1795177110",
+    "source": "android"
+  },
+  "destination": "http://harness.fixture.invalid/webhook/evolution/fixture",
+  "date_time": "2026-12-23T12:00:10.000Z",
+  "server_url": "http://evolution.fixture.invalid:8080",
+  "apikey": "fixture-key-redacted"
+}

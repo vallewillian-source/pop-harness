@@ -1,0 +1,26 @@
+{
+  "event": "messages.upsert",
+  "instance": "fixture-instance",
+  "data": {
+    "key": {
+      "remoteJid": "120363000000000001@g.us",
+      "fromMe": true,
+      "id": "FIXTURE-RPL-GRP-2",
+      "participant": "100000000000777@lid",
+      "participantAlt": "5511990000000@s.whatsapp.net"
+    },
+    "message": {"conversation": "Noted, thanks"},
+    "messageType": "conversation",
+    "messageTimestamp": "1795177113",
+    "source": "web",
+    "contextInfo": {
+      "stanzaId": "FIXTURE-QUOTED-GRP-2",
+      "participant": "5511990000000@s.whatsapp.net",
+      "quotedMessage": {"conversation": "Our earlier note"}
+    }
+  },
+  "destination": "http://harness.fixture.invalid/webhook/evolution/fixture",
+  "date_time": "2026-12-23T12:00:13.000Z",
+  "server_url": "http://evolution.fixture.invalid:8080",
+  "apikey": "fixture-key-redacted"
+}

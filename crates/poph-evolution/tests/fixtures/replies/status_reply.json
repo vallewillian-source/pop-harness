@@ -1,0 +1,29 @@
+{
+  "event": "messages.upsert",
+  "instance": "fixture-instance",
+  "data": {
+    "key": {"remoteJid": "5511000000001@s.whatsapp.net", "fromMe": false, "id": "FIXTURE-RPL-STA-1"},
+    "pushName": "Fixture Customer",
+    "message": {"conversation": "About your status photo"},
+    "messageType": "conversation",
+    "messageTimestamp": "1795177114",
+    "source": "android",
+    "contextInfo": {
+      "stanzaId": "FIXTURE-QUOTED-STA-1",
+      "participant": "5511000000001@s.whatsapp.net",
+      "remoteJid": "status@broadcast",
+      "quotedMessage": {
+        "imageMessage": {
+          "mimetype": "image/jpeg",
+          "caption": "Status photo",
+          "fileLength": "110592",
+          "jpegThumbnail": "/9j/4AAQSkZJRgAB"
+        }
+      }
+    }
+  },
+  "destination": "http://harness.fixture.invalid/webhook/evolution/fixture",
+  "date_time": "2026-12-23T12:00:14.000Z",
+  "server_url": "http://evolution.fixture.invalid:8080",
+  "apikey": "fixture-key-redacted"
+}
