@@ -4,6 +4,7 @@ use std::time::Instant;
 use poph_files::extraction::MAX_EXTRACTION_INPUT_BYTES;
 use poph_files::isolation::limit_memory;
 use poph_files::readers::{Failure, Reason, extract};
+use poph_files::thumbnail::{ThumbnailError, thumbnail, thumbnail_video};
 use poph_files::video_frame::first_frame_png;
 use poph_files::vision_image::{VisionImageError, prepare, prepare_gif_frame, prepare_on_white};
 use serde_json::json;
@@ -26,6 +27,9 @@ fn main() {
 fn run(arguments: &[String]) -> Result<serde_json::Value, Failure> {
     if arguments.first().map(String::as_str) == Some("prepare-image") {
         return run_prepare(&arguments[1..]);
+    }
+    if arguments.first().map(String::as_str) == Some("thumbnail") {
+        return run_thumbnail(&arguments[1..]);
     }
     let [format, character_limit, memory_cap] = arguments else {
         return Err(Failure::new(
@@ -145,6 +149,80 @@ fn run_prepare(arguments: &[String]) -> Result<serde_json::Value, Failure> {
         "elapsed_ms": elapsed_ms,
         "peak_memory_kb": peak_memory_kb(),
     }))
+}
+
+fn run_thumbnail(arguments: &[String]) -> Result<serde_json::Value, Failure> {
+    let [mode, memory_cap, input_path, output_path] = arguments else {
+        return Err(Failure::new(
+            Reason::Damaged,
+            "usage: poph-extractor thumbnail <image|video> <memory_cap> <input_path> <output_path>",
+        ));
+    };
+    if mode != "image" && mode != "video" {
+        return Err(Failure::new(Reason::Damaged, "invalid thumbnail mode"));
+    }
+    let memory_cap: u64 = memory_cap
+        .parse()
+        .map_err(|_| Failure::new(Reason::Damaged, "invalid memory cap"))?;
+    limit_memory(memory_cap).map_err(|message| Failure::new(Reason::Damaged, message))?;
+
+    let metadata = std::fs::metadata(input_path)
+        .map_err(|_| Failure::new(Reason::Damaged, "could not open the input"))?;
+    if !metadata.is_file() {
+        return Err(Failure::new(Reason::Damaged, "the input is not a file"));
+    }
+    if metadata.len() > MAX_EXTRACTION_INPUT_BYTES {
+        return Err(Failure::new(
+            Reason::TooLarge,
+            "the file exceeds the intake limit",
+        ));
+    }
+    let input_bytes = metadata.len();
+    let start = Instant::now();
+    let thumb = if mode == "video" {
+        thumbnail_video(std::path::Path::new(input_path)).map_err(thumbnail_failure)?
+    } else {
+        let input = std::fs::File::open(input_path)
+            .map_err(|_| Failure::new(Reason::Damaged, "could not open the input image"))?;
+        let mut bytes = Vec::new();
+        input
+            .take(MAX_EXTRACTION_INPUT_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| Failure::new(Reason::Damaged, "could not read the input image"))?;
+        if bytes.len() as u64 > MAX_EXTRACTION_INPUT_BYTES {
+            return Err(Failure::new(
+                Reason::TooLarge,
+                "the file exceeds the intake limit",
+            ));
+        }
+        thumbnail(&bytes).map_err(thumbnail_failure)?
+    };
+    let elapsed_ms = start.elapsed().as_millis() as u64;
+
+    std::fs::write(output_path, &thumb.bytes)
+        .map_err(|_| Failure::new(Reason::Damaged, "could not write the thumbnail"))?;
+
+    Ok(json!({
+        "ok": true,
+        "mode": mode,
+        "mime_type": thumb.mime_type,
+        "width": thumb.width,
+        "height": thumb.height,
+        "input_bytes": input_bytes,
+        "output_bytes": thumb.bytes.len(),
+        "elapsed_ms": elapsed_ms,
+        "peak_memory_kb": peak_memory_kb(),
+    }))
+}
+
+fn thumbnail_failure(error: ThumbnailError) -> Failure {
+    let reason = match &error {
+        ThumbnailError::TooLarge => Reason::TooLarge,
+        ThumbnailError::Image(VisionImageError::TooManyPixels { .. }) => Reason::TooLarge,
+        ThumbnailError::Image(VisionImageError::Unsupported(_)) => Reason::Unsupported,
+        _ => Reason::Damaged,
+    };
+    Failure::new(reason, error.to_string())
 }
 
 fn image_failure(error: VisionImageError) -> Failure {

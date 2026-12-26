@@ -434,6 +434,7 @@ impl FlowEffects {
                     idempotency: format!("fluxo-efeito-{}", effect.id),
                     peer: to,
                     text: message,
+                    reply: None,
                 };
                 match channel.send_text_receipt(command).await {
                     Ok(_) => Ok(None),

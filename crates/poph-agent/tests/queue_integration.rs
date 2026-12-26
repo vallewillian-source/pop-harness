@@ -69,6 +69,7 @@ fn event(peer: &str) -> InboundEvent {
         attachments: Vec::new(),
         occurred_at: 1_795_140_000_000,
         metadata: serde_json::Value::Null,
+        reply: None,
     }
 }
 

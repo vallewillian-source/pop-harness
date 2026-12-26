@@ -619,6 +619,7 @@ name	fields	published json field: fields
 name	file	published json field: file
 name	file_in	published plugin protocol: file_in
 name	file_library	published table: file_library
+name	file_name	published plugin protocol: file_name
 name	file_out	published plugin protocol: file_out
 name	FileJson	published openapi schema: FileJson
 name	files	published route: files
@@ -1033,7 +1034,6 @@ name	messages	published table: messages
 name	messages_cursor	published column: messages_cursor
 name	messages_cursor_id	published column: messages_cursor_id
 name	messages_json	published column: messages_json
-name	metadata	published plugin protocol: metadata
 name	metrics	published route: metrics
 name	MetricsJson	published openapi schema: MetricsJson
 name	migrate	published cli command: migrate
@@ -1418,8 +1418,8 @@ name	remote_jid	published column: remote_jid
 name	remove	published route: remove
 name	removed	published json field: removed
 name	reopen	published route: reopen
+name	reply	published plugin protocol: reply
 name	reply_message_id	published column: reply_message_id
-name	reply_to	published plugin protocol: reply_to
 name	request_digest	published column: request_digest
 name	requested_at	published column: requested_at
 name	require_https	published toml key: require_https
@@ -1545,6 +1545,7 @@ name	text	published column: text
 name	theme	published json field: theme
 name	thread_id	published column: thread_id
 name	threads	published route: threads
+name	thumbnail	published plugin protocol: thumbnail
 name	timeline	published json field: timeline
 name	timeout_seconds	published toml key: timeout_seconds
 name	timings_json	published column: timings_json

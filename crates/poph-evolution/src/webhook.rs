@@ -132,6 +132,7 @@ impl ReceivedEntry {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+#[allow(clippy::large_enum_variant)]
 pub enum Decision {
     Inbound(ReceivedEntry),
     Reaction(ReactionEvent),
@@ -333,6 +334,7 @@ fn interpret_mode(
         attachments: Vec::new(),
         occurred_at: ocorrido_em,
         metadata,
+        reply: None,
     };
 
     Decision::Inbound(ReceivedEntry {

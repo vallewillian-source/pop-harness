@@ -48,6 +48,7 @@ async fn text_goes_out_through_the_plugin_and_comes_back_inverted_through_the_in
             idempotency: format!("{turn}:0"),
             peer: "5511999999999".to_owned(),
             text: "hello, world".to_owned(),
+            reply: None,
         })
         .await
         .expect("the plugin accepts the repetition");
@@ -163,6 +164,7 @@ async fn agent_without_a_contact_uses_the_one_from_the_event() {
             idempotency: "turn-a:0".to_owned(),
             peer: "5511911111111".to_owned(),
             text: "abc".to_owned(),
+            reply: None,
         })
         .await
         .expect("send to the contact of the conversation");
@@ -178,6 +180,7 @@ async fn agent_without_a_contact_uses_the_one_from_the_event() {
             idempotency: "turn-b:0".to_owned(),
             peer: "5511922222222".to_owned(),
             text: "xyz".to_owned(),
+            reply: None,
         })
         .await
         .expect("send to another contact");

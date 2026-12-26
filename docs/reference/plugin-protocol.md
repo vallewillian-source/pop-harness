@@ -67,7 +67,7 @@ The first line the plugin sends back is the acceptance, with the manifest:
  "manifest":{
    "name":"WhatsApp","kind":"whatsapp","version":"1.0.0","protocol":1,
    "capabilities":{"text":true,"image_in":true,"file_in":true,"file_out":true,
-                  "typing":true,"read_receipt":false},
+                  "typing":true,"read_receipt":false,"reply":false},
    "limits":{"max_attachment_bytes":16777216,"max_text_bytes":65536,
               "accepted_kinds":["image/png","application/pdf"]},
    "configuration":{"type":"object","properties":{"instance":{"type":"string"}}},
@@ -128,7 +128,9 @@ Normalized incoming event:
 {"kind":"event","event":{
   "integration":"01a1f6a5-…","external_id":"wamid.ABC","peer":"5511999999999",
   "sender":null,"text":"I want a quote","attachments":[],"occurred_at":1795140000000,
-  "metadata":{"reply_to":"wamid.XYZ"}}}
+  "reply":{"external_id":"wamid.XYZ","author_name":"Ana","kind":"image",
+           "text":"this one?","file_name":"photo.jpg","mime":"image/jpeg",
+           "thumbnail":{"mime":"image/jpeg","data":"<base64>"}}}}
 ```
 
 `external_id` is the idempotency key of the delivery (the `inbox` uses `(integration_id, external_message_id)`); `peer`
@@ -146,6 +148,33 @@ Attachment, in the two forms from the PRD:
 
 The supervisor refuses an event without `external_id`/`peer`/`occurred_at`, with a sha256 that does not have 64 hex
 characters, or with an empty attachment — and counts it in `invalid_events` without delivering it to the engine.
+
+### Replies (quoting a message)
+
+A channel that can quote declares `"reply": true` in `capabilities` (absent or `false` by default; the Rust types
+omit it from the JSON when it is `false`). `PROTOCOL_VERSION` stays **1**: `reply` is a new optional field, and a
+payload written before it existed parses with no reply.
+
+`InboundEvent.reply` is an `InboundReply`, present only when the message quotes another one:
+
+| Field | Meaning |
+|---|---|
+| `external_id` | id of the quoted message in the channel (required) |
+| `peer` | conversation of the quoted message, only when it is not this conversation |
+| `from_account` | `true` when the account itself sent the quoted message (own device or line) |
+| `author_address`, `author_name` | address and display name of the quoted message's author, when known |
+| `kind` | `text`, `image`, `video`, `gif`, `sticker`, `voice`, `audio`, `document`, `location`, `contact`, `poll` or `other`; an unknown value reads as `other` |
+| `text` | quoted text or caption, at most 600 characters |
+| `duration_ms`, `file_name`, `mime` | duration, file name and content type of the quoted message, when they apply |
+| `thumbnail` | `{mime, data}` with the thumbnail in base64 (at most 16 KiB before encoding), when the channel has one |
+
+Every field but `external_id` is optional and is omitted from the JSON when empty. A reply whose text passes 600
+characters or whose thumbnail passes 16 KiB decoded fails `InboundEvent::validate`, like an invalid attachment.
+
+`SendText.reply` and `SendFile.reply` carry the same content fields as an `OutboundReply`, plus `external_id`
+(required), `chat_address` (the quoted message's conversation address, instead of `peer`) and `author_address`.
+A quoted command is addressed only to a channel that declares `capabilities.reply`; a channel that does not keeps
+receiving the plain command, with no `reply` field.
 
 ## 5. Limits, deadlines and restart policy
 

@@ -95,6 +95,7 @@ pub fn command_item(
                 idempotency: idempotency.to_owned(),
                 peer: peer.to_owned(),
                 text: text.to_owned(),
+                reply: None,
             }))
         }
         "file" => {
@@ -125,6 +126,7 @@ pub fn command_item(
                     .get("caption")
                     .and_then(Value::as_str)
                     .map(str::to_owned),
+                reply: None,
             }))
         }
         "presence" => {
@@ -542,6 +544,7 @@ mod tests {
             }],
             occurred_at: 1,
             metadata: Value::Null,
+            reply: None,
         };
         let json = attachments_json(&event);
         assert!(json.contains("manual.pdf"), "{json}");

@@ -26,7 +26,7 @@ The channel describes itself in the handshake (`Manifest`). The wire names below
 | Field | What it is for |
 |---|---|
 | `name`, `kind`, `version`, `protocol` | identification; `kind` is the same as in the `integrations` table |
-| `capabilities` | `text`, `image_in`, `file_in`, `file_out`, `typing`, `read_receipt`, `contacts`, `start_conversation` (absent = false). `contacts` means the channel can feed contact observation batches (the server-side `ContactObservation` batch of [`contacts.md`](../concepts/contacts.md)); `start_conversation` means it can reach a peer that has never written, after the server's peer verification |
+| `capabilities` | `text`, `image_in`, `file_in`, `file_out`, `typing`, `read_receipt`, `contacts`, `start_conversation`, `reply` (absent = false). `contacts` means the channel can feed contact observation batches (the server-side `ContactObservation` batch of [`contacts.md`](../concepts/contacts.md)); `start_conversation` means it can reach a peer that has never written, after the server's peer verification; `reply` means the channel can quote messages (see Replies in §3) |
 | `limits` | `max_attachment_bytes` (default 16 MB; plugin channels only — the native WhatsApp channel is governed by `[media] max_file_bytes`, default 100 MiB, in [`configuration.md`](configuration.md#conversation-media-media-and-medias3)), `max_text_bytes` (0 = no declared limit), `accepted_kinds` |
 | `configuration` | JSON Schema of the configuration form (the Console draws it from this) |
 | `secrets` | JSON Schema of the secrets the operator fills in |
@@ -48,7 +48,8 @@ What the channel delivers to the Harness:
 | `text` | text received; empty when it is only an attachment |
 | `attachments` | list of `InboundAttachment`: `blob` (already stored: name, mime, sha256, size) or `bytes` (base64 in the event) |
 | `occurred_at` | ms since the epoch (required, positive) |
-| `metadata` | channel data without a field of its own (reply id, mentions) |
+| `metadata` | channel data without a field of its own (mentions) |
+| `reply` | `InboundReply` when the message quotes another one; absent when it does not (see Replies below) |
 
 `InboundEvent::validate` refuses an event without `external_id`, without `peer`, without a time, or with an invalid
 attachment (sha256 that is not 64 hex characters, zero size, no name or mime).
@@ -66,6 +67,25 @@ transaction, with the unique key `(integration_id, external_message_id)`; a dupl
 second turn; the OK to the channel only goes out after the commit. The `inbox` item stores only
 `{conversation, message}` (`EventEntry`); the content is in `messages` and `attachments`. The item is only
 completed when the turn ends, so a failure in the middle makes the dispatch repeat (at least once).
+
+### Replies
+
+A channel that can quote declares `capabilities.reply` (absent or `false` by default, and omitted from the JSON
+when `false`). Adding `reply` does not change `PROTOCOL_VERSION` (still 1): every `reply` field is optional, is
+omitted when empty, and a payload from before the field existed parses with no reply.
+
+`InboundEvent.reply` (`InboundReply`) is present only when the message quotes another one. `external_id` (the
+quoted message's id in the channel) is required; the rest is optional: `peer` (the quoted message's conversation,
+only when it is not this conversation), `from_account` (the account itself sent the quoted message),
+`author_address` and `author_name`, `kind`, `text`, `duration_ms`, `file_name`, `mime`, and `thumbnail`
+(`{mime, data}`, base64, at most 16 KiB before encoding). `kind` is one of `text`, `image`, `video`, `gif`,
+`sticker`, `voice`, `audio`, `document`, `location`, `contact`, `poll`, `other`; an unknown value reads as
+`other`. `text` holds at most 600 characters. `InboundEvent::validate` refuses a reply past either limit.
+
+`SendText.reply` and `SendFile.reply` are `OutboundReply`: the same content fields, plus `external_id`,
+`chat_address` (the quoted message's conversation address, instead of `peer`), `author_address` and
+`from_account`. A quoted command goes only to a channel that declares `capabilities.reply`; every other channel
+receives the plain command, unchanged. The full wire contract is in [`plugin-protocol.md`](plugin-protocol.md).
 
 ### Unsupported WhatsApp content
 
@@ -97,8 +117,8 @@ presence).
 
 | Command | Fields | Note |
 |---|---|---|
-| `send_text` (`SendText`) | `idempotency`, `peer`, `text` | on WhatsApp, text longer than 4000 characters is cut with `…`, in a single message |
-| `send_file` (`SendFile`) | `idempotency`, `peer`, `name`, `mime`, `size_bytes`, `sha256`, `blob_ref`, `caption?` | only files from the agent's library (D13); `blob_ref` is `<org>/<sha256>` |
+| `send_text` (`SendText`) | `idempotency`, `peer`, `text`, `reply?` | on WhatsApp, text longer than 4000 characters is cut with `…`, in a single message |
+| `send_file` (`SendFile`) | `idempotency`, `peer`, `name`, `mime`, `size_bytes`, `sha256`, `blob_ref`, `caption?`, `reply?` | only files from the agent's library (D13); `blob_ref` is `<org>/<sha256>` |
 | `set_presence` (`SetPresence`) | `peer`, `state` (`typing` or `paused`) | |
 
 States of an `outbox` row: `pending`, `sending` (saved **before** calling the channel), `sent`, `failed`. On

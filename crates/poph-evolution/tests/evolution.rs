@@ -1065,6 +1065,7 @@ async fn ready_channel_delivers_text_to_the_server() {
             idempotency: "turn-1:1".to_owned(),
             peer: "5511999999999".to_owned(),
             text: "**hello**".to_owned(),
+            reply: None,
         })
         .await
         .expect("send through the contract");
@@ -1100,6 +1101,7 @@ async fn agent_file_goes_out_from_the_library_and_refuses_a_missing_blob() {
             sha256: sha.clone(),
             blob_ref: format!("org_test/{sha}"),
             caption: None,
+            reply: None,
         })
         .await
         .expect("file send");
@@ -1118,6 +1120,7 @@ async fn agent_file_goes_out_from_the_library_and_refuses_a_missing_blob() {
             sha256: "b".repeat(64),
             blob_ref: format!("org_test/{}", "b".repeat(64)),
             caption: None,
+            reply: None,
         })
         .await
         .expect_err("missing blob");
@@ -1152,6 +1155,7 @@ async fn receipt_returns_the_id_of_text_and_attachment_and_presence_without_id()
             idempotency: "turn-3:1".to_owned(),
             peer: "5511999999999".to_owned(),
             text: "with id".to_owned(),
+            reply: None,
         }))
         .await
         .expect("text send");
@@ -1181,6 +1185,7 @@ async fn receipt_returns_the_id_of_text_and_attachment_and_presence_without_id()
             sha256: sha.clone(),
             blob_ref: format!("org_receipt/{sha}"),
             caption: None,
+            reply: None,
         }))
         .await
         .expect("file send");

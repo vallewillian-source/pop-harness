@@ -497,6 +497,7 @@ impl Integration for Supervisor {
     }
 }
 
+#[allow(clippy::large_enum_variant)]
 enum Control {
     Start {
         reply: oneshot::Sender<Result<(), IntegrationError>>,
