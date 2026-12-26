@@ -428,13 +428,11 @@ impl ReplyThumbnail {
             None => Err(IntegrationError::Protocol {
                 reason: "reply thumbnail data is not valid base64".to_owned(),
             }),
-            Some(bytes) if bytes > REPLY_THUMBNAIL_MAX_BYTES => {
-                Err(IntegrationError::Protocol {
-                    reason: format!(
-                        "reply thumbnail has {bytes} decoded bytes; the limit is {REPLY_THUMBNAIL_MAX_BYTES}"
-                    ),
-                })
-            }
+            Some(bytes) if bytes > REPLY_THUMBNAIL_MAX_BYTES => Err(IntegrationError::Protocol {
+                reason: format!(
+                    "reply thumbnail has {bytes} decoded bytes; the limit is {REPLY_THUMBNAIL_MAX_BYTES}"
+                ),
+            }),
             Some(_) => Ok(()),
         }
     }
@@ -510,7 +508,11 @@ impl InboundReply {
                 reason: "reply without `external_id`".to_owned(),
             });
         }
-        if self.peer.as_deref().is_some_and(|peer| peer.trim().is_empty()) {
+        if self
+            .peer
+            .as_deref()
+            .is_some_and(|peer| peer.trim().is_empty())
+        {
             return Err(IntegrationError::Protocol {
                 reason: "reply with an empty `peer`".to_owned(),
             });

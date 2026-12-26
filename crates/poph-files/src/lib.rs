@@ -11,6 +11,7 @@ pub mod isolation;
 pub mod outbound;
 pub mod readers;
 pub mod receiving;
+pub mod thumbnail;
 pub mod video_frame;
 pub mod vision_image;
 
