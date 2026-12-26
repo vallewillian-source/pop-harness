@@ -7,5 +7,6 @@ Options:
       --config <FILE>      TOML configuration file. Without it, uses POPH_CONFIG or ./poph.toml, if it exists
       --org <ORG>          Context org (UUID v7 id or slug). Required by the commands that touch org data
       --stop-on-stdin-eof  Stops gracefully when standard input reaches end-of-file or errors
+      --managed            Managed mode: cipher key and first admin token in the data folder, with database backups before migration
       --offline            Works directly on the database, without a server. Required by `org`, `token`, `category`, `department`, `kb` and `file` while server mode does not exist
   -h, --help               Print help

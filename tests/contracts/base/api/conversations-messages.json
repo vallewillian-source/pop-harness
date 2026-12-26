@@ -17,7 +17,9 @@
         "created_at": 1700000000000,
         "reactions": [],
         "reactions_revision": 0,
-        "can_react": false
+        "can_react": false,
+        "can_reply": false,
+        "reply": null
       },
       {
         "id": "<uuid>",
@@ -34,7 +36,25 @@
         "created_at": 1700000000000,
         "reactions": [],
         "reactions_revision": 0,
-        "can_react": false
+        "can_react": false,
+        "can_reply": false,
+        "reply": {
+          "message_id": "<uuid>",
+          "state": "linked",
+          "author": {
+            "kind": "contact",
+            "id": null,
+            "name": null,
+            "participant_number": null
+          },
+          "kind": "text",
+          "text": "Hello",
+          "duration_ms": null,
+          "file_name": null,
+          "protected": false,
+          "thumbnail": null,
+          "delivery": "pending"
+        }
       }
     ],
     "next_cursor": null

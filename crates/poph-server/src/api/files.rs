@@ -69,6 +69,9 @@ pub struct FileUploadData {
     #[doc = " Optional caption, at most 1024 characters."]
     #[schema(max_length = 1024)]
     pub caption: Option<String>,
+    #[doc = " Optional id of a message of the same conversation that this file replies to."]
+    #[schema(max_length = 64)]
+    pub reply_to_message_id: Option<String>,
 }
 
 pub struct UploadedFile {
@@ -78,6 +81,7 @@ pub struct UploadedFile {
     path: TempPath,
     client_message_id: String,
     caption: String,
+    reply_to_message_id: Option<String>,
 }
 
 struct TempPath(PathBuf);
@@ -146,6 +150,7 @@ pub async fn read_upload(
     let mut file: Option<(String, TempPath, u64)> = None;
     let mut client_field: Option<Option<String>> = None;
     let mut caption_field: Option<Option<String>> = None;
+    let mut reply_field: Option<Option<String>> = None;
     while let Some(mut field) = multipart
         .next_field()
         .await
@@ -170,6 +175,9 @@ pub async fn read_upload(
             }
             Some("caption") => {
                 caption_field = Some(read_form_text(field, limit).await?);
+            }
+            Some("reply_to_message_id") => {
+                reply_field = Some(read_form_text(field, limit).await?);
             }
             _ => {}
         }
@@ -216,6 +224,16 @@ pub async fn read_upload(
             ));
         }
     };
+    let reply_to_message_id = match reply_field {
+        None => None,
+        Some(Some(text)) => Some(text.trim().to_owned()),
+        Some(None) => {
+            return Err(ApiError::validation(
+                "reply_to_message_id",
+                "provide a message id",
+            ));
+        }
+    };
     Ok(UploadedFile {
         display_name,
         mime,
@@ -223,6 +241,7 @@ pub async fn read_upload(
         path: temp,
         client_message_id,
         caption,
+        reply_to_message_id,
     })
 }
 
@@ -299,6 +318,7 @@ async fn write_and_put(
         path,
         client_message_id,
         caption,
+        ..
     } = upload;
     let mut config = (*state.files).clone();
     config.byte_limit = state.media_limit();
@@ -373,7 +393,7 @@ async fn write_and_put(
     })
 }
 
-#[utoipa::path(post, path="/admin/v1/orgs/{org_id}/conversations/{conversation_id}/files", tag="conversations", operation_id="conversations_file_create", security(("bearer"=[])), params(("org_id"=String, Path), ("conversation_id"=String, Path)), request_body(content = inline(FileUploadData), content_type = "multipart/form-data"), responses((status=201, description="File stored as a human message, the attachment with `stored_at` and the `file` outbox item; the agent is paused; a closed conversation on an eligible channel reopens to the sender (`reopened: true`)", body=Value), (status=200, description="Identical repetition of `client_message_id`", body=Value), (status=400, description="Invalid multipart body, missing or empty `file`, or invalid `client_message_id` or `caption`", body=crate::error::ErrorResponse), (status=403, description="Identity of another org or a viewer", body=crate::error::ErrorResponse), (status=404, description="Conversation not found in the org or not visible", body=crate::error::ErrorResponse), (status=409, description="Conversation closed and not reopenable (internal, assistant or a non-eligible channel) (`conversation_closed`), channel without files (`files_not_supported`) or repeated key with another content (`idempotency_conflict`)", body=crate::error::ErrorResponse), (status=413, description="File above `max_file_bytes` (`file_too_large`)", body=crate::error::ErrorResponse), (status=415, description="File type not accepted (`file_type_not_accepted`)", body=crate::error::ErrorResponse), (status=503, description="Media store unavailable (`storage_unavailable`)", body=crate::error::ErrorResponse)))]
+#[utoipa::path(post, path="/admin/v1/orgs/{org_id}/conversations/{conversation_id}/files", tag="conversations", operation_id="conversations_file_create", security(("bearer"=[])), params(("org_id"=String, Path), ("conversation_id"=String, Path)), request_body(content = inline(FileUploadData), content_type = "multipart/form-data"), responses((status=201, description="File stored as a human message, the attachment with `stored_at` and the `file` outbox item; the agent is paused; a closed conversation on an eligible channel reopens to the sender (`reopened: true`)", body=Value), (status=200, description="Identical repetition of `client_message_id`", body=Value), (status=400, description="Invalid multipart body, missing or empty `file`, or invalid `client_message_id`, `caption` or `reply_to_message_id`", body=crate::error::ErrorResponse), (status=403, description="Identity of another org or a viewer", body=crate::error::ErrorResponse), (status=404, description="Conversation not found in the org or not visible, or reply target not in this conversation (`reply_target_not_found`)", body=crate::error::ErrorResponse), (status=409, description="Conversation closed and not reopenable (`conversation_closed`), channel without files (`files_not_supported`), repeated key with another content (`idempotency_conflict`) or reply not supported (`reply_not_supported`)", body=crate::error::ErrorResponse), (status=413, description="File above `max_file_bytes` (`file_too_large`)", body=crate::error::ErrorResponse), (status=415, description="File type not accepted (`file_type_not_accepted`)", body=crate::error::ErrorResponse), (status=503, description="Media store unavailable (`storage_unavailable`)", body=crate::error::ErrorResponse)))]
 pub async fn upload_conversation_file(
     State(e): State<ServerState>,
     ident: Identity,
@@ -395,32 +415,39 @@ pub async fn upload_conversation_file(
         ));
     }
     let upload = read_upload(multipart, e.media_limit(), &e.config.data.directory).await?;
+    let reply_id = super::replies::parse_reply_parameter(upload.reply_to_message_id.as_deref())?;
+    let reply_target =
+        super::replies::validate_conversation_target(&e, org, &conversation, reply_id).await?;
     let stored = write_and_put(&e, org, id, upload).await?;
     let size_bytes = stored.size_bytes;
     let author_id = ident.actor_id();
     super::internal_chat::remember_own_name(&e, org, &ident)?;
     let author_name = display_name(&e, org, &ident)?;
-    let outcome = e.store.messages().record_human_file(
-        org,
-        id,
-        NewHumanFile {
-            client_message_id: &stored.client_message_id,
-            author_id: &author_id,
-            author_name: &author_name,
-            caption: &stored.caption,
-            file: NewAttachmentFile {
-                name: &stored.display_name,
-                mime: stored.mime,
-                size_bytes: stored.size_bytes,
-                sha256: &stored.sha256,
-                blob_path: &stored.blob_path,
-                extracted_text: None,
-                extraction_status: EXTRACTION_STATUS,
+    let outcome = e
+        .store
+        .messages()
+        .record_human_file(
+            org,
+            id,
+            NewHumanFile {
+                client_message_id: &stored.client_message_id,
+                author_id: &author_id,
+                author_name: &author_name,
+                caption: &stored.caption,
+                file: NewAttachmentFile {
+                    name: &stored.display_name,
+                    mime: stored.mime,
+                    size_bytes: stored.size_bytes,
+                    sha256: &stored.sha256,
+                    blob_path: &stored.blob_path,
+                    extracted_text: None,
+                    extraction_status: EXTRACTION_STATUS,
+                },
+                stored_at: Some(e.store.now()),
             },
-            stored_at: Some(e.store.now()),
-        },
-        None,
-    )?;
+            reply_id,
+        )
+        .map_err(super::replies::map_reply_store_error)?;
     let (status, human, repeated) = match outcome {
         HumanMessageOutcome::Stored(human) => (StatusCode::CREATED, human, false),
         HumanMessageOutcome::Repeated(human) => (StatusCode::OK, human, true),
@@ -442,6 +469,10 @@ pub async fn upload_conversation_file(
             return Err(ApiError::not_found("conversation", &id.to_string()));
         }
     };
+    if !repeated {
+        super::replies::apply_created_thumbnail(&e, org, human.message.id, reply_target.as_ref())
+            .await?;
+    }
     tracing::info!(
         target: LOG_TARGET,
         org = %org,
@@ -453,11 +484,18 @@ pub async fn upload_conversation_file(
         latency_ms = elapsed_ms(started),
         "conversation file recorded"
     );
-    let payload = super::conversations::human_json(&e, org, &human, repeated)?;
+    let payload = super::conversations::human_json(
+        &e,
+        org,
+        &human,
+        repeated,
+        super::reactions::caller_can_write(&e, &ident),
+    )
+    .await?;
     Ok((status, Json(payload)).into_response())
 }
 
-#[utoipa::path(post, path="/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/files", tag="internal-chat", operation_id="internal_conversations_file_create", security(("bearer"=[])), params(("org_id"=String, Path), ("conversation_id"=String, Path)), request_body(content = inline(FileUploadData), content_type = "multipart/form-data"), responses((status=201, description="File message stored with its attachment: no outbox item and a `message.created` event", body=Value), (status=400, description="Invalid multipart body, missing or empty `file`, or invalid `client_message_id` or `caption`", body=crate::error::ErrorResponse), (status=403, description="Identity of another org or a viewer", body=crate::error::ErrorResponse), (status=404, description="Conversation outside the org or of another actor", body=crate::error::ErrorResponse), (status=413, description="File above `max_file_bytes` (`file_too_large`)", body=crate::error::ErrorResponse), (status=415, description="File type not accepted (`file_type_not_accepted`)", body=crate::error::ErrorResponse), (status=503, description="Media store unavailable (`storage_unavailable`)", body=crate::error::ErrorResponse)))]
+#[utoipa::path(post, path="/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/files", tag="internal-chat", operation_id="internal_conversations_file_create", security(("bearer"=[])), params(("org_id"=String, Path), ("conversation_id"=String, Path)), request_body(content = inline(FileUploadData), content_type = "multipart/form-data"), responses((status=201, description="File message stored with its attachment: no outbox item and a `message.created` event", body=Value), (status=400, description="Invalid multipart body, missing or empty `file`, or invalid `client_message_id`, `caption` or `reply_to_message_id`", body=crate::error::ErrorResponse), (status=403, description="Identity of another org or a viewer", body=crate::error::ErrorResponse), (status=404, description="Conversation outside the org or of another actor, or reply target not in this conversation (`reply_target_not_found`)", body=crate::error::ErrorResponse), (status=409, description="Reply not supported (`reply_not_supported`)", body=crate::error::ErrorResponse), (status=413, description="File above `max_file_bytes` (`file_too_large`)", body=crate::error::ErrorResponse), (status=415, description="File type not accepted (`file_type_not_accepted`)", body=crate::error::ErrorResponse), (status=503, description="Media store unavailable (`storage_unavailable`)", body=crate::error::ErrorResponse)))]
 pub async fn upload_internal_file(
     State(e): State<ServerState>,
     ident: Identity,
@@ -473,29 +511,37 @@ pub async fn upload_internal_file(
         .internal_chat()
         .conversation_for(org, conversation_id, &actor_id)?;
     let upload = read_upload(multipart, e.media_limit(), &e.config.data.directory).await?;
+    let reply_id = super::replies::parse_reply_parameter(upload.reply_to_message_id.as_deref())?;
+    let reply_target =
+        super::replies::validate_internal_target(&e, org, conversation_id, reply_id)?;
     super::internal_chat::remember_own_name(&e, org, &ident)?;
     let author_name = super::internal_chat::author_name(&e, org, &ident)?;
     let stored = write_and_put(&e, org, conversation_id, upload).await?;
     let size_bytes = stored.size_bytes;
     let mime = stored.mime;
-    let message = e.store.internal_chat().post_file(
-        org,
-        conversation_id,
-        &actor_id,
-        &author_name,
-        &stored.caption,
-        NewAttachmentFile {
-            name: &stored.display_name,
-            mime: stored.mime,
-            size_bytes: stored.size_bytes,
-            sha256: &stored.sha256,
-            blob_path: &stored.blob_path,
-            extracted_text: None,
-            extraction_status: EXTRACTION_STATUS,
-        },
-        Some(e.store.now()),
-        None,
-    )?;
+    let message = e
+        .store
+        .internal_chat()
+        .post_file(
+            org,
+            conversation_id,
+            &actor_id,
+            &author_name,
+            &stored.caption,
+            NewAttachmentFile {
+                name: &stored.display_name,
+                mime: stored.mime,
+                size_bytes: stored.size_bytes,
+                sha256: &stored.sha256,
+                blob_path: &stored.blob_path,
+                extracted_text: None,
+                extraction_status: EXTRACTION_STATUS,
+            },
+            Some(e.store.now()),
+            reply_id,
+        )
+        .map_err(super::replies::map_reply_store_error)?;
+    super::replies::apply_created_thumbnail(&e, org, message.id, reply_target.as_ref()).await?;
     super::audit::register(
         &e,
         &ident,
@@ -521,7 +567,13 @@ pub async fn upload_internal_file(
         "internal conversation file recorded"
     );
     let names = std::collections::HashMap::from([(actor_id.clone(), author_name)]);
-    let payload = super::internal_chat::message_json_for(&e, org, &message, &names);
+    let payload = super::internal_chat::message_value_with_replies(
+        &e,
+        org,
+        &message,
+        &names,
+        super::reactions::caller_can_write(&e, &ident),
+    )?;
     Ok((StatusCode::CREATED, Json(payload)).into_response())
 }
 

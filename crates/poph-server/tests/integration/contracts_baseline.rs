@@ -487,6 +487,24 @@ impl Scenario {
                 )
                 .expect("message");
         }
+        let conversation_messages = store
+            .messages()
+            .list(org.id, conversation.id, poph_store::Page::with_limit(10))
+            .expect("conversation messages");
+        let resolved = store
+            .replies()
+            .resolve_target(org.id, conversation.id, conversation_messages[0].id)
+            .expect("reply target");
+        store
+            .replies()
+            .insert_outbound(
+                org.id,
+                conversation.id,
+                conversation_messages[1].id,
+                &resolved,
+                Some(poph_store::ReplyDelivery::Pending),
+            )
+            .expect("outgoing reply");
         let test_chat = store
             .conversations()
             .create(
@@ -867,4 +885,60 @@ async fn capture_contracts() {
 
     let config = toml::to_string_pretty(&HarnessConfig::default()).expect("default config");
     write_text(&output.join("config/default.toml"), &config);
+}
+
+fn resolve_openapi_schema<'a>(openapi: &'a Value, schema: &'a Value) -> &'a Value {
+    let mut current = schema;
+    while let Some(reference) = current.get("$ref").and_then(Value::as_str) {
+        let pointer = reference
+            .strip_prefix("#/")
+            .expect("local OpenAPI reference");
+        current = pointer
+            .split('/')
+            .try_fold(openapi, |node, token| node.get(token))
+            .expect("OpenAPI reference target");
+    }
+    current
+}
+
+#[test]
+fn openapi_send_routes_accept_an_optional_reply_to_message_id() {
+    let openapi = serde_json::to_value(poph_server::openapi()).expect("openapi json");
+    for (path, media) in [
+        (
+            "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/messages",
+            "application/json",
+        ),
+        (
+            "/admin/v1/orgs/{org_id}/conversations/{conversation_id}/files",
+            "multipart/form-data",
+        ),
+        (
+            "/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/messages",
+            "application/json",
+        ),
+        (
+            "/admin/v1/orgs/{org_id}/internal-conversations/{conversation_id}/files",
+            "multipart/form-data",
+        ),
+    ] {
+        let raw = &openapi["paths"][path]["post"]["requestBody"]["content"][media]["schema"];
+        let schema = resolve_openapi_schema(&openapi, raw);
+        let property = &schema["properties"]["reply_to_message_id"];
+        assert!(
+            property.is_object(),
+            "{path} {media} must document reply_to_message_id"
+        );
+        let kind = &property["type"];
+        assert!(
+            kind == "string" || kind == &json!(["string", "null"]),
+            "{path}: {property}"
+        );
+        let required = schema["required"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|field| field == "reply_to_message_id");
+        assert!(!required, "{path} must keep reply_to_message_id optional");
+    }
 }

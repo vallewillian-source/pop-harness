@@ -444,6 +444,10 @@
       "CapabilitiesJson": {
         "description": "Instance capabilities an org can rely on, without any secret or address of the instance.",
         "properties": {
+          "contacts": {
+            "$ref": "#/components/schemas/ContactsCapabilityJson",
+            "description": "State of the contacts feature of the instance."
+          },
           "handoff": {
             "$ref": "#/components/schemas/HandoffCapabilityJson",
             "description": "State of the native handoff tool of the turn engine."
@@ -460,7 +464,8 @@
         "required": [
           "llm",
           "search",
-          "handoff"
+          "handoff",
+          "contacts"
         ],
         "type": "object"
       },
@@ -529,6 +534,456 @@
         "required": [
           "channel",
           "total"
+        ],
+        "type": "object"
+      },
+      "ContactChannelJson": {
+        "properties": {
+          "available": {
+            "type": "boolean"
+          },
+          "connection_state": {
+            "type": "string"
+          },
+          "integration_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "open_conversation_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "personal": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "integration_id",
+          "label",
+          "kind",
+          "personal",
+          "status",
+          "connection_state",
+          "available"
+        ],
+        "type": "object"
+      },
+      "ContactChannelsJson": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ContactChannelJson"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "ContactConversationJson": {
+        "properties": {
+          "channel": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "integration_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_message_at": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "channel",
+          "status",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "ContactDetailJson": {
+        "properties": {
+          "avatar_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "conversations": {
+            "items": {
+              "$ref": "#/components/schemas/ContactConversationJson"
+            },
+            "type": "array"
+          },
+          "details": {},
+          "details_at": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "first_contact_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "type": "string"
+          },
+          "integration_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_contact_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "letter": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "origins": {
+            "items": {
+              "$ref": "#/components/schemas/ContactOriginDetailJson"
+            },
+            "type": "array"
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updated_at": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "letter",
+          "origins",
+          "first_contact_at",
+          "last_contact_at",
+          "updated_at",
+          "conversations"
+        ],
+        "type": "object"
+      },
+      "ContactItemJson": {
+        "properties": {
+          "avatar_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "last_contact_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "letter": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "origins": {
+            "items": {
+              "$ref": "#/components/schemas/ContactOriginJson"
+            },
+            "type": "array"
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "letter",
+          "origins",
+          "last_contact_at"
+        ],
+        "type": "object"
+      },
+      "ContactLetterJson": {
+        "properties": {
+          "count": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "letter": {
+            "type": "string"
+          },
+          "offset": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "letter",
+          "count",
+          "offset"
+        ],
+        "type": "object"
+      },
+      "ContactOriginDetailJson": {
+        "properties": {
+          "first_contact_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "integration_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "last_contact_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "label",
+          "kind",
+          "first_contact_at",
+          "last_contact_at"
+        ],
+        "type": "object"
+      },
+      "ContactOriginJson": {
+        "properties": {
+          "integration_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "ContactSourceJson": {
+        "properties": {
+          "connection_state": {
+            "type": "string"
+          },
+          "integration_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "personal": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "integration_id",
+          "label",
+          "kind",
+          "personal",
+          "status",
+          "connection_state"
+        ],
+        "type": "object"
+      },
+      "ContactSourcesJson": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ContactSourceJson"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "ContactSyncAcceptedJson": {
+        "properties": {
+          "requested": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "requested"
+        ],
+        "type": "object"
+      },
+      "ContactSyncJson": {
+        "properties": {
+          "error_code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hidden": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "last_completed_at": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "state": {
+            "type": "string"
+          },
+          "total": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "state",
+          "total",
+          "hidden"
+        ],
+        "type": "object"
+      },
+      "ContactSyncRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "integration_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "integration_id"
+        ],
+        "type": "object"
+      },
+      "ContactsCapabilityJson": {
+        "description": "State of the contacts feature of the instance.",
+        "properties": {
+          "available": {
+            "description": "True when the instance serves the contacts read and synchronization API.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "available"
+        ],
+        "type": "object"
+      },
+      "ContactsListJson": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ContactItemJson"
+            },
+            "type": "array"
+          },
+          "letters": {
+            "items": {
+              "$ref": "#/components/schemas/ContactLetterJson"
+            },
+            "type": "array"
+          },
+          "sync": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ContactSyncJson"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "total": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "letters"
         ],
         "type": "object"
       },
@@ -607,6 +1062,14 @@
             "description": "The file (image, PDF, Office, OpenDocument, text, audio or video; executables, scripts, SVG and archives are refused). Exactly one `file` field.",
             "format": "binary",
             "type": "string"
+          },
+          "reply_to_message_id": {
+            "description": "Optional id of a message of the same conversation that this file replies to.",
+            "maxLength": 64,
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -1114,6 +1577,59 @@
         ],
         "type": "object"
       },
+      "EffectiveModelJson": {
+        "description": "Effective model settings of the instance, with the origin and read-only flag of each field.",
+        "properties": {
+          "has_key": {
+            "description": "True when an environment key or a saved key exists; never the value, a prefix or a mask.",
+            "type": "boolean"
+          },
+          "key_read_only": {
+            "description": "True when the key comes from the environment variable named by `llm.key_env`.",
+            "type": "boolean"
+          },
+          "key_source": {
+            "$ref": "#/components/schemas/ModelSourceJson",
+            "description": "Origin of the key: default, saved, file or environment."
+          },
+          "model": {
+            "description": "Model name in effect.",
+            "type": "string"
+          },
+          "model_read_only": {
+            "description": "True when `model` comes from poph.toml or an environment variable.",
+            "type": "boolean"
+          },
+          "model_source": {
+            "$ref": "#/components/schemas/ModelSourceJson",
+            "description": "Origin of `model`: default, saved, file or environment."
+          },
+          "url_base": {
+            "description": "Provider base address in effect.",
+            "type": "string"
+          },
+          "url_base_read_only": {
+            "description": "True when `url_base` comes from poph.toml or an environment variable.",
+            "type": "boolean"
+          },
+          "url_base_source": {
+            "$ref": "#/components/schemas/ModelSourceJson",
+            "description": "Origin of `url_base`: default, saved, file or environment."
+          }
+        },
+        "required": [
+          "url_base",
+          "model",
+          "has_key",
+          "url_base_source",
+          "model_source",
+          "key_source",
+          "url_base_read_only",
+          "model_read_only",
+          "key_read_only"
+        ],
+        "type": "object"
+      },
       "EnableDisable": {
         "description": "`PUT …/matrix` body.",
         "properties": {
@@ -1166,6 +1682,43 @@
           "code",
           "message",
           "details"
+        ],
+        "type": "object"
+      },
+      "ExampleOrgJson": {
+        "properties": {
+          "created": {
+            "description": "`true` when this call created the organization; `false` when it already existed and nothing was duplicated.",
+            "type": "boolean"
+          },
+          "index": {
+            "description": "Index report after synchronizing the org: `knowledge_base` and `products` with agents and passage counts.",
+            "type": "object"
+          },
+          "notice": {
+            "description": "Warning when the embedding model is unavailable and the index did not become ready; `null` when the index is ready.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "org": {
+            "$ref": "#/components/schemas/OrgJson",
+            "description": "Organization that was created or that already existed, in the same shape as the org responses."
+          },
+          "suggested_questions": {
+            "description": "The three suggested questions, in order: one answered by an article, one by a product and one that asks for a human handoff.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "org",
+          "created",
+          "suggested_questions",
+          "index"
         ],
         "type": "object"
       },
@@ -2737,6 +3290,14 @@
             "minLength": 1,
             "type": "string"
           },
+          "reply_to_message_id": {
+            "description": "Message id of the same conversation that this message replies to.",
+            "maxLength": 64,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "text": {
             "maxLength": 16384,
             "minLength": 1,
@@ -2746,6 +3307,56 @@
         "required": [
           "text",
           "client_message_id"
+        ],
+        "type": "object"
+      },
+      "InstanceModelJson": {
+        "description": "Effective instance model settings and reload state. The key value is never part of this response.",
+        "properties": {
+          "effective": {
+            "$ref": "#/components/schemas/EffectiveModelJson",
+            "description": "Effective values, origins and read-only flags."
+          },
+          "reload": {
+            "$ref": "#/components/schemas/InstanceReloadJson",
+            "description": "State of the in-process reload."
+          },
+          "saved": {
+            "$ref": "#/components/schemas/SavedModelJson",
+            "description": "Saved settings (or the pending candidate while applying)."
+          }
+        },
+        "required": [
+          "effective",
+          "saved",
+          "reload"
+        ],
+        "type": "object"
+      },
+      "InstanceReloadJson": {
+        "description": "State of the in-process reload of the managed settings.",
+        "properties": {
+          "generation": {
+            "description": "Generation of the last save, pending reload or finished reload; `0` when idle.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "reason": {
+            "description": "Sanitized reason when the reload was reverted; never a key or provider body.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "description": "`idle`, `applying`, `applied` or `reverted`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "generation"
         ],
         "type": "object"
       },
@@ -2928,6 +3539,14 @@
       },
       "InternalMessageBody": {
         "properties": {
+          "reply_to_message_id": {
+            "description": "Message id of the same internal conversation that this message replies to.",
+            "maxLength": 64,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "text": {
             "maxLength": 16384,
             "minLength": 1,
@@ -4337,6 +4956,107 @@
         ],
         "type": "object"
       },
+      "ModelSettingsBody": {
+        "description": "Body of `PUT /admin/v1/instance/model`.",
+        "properties": {
+          "api_key": {
+            "description": "Provider API key. Omitted or `null` keeps the saved key; an empty or blank string clears the saved key; any other value replaces it. Never returned, logged or audited.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "model": {
+            "description": "Model name. Required; when read-only it must equal the effective value.",
+            "type": "string"
+          },
+          "url_base": {
+            "description": "Provider base address (`http://` or `https://`). Required; when read-only it must equal the effective value.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url_base",
+          "model"
+        ],
+        "type": "object"
+      },
+      "ModelSourceJson": {
+        "description": "Where a field of the effective instance model settings comes from.",
+        "enum": [
+          "default",
+          "saved",
+          "file",
+          "environment"
+        ],
+        "type": "string"
+      },
+      "ModelTestBody": {
+        "description": "Body of `POST /admin/v1/instance/model/test`. Every field is optional; an absent field uses the effective setting.",
+        "properties": {
+          "api_key": {
+            "description": "Candidate API key: absent uses the effective key, an empty or blank string sends no key, any other value is sent as the candidate key. Never returned or logged.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "model": {
+            "description": "Candidate model name; absent uses the effective value.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url_base": {
+            "description": "Candidate provider base address; absent uses the effective value.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "ModelTestJson": {
+        "description": "Result of the provider test, with a stable state code and safe detail; the provider body is never returned.",
+        "properties": {
+          "detail": {
+            "description": "Safe detail about the outcome; never the provider body, the URL or the key.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "http_status": {
+            "description": "HTTP status answered by the provider when one was received; never the provider body.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "message": {
+            "description": "Message in English for the state.",
+            "type": "string"
+          },
+          "state": {
+            "description": "Stable state code: `ok_with_tool`, `ok_without_tool`, `no_connection`, `key_refused`, `model_not_found`, `invalid_configuration`, `provider_error` or `invalid_response`.",
+            "type": "string"
+          },
+          "tool_called": {
+            "description": "True when the model answered with a tool call.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "state",
+          "message",
+          "tool_called"
+        ],
+        "type": "object"
+      },
       "NodeCountJson": {
         "properties": {
           "count": {
@@ -4976,6 +5696,29 @@
         ],
         "type": "object"
       },
+      "SavedModelJson": {
+        "description": "Saved model settings of `managed.json`, including the pending candidate while a reload is applying.",
+        "properties": {
+          "has_key": {
+            "description": "True when a saved key exists; never the value.",
+            "type": "boolean"
+          },
+          "model": {
+            "description": "Saved model name; empty when nothing is saved.",
+            "type": "string"
+          },
+          "url_base": {
+            "description": "Saved provider base address; empty when nothing is saved.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url_base",
+          "model",
+          "has_key"
+        ],
+        "type": "object"
+      },
       "ScriptData": {
         "additionalProperties": false,
         "description": "Body with a script: `validate` and `format`.",
@@ -5174,6 +5917,29 @@
         ],
         "type": "object"
       },
+      "StartConversationBody": {
+        "additionalProperties": false,
+        "properties": {
+          "client_message_id": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "integration_id": {
+            "type": "string"
+          },
+          "text": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "integration_id",
+          "text",
+          "client_message_id"
+        ],
+        "type": "object"
+      },
       "StartData": {
         "description": "Body of `POST …/flow-runs`: the flow to open and the key that makes the opening repeatable.",
         "properties": {
@@ -5187,6 +5953,21 @@
         "required": [
           "flow_id",
           "idempotency_key"
+        ],
+        "type": "object"
+      },
+      "StartedConversationJson": {
+        "properties": {
+          "conversation_id": {
+            "type": "string"
+          },
+          "message_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "conversation_id",
+          "message_id"
         ],
         "type": "object"
       },
@@ -5807,6 +6588,232 @@
         ]
       }
     },
+    "/admin/v1/instance/model": {
+      "get": {
+        "operationId": "instance_model_show",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceModelJson"
+                }
+              }
+            },
+            "description": "Effective instance model settings, sources, read-only flags and reload state"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Org token or insufficient level (requires a platform identity)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server not running in managed mode (`managed_mode_required`)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "`GET /admin/v1/instance/model` — effective model settings of the instance, origin and read-only flags per field, whether a key exists (never its value) and the reload state. Requires a platform identity and managed mode.",
+        "tags": [
+          "instance"
+        ]
+      },
+      "put": {
+        "operationId": "instance_model_update",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelSettingsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceModelJson"
+                }
+              }
+            },
+            "description": "Settings accepted; the response carries the effective view and the reload state (applying until the server finishes reloading)"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid value (validation_error: URL, model, key header)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Org token or insufficient level (requires a platform identity)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Read-only field (`read_only_field`), reload in progress (`reload_in_progress`) or server not in managed mode (`managed_mode_required`)"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Body above 16 KiB"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "`PUT /admin/v1/instance/model` — saves the model settings through the managed settings layer (encrypted key in `managed.json`) and requests the in-process reload. Read-only fields cannot be changed; the key is never returned, logged or audited.",
+        "tags": [
+          "instance"
+        ]
+      }
+    },
+    "/admin/v1/instance/model/test": {
+      "post": {
+        "operationId": "instance_model_test",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModelTestBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ModelTestJson"
+                }
+              }
+            },
+            "description": "Provider test state and safe detail (`ok_with_tool`, `ok_without_tool`, `no_connection`, `key_refused`, `model_not_found`, `invalid_configuration`, `provider_error`, `invalid_response`)"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid JSON body (`invalid_request`)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Org token or insufficient level (requires a platform identity)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Server not running in managed mode (`managed_mode_required`)"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Body above 16 KiB"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "`POST /admin/v1/instance/model/test` — sends one short OpenAI-compatible request with a tool definition to the candidate settings (or the effective settings when the body is empty) and returns a stable state. Internal addresses are allowed; redirects are never followed; the request has a 10 s timeout; the provider error body is never returned.",
+        "tags": [
+          "instance"
+        ]
+      }
+    },
     "/admin/v1/orgs": {
       "get": {
         "operationId": "orgs_list",
@@ -5933,6 +6940,72 @@
           }
         ],
         "summary": "`POST /admin/v1/orgs` (global token only).",
+        "tags": [
+          "orgs"
+        ]
+      }
+    },
+    "/admin/v1/orgs/example": {
+      "post": {
+        "operationId": "orgs_create_example",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExampleOrgJson"
+                }
+              }
+            },
+            "description": "Example organization already existed; nothing was created again"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExampleOrgJson"
+                }
+              }
+            },
+            "description": "Example organization created; the index is ready when the embedding model is installed"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Org token does not create the example org"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Another org already uses the example slug or one of the example ids"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "`POST /admin/v1/orgs/example` (global token only): creates the fictional example store through the same\nimport mechanism as the org backup, with the index ready when the embedding model is available. A repeated\ncall returns the existing example org (`200`) without duplicating anything; the creation answers `201`.",
         "tags": [
           "orgs"
         ]
@@ -11572,6 +12645,569 @@
         ]
       }
     },
+    "/admin/v1/orgs/{org_id}/contacts": {
+      "get": {
+        "operationId": "org_contacts_list",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "integration_id",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactsListJson"
+                }
+              }
+            },
+            "description": "Contacts of the organization or of one visible channel"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid query"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Channel not found or not visible"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "contacts"
+        ]
+      }
+    },
+    "/admin/v1/orgs/{org_id}/contacts/sources": {
+      "get": {
+        "operationId": "org_contact_sources",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactSourcesJson"
+                }
+              }
+            },
+            "description": "Visible channels that declare contacts support"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "contacts"
+        ]
+      }
+    },
+    "/admin/v1/orgs/{org_id}/contacts/sync": {
+      "post": {
+        "operationId": "org_contact_sync_request",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContactSyncRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactSyncAcceptedJson"
+                }
+              }
+            },
+            "description": "Synchronization requested"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid body"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Read level cannot request synchronization"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Channel not found or not visible"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "contacts"
+        ]
+      }
+    },
+    "/admin/v1/orgs/{org_id}/contacts/{contact_id}": {
+      "get": {
+        "operationId": "org_contact_detail",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "contact_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactDetailJson"
+                }
+              }
+            },
+            "description": "Contact detail with visible origins and up to five recent conversations"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Contact not found or not visible"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "contacts"
+        ]
+      }
+    },
+    "/admin/v1/orgs/{org_id}/contacts/{contact_id}/avatar": {
+      "get": {
+        "operationId": "org_contact_avatar",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "contact_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "v",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "required": false,
+            "schema": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/*": {
+                "schema": {
+                  "items": {
+                    "format": "int32",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Avatar image bytes with the detected image Content-Type"
+          },
+          "304": {
+            "description": "Avatar not modified: the ETag matches If-None-Match"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Contact or origin not visible, or the avatar is unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "contacts"
+        ]
+      }
+    },
+    "/admin/v1/orgs/{org_id}/contacts/{contact_id}/channels": {
+      "get": {
+        "operationId": "org_contact_channels",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "contact_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactChannelsJson"
+                }
+              }
+            },
+            "description": "Channels that can start a conversation with the contact, with connection state, visible open conversation and the blocking reason"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Contact not found or not visible"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "contacts"
+        ]
+      }
+    },
+    "/admin/v1/orgs/{org_id}/contacts/{contact_id}/conversations": {
+      "post": {
+        "operationId": "org_contact_conversation_start",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "contact_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartConversationBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartedConversationJson"
+                }
+              }
+            },
+            "description": "Identical repetition of `client_message_id`"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StartedConversationJson"
+                }
+              }
+            },
+            "description": "Conversation, case and first message created, or the closed conversation reopened"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid body, empty text or malformed field"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Read level cannot start a conversation"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Contact or channel not found or not visible"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Open conversation (`conversation_exists`), disconnected channel (`channel_disconnected`), number without WhatsApp (`not_on_channel`), channel unable to reach the contact (`not_compatible`) or repeated key with another content (`idempotency_conflict`)"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Number verification failed (`channel_check_failed`)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "contacts"
+        ]
+      }
+    },
+    "/admin/v1/orgs/{org_id}/contacts/{contact_id}/refresh": {
+      "post": {
+        "operationId": "org_contact_refresh",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "contact_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContactDetailJson"
+                }
+              }
+            },
+            "description": "Stored contact detail, refreshed from the channel profile when due and within the per-channel limits"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Read level cannot refresh contact details"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Contact not found or not visible"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "contacts"
+        ]
+      }
+    },
     "/admin/v1/orgs/{org_id}/conversations": {
       "get": {
         "operationId": "conversations_list",
@@ -12276,6 +13912,14 @@
                     "description": "The file (image, PDF, Office, OpenDocument, text, audio or video; executables, scripts, SVG and archives are refused). Exactly one `file` field.",
                     "format": "binary",
                     "type": "string"
+                  },
+                  "reply_to_message_id": {
+                    "description": "Optional id of a message of the same conversation that this file replies to.",
+                    "maxLength": 64,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   }
                 },
                 "required": [
@@ -12313,7 +13957,7 @@
                 }
               }
             },
-            "description": "Invalid multipart body, missing or empty `file`, or invalid `client_message_id` or `caption`"
+            "description": "Invalid multipart body, missing or empty `file`, or invalid `client_message_id`, `caption` or `reply_to_message_id`"
           },
           "403": {
             "content": {
@@ -12333,7 +13977,7 @@
                 }
               }
             },
-            "description": "Conversation not found in the org or not visible"
+            "description": "Conversation not found in the org or not visible, or reply target not in this conversation (`reply_target_not_found`)"
           },
           "409": {
             "content": {
@@ -12343,7 +13987,7 @@
                 }
               }
             },
-            "description": "Conversation closed and not reopenable (internal, assistant or a non-eligible channel) (`conversation_closed`), channel without files (`files_not_supported`) or repeated key with another content (`idempotency_conflict`)"
+            "description": "Conversation closed and not reopenable (`conversation_closed`), channel without files (`files_not_supported`), repeated key with another content (`idempotency_conflict`) or reply not supported (`reply_not_supported`)"
           },
           "413": {
             "content": {
@@ -12562,7 +14206,7 @@
                 }
               }
             },
-            "description": "Invalid body, empty text or malformed attachment id"
+            "description": "Invalid body, empty text, malformed attachment id or malformed `reply_to_message_id`"
           },
           "404": {
             "content": {
@@ -12572,7 +14216,7 @@
                 }
               }
             },
-            "description": "Conversation not found in the org"
+            "description": "Conversation not found in the org or reply target not in this conversation (`reply_target_not_found`)"
           },
           "409": {
             "content": {
@@ -12582,7 +14226,7 @@
                 }
               }
             },
-            "description": "Conversation closed and not reopenable (internal, assistant or a non-eligible channel) (`conversation_closed`) or repeated key with another content (`idempotency_conflict`)"
+            "description": "Conversation closed and not reopenable (`conversation_closed`), repeated key with another content (`idempotency_conflict`), or reply not supported (`reply_not_supported`)"
           }
         },
         "security": [
@@ -16616,6 +18260,14 @@
                     "description": "The file (image, PDF, Office, OpenDocument, text, audio or video; executables, scripts, SVG and archives are refused). Exactly one `file` field.",
                     "format": "binary",
                     "type": "string"
+                  },
+                  "reply_to_message_id": {
+                    "description": "Optional id of a message of the same conversation that this file replies to.",
+                    "maxLength": 64,
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   }
                 },
                 "required": [
@@ -16645,7 +18297,7 @@
                 }
               }
             },
-            "description": "Invalid multipart body, missing or empty `file`, or invalid `client_message_id` or `caption`"
+            "description": "Invalid multipart body, missing or empty `file`, or invalid `client_message_id`, `caption` or `reply_to_message_id`"
           },
           "403": {
             "content": {
@@ -16665,7 +18317,17 @@
                 }
               }
             },
-            "description": "Conversation outside the org or of another actor"
+            "description": "Conversation outside the org or of another actor, or reply target not in this conversation (`reply_target_not_found`)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Reply not supported (`reply_not_supported`)"
           },
           "413": {
             "content": {
@@ -16876,7 +18538,7 @@
                 }
               }
             },
-            "description": "Invalid body or empty text"
+            "description": "Invalid body, empty text or malformed `reply_to_message_id`"
           },
           "404": {
             "content": {
@@ -16886,7 +18548,17 @@
                 }
               }
             },
-            "description": "Conversation outside the org or of another actor"
+            "description": "Conversation outside the org or of another actor, or reply target not in this conversation (`reply_target_not_found`)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Reply not supported (`reply_not_supported`)"
           }
         },
         "security": [
@@ -20146,8 +21818,16 @@
       "name": "backup"
     },
     {
+      "description": "Contacts of the organization and of each channel",
+      "name": "contacts"
+    },
+    {
       "description": "Static routing between instances (cluster.toml)",
       "name": "cluster"
+    },
+    {
+      "description": "Instance model settings and provider test (managed mode)",
+      "name": "instance"
     },
     {
       "description": "Matrix module: state per org and spaces per department",

@@ -10,6 +10,7 @@
       "name": "Contracts Ltd"
     },
     "with_conversations": false,
+    "personal_contacts_omitted": 0,
     "org": {
       "id": "<uuid>",
       "name": "Contracts Ltd",

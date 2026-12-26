@@ -49,7 +49,8 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
                 .with_query(["limit", "cursor"]),
         )
         .with_shaping(ShapingHints::pagination("cursor", "next_cursor"))
-        .with_untrusted_fields(["text", "author_name", "display_name", "title"]),
+        .without_fields(["thumbnail"])
+        .with_untrusted_fields(["text", "author_name", "display_name", "title", "reply"]),
         ToolSpec::new(
             "internal_message_send",
             "Send internal message",
@@ -62,9 +63,10 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
         .with_args(
             ArgMapping::new()
                 .with_path(["org_id", "conversation_id"])
-                .with_body(["text"]),
+                .with_body(["text", "reply_to_message_id"]),
         )
-        .with_untrusted_fields(["text", "author_name"]),
+        .without_fields(["thumbnail"])
+        .with_untrusted_fields(["text", "author_name", "reply"]),
         ToolSpec::new(
             "internal_file_send",
             "Send internal file",
@@ -78,9 +80,10 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
             ArgMapping::new()
                 .with_path(["org_id", "conversation_id"])
                 .with_upload([UploadArg::new("file", "file")])
-                .with_body(["client_message_id", "caption"]),
+                .with_body(["client_message_id", "caption", "reply_to_message_id"]),
         )
-        .with_untrusted_fields(["text", "author_name"]),
+        .without_fields(["thumbnail"])
+        .with_untrusted_fields(["text", "author_name", "reply"]),
         ToolSpec::new(
             "internal_conversation_mark_read",
             "Mark internal conversation read",

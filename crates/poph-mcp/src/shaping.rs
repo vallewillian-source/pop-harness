@@ -396,6 +396,9 @@ fn shape_image_json(
     if format == ResponseFormat::Concise && !spec.concise_fields.is_empty() {
         shaped = strip_fields(shaped, &spec.concise_fields);
     }
+    if !spec.shaping.omitted_fields.is_empty() {
+        shaped = strip_fields(shaped, &spec.shaping.omitted_fields);
+    }
     let note =
         spec.shaping.image_note.as_deref().unwrap_or(
             "The image content is short-lived; use it now and do not store or share it.",
@@ -485,6 +488,11 @@ pub fn shape_json(
         strip_fields(value, &spec.concise_fields)
     } else {
         value
+    };
+    let shaped = if spec.shaping.omitted_fields.is_empty() {
+        shaped
+    } else {
+        strip_fields(shaped, &spec.shaping.omitted_fields)
     };
     let fenced = fence_value(&shaped, &spec.untrusted_fields, None);
     let serialized = serde_json::to_string_pretty(&fenced).unwrap_or_else(|_| "null".to_string());

@@ -416,6 +416,7 @@ pub struct ShapingHints {
     pub image_field: Option<String>,
     pub image_note: Option<String>,
     pub redact_sensitive: bool,
+    pub omitted_fields: Vec<String>,
 }
 
 impl ShapingHints {
@@ -439,6 +440,15 @@ impl ShapingHints {
 
     pub fn with_sensitive_redaction(mut self) -> Self {
         self.redact_sensitive = true;
+        self
+    }
+
+    pub fn without_fields<I, S>(mut self, fields: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        self.omitted_fields = fields.into_iter().map(Into::into).collect();
         self
     }
 }
@@ -509,6 +519,15 @@ impl ToolSpec {
 
     pub fn with_shaping(mut self, shaping: ShapingHints) -> Self {
         self.shaping = shaping;
+        self
+    }
+
+    pub fn without_fields<I, S>(mut self, fields: I) -> Self
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<String>,
+    {
+        self.shaping = self.shaping.without_fields(fields);
         self
     }
 
