@@ -10,9 +10,10 @@ import {
 } from "@console/contacts/contactFormat";
 import { useAvatarSource } from "@console/hooks/useAvatarSource";
 import { useI18n } from "../../i18n";
-import { IconChevronRight, IconCopy, IconExternalLink } from "../../icons";
+import { IconChevronRight, IconCopy, IconExternalLink, IconMessage } from "../../icons";
 import { radii, spacing, useTheme } from "../../theme";
 import { AppText, Avatar, Button, EmptyState, IconButton, Screen, Skeleton, Surface } from "../../ui";
+import { StartConversationSheet } from "./StartConversationSheet";
 import {
     contactChannelName,
     conversationStatusKey,
@@ -95,6 +96,7 @@ export function ContactDetailsScreen({ orgId, contactId, onBack }: ContactDetail
     const [detail, setDetail] = useState<ContactDetail | null>(null);
     const [loading, setLoading] = useState(true);
     const [reloadToken, setReloadToken] = useState(0);
+    const [startOpen, setStartOpen] = useState(false);
     const [copied, setCopied] = useState(false);
     const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
@@ -209,6 +211,7 @@ export function ContactDetailsScreen({ orgId, contactId, onBack }: ContactDetail
     const phoneFormatted = formatContactPhone(phoneRaw);
 
     return (
+        <>
         <Screen testID="contact-details" onBack={onBack} backLabel={t("contacts.back")}>
             <Surface
                 testID="contact-hero"
@@ -269,6 +272,15 @@ export function ContactDetailsScreen({ orgId, contactId, onBack }: ContactDetail
                         )}
                     </View>
                 </View>
+                <Button
+                    testID="contact-new-conversation"
+                    variant="primary"
+                    icon={<IconMessage size={16} />}
+                    fullWidth
+                    onPress={() => setStartOpen(true)}
+                >
+                    {t("contacts.newConversation")}
+                </Button>
             </Surface>
 
             {hasFields ? (
@@ -483,5 +495,13 @@ export function ContactDetailsScreen({ orgId, contactId, onBack }: ContactDetail
                 })}
             </AppText>
         </Screen>
+        <StartConversationSheet
+            orgId={orgId}
+            contactId={contactId}
+            contactName={detail.name}
+            visible={startOpen}
+            onClose={() => setStartOpen(false)}
+        />
+        </>
     );
 }
