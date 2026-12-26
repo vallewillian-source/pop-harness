@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { clearAvatarCache } from "../../api/avatars";
 import { setToken } from "../../api/client";
+import { resetDrafts } from "../../components/inbox/useDrafts";
 import { clearAttachmentSources } from "../../hooks/useAttachmentSource";
 import { clearPeopleCache } from "../../hooks/usePeople";
 import { ConversationView } from "./ConversationView";
@@ -136,6 +137,7 @@ type ServerOptions = {
     showStatus?: number;
     sendStatus?: number;
     sendErrorCode?: string;
+    sendReply?: unknown;
     sendReopened?: boolean;
     sendConversation?: Record<string, unknown>;
     handbackStatus?: number;
@@ -205,6 +207,7 @@ function install(options: ServerOptions = {}) {
                         author_name: "Marina Souza",
                         text: "Good morning, Ana!",
                         created_at: 1_700_000_400_000,
+                        ...(options.sendReply === undefined ? {} : { reply: options.sendReply }),
                     }),
                     outbox: {
                         id: "out_1",
@@ -1556,5 +1559,297 @@ describe("conversation view via number", () => {
         expect(
             await screen.findByText("WhatsApp · via +55 (21) 97390-0086"),
         ).toBeInTheDocument();
+    });
+});
+
+describe("conversation view replies", () => {
+    const replyTargetMessage = message({
+        id: "msg_1",
+        can_reply: true,
+    });
+
+    const incomingOnly = [
+        replyTargetMessage,
+        message({
+            id: "msg_2",
+            direction: "out",
+            role: "assistant",
+            origin: "human",
+            author_name: "Marina Souza",
+            text: "I can help with the appointment.",
+            created_at: 1_700_000_300_000,
+            can_reply: true,
+        }),
+    ];
+
+    const linkedReply = {
+        message_id: "msg_1",
+        state: "linked",
+        author: {
+            kind: "contact",
+            id: null,
+            name: "Ana Paula",
+            participant_number: null,
+        },
+        kind: "text",
+        text: "What does the check-up cost?",
+        duration_ms: null,
+        file_name: null,
+        protected: false,
+        thumbnail: null,
+        delivery: null,
+    };
+
+    beforeEach(() => {
+        resetDrafts();
+    });
+
+    async function chooseReply(messageId: string): Promise<void> {
+        const row = document.querySelector(
+            `[data-message-id="${messageId}"]`,
+        ) as HTMLElement | null;
+        if (row === null) throw new Error("message row not found");
+        await userEvent.setup().click(
+            within(row).getByRole("button", { name: "More message actions" }),
+        );
+        await userEvent.setup().click(
+            await screen.findByRole("menuitem", { name: "Reply" }),
+        );
+    }
+
+    it("sends the citation on the text route and shows the returned quote", async () => {
+        const user = userEvent.setup();
+        const server = install({
+            messages: incomingOnly,
+            sendReply: linkedReply,
+        });
+        build();
+
+        await screen.findByRole("heading", { level: 1, name: "Ana Paula" });
+        await screen.findByText("What does the check-up cost?");
+        await chooseReply("msg_1");
+
+        expect(
+            screen.getByRole("group", { name: "Replying to Ana Paula" }),
+        ).toBeInTheDocument();
+        expect(screen.getByText("Esc cancels the reply")).toBeInTheDocument();
+        const field = screen.getByRole("textbox", {
+            name: "Message to the customer",
+        });
+        await waitFor(() => expect(field).toHaveFocus());
+        await user.type(field, "Good morning, Ana!");
+        await user.click(screen.getByRole("button", { name: "Send" }));
+
+        await waitFor(() =>
+            expect(
+                server.callsFor("POST", `/conversations/${CONVERSATION}/messages`),
+            ).toHaveLength(1),
+        );
+        const [call] = server.callsFor(
+            "POST",
+            `/conversations/${CONVERSATION}/messages`,
+        );
+        expect(call?.body).toMatchObject({
+            text: "Good morning, Ana!",
+            reply_to_message_id: "msg_1",
+        });
+        await waitFor(() => expect(field).toHaveValue(""));
+        expect(
+            screen.queryByRole("group", { name: "Replying to Ana Paula" }),
+        ).toBeNull();
+        const sent = document.querySelector(
+            '[data-message-id="msg_9"]',
+        ) as HTMLElement | null;
+        expect(sent).not.toBeNull();
+        expect(sent?.querySelector(".poph-reply-quote")).not.toBeNull();
+        expect(within(sent as HTMLElement).getByText("What does the check-up cost?", { exact: false })).toBeInTheDocument();
+    });
+
+    it("sends the citation on the file route and clears the banner", async () => {
+        class FakeUploadXHR {
+            static instances: FakeUploadXHR[] = [];
+            static responseBody: unknown = null;
+            method = "";
+            url = "";
+            headers: Record<string, string> = {};
+            body: unknown = null;
+            status = 0;
+            responseText = "";
+            upload: { onprogress: ((event: ProgressEvent) => void) | null } = {
+                onprogress: null,
+            };
+            onload: (() => void) | null = null;
+            onerror: (() => void) | null = null;
+            onabort: (() => void) | null = null;
+            ontimeout: (() => void) | null = null;
+
+            constructor() {
+                FakeUploadXHR.instances.push(this);
+            }
+
+            open(method: string, url: string): void {
+                this.method = method;
+                this.url = url;
+            }
+
+            setRequestHeader(name: string, value: string): void {
+                this.headers[name.toLowerCase()] = value;
+            }
+
+            send(body: unknown): void {
+                this.body = body;
+                queueMicrotask(() => {
+                    this.status = 201;
+                    this.responseText = JSON.stringify(FakeUploadXHR.responseBody);
+                    this.onload?.();
+                });
+            }
+
+            abort(): void {
+                this.onabort?.();
+            }
+        }
+        const user = userEvent.setup();
+        const server = install({ messages: incomingOnly });
+        server.respond("GET", `/conversations/${CONVERSATION}/attachments/att_reply_file`, {
+            status: 200,
+            text: "pdf-bytes",
+            headers: { "content-type": "application/pdf" },
+        });
+        vi.stubGlobal("XMLHttpRequest", FakeUploadXHR);
+        FakeUploadXHR.instances = [];
+        FakeUploadXHR.responseBody = {
+            message: message({
+                id: "msg_file",
+                direction: "out",
+                role: "assistant",
+                origin: "human",
+                author_name: "Marina Souza",
+                text: "Caption",
+                attachments: [
+                    {
+                        id: "att_reply_file",
+                        name: "sheet.pdf",
+                        mime: "application/pdf",
+                        size_bytes: 7,
+                        url: null,
+                    },
+                ],
+                created_at: 1_700_000_500_000,
+                reply: linkedReply,
+            }),
+            outbox: {
+                id: "out_2",
+                turn_id: "turn_1",
+                kind: "file",
+                state: "pending",
+                created_at: 1_700_000_500_000,
+            },
+            conversation: conversation(),
+            transferred: false,
+            repeated: false,
+        };
+        const { container } = build();
+
+        await screen.findByRole("heading", { level: 1, name: "Ana Paula" });
+        await screen.findByText("What does the check-up cost?");
+        await chooseReply("msg_1");
+        const field = screen.getByRole("textbox", {
+            name: "Message to the customer",
+        });
+        await user.type(field, "Caption");
+        const input = container.querySelector(
+            '.poph-conv-composer input[type="file"]',
+        ) as HTMLInputElement;
+        if (input === null) throw new Error("file input not rendered");
+        await user.upload(
+            input,
+            new File(["content"], "sheet.pdf", { type: "application/pdf" }),
+        );
+        await user.click(screen.getByRole("button", { name: "Send" }));
+
+        await waitFor(() => expect(FakeUploadXHR.instances).toHaveLength(1));
+        const form = FakeUploadXHR.instances[0]?.body as FormData;
+        expect(form.get("reply_to_message_id")).toBe("msg_1");
+        expect(form.get("caption")).toBe("Caption");
+        await waitFor(() =>
+            expect(
+                screen.queryByRole("group", { name: "Replying to Ana Paula" }),
+            ).toBeNull(),
+        );
+        await waitFor(() => expect(field).toHaveValue(""));
+    });
+
+    it("uses Alt+R for the focused message or the last received one from the field", async () => {
+        install({ messages: incomingOnly });
+        build();
+
+        await screen.findByRole("heading", { level: 1, name: "Ana Paula" });
+        await screen.findByText("What does the check-up cost?");
+        const field = screen.getByRole("textbox", {
+            name: "Message to the customer",
+        });
+        field.focus();
+        fireEvent.keyDown(field, { key: "r", code: "KeyR", altKey: true });
+
+        expect(
+            screen.getByRole("group", { name: "Replying to Ana Paula" }),
+        ).toBeInTheDocument();
+        expect(
+            within(screen.getByRole("group", { name: "Replying to Ana Paula" })).getByText(
+                "What does the check-up cost?",
+                { exact: false },
+            ),
+        ).toBeInTheDocument();
+        await userEvent
+            .setup()
+            .click(screen.getByRole("button", { name: "Cancel reply" }));
+
+        const row = document.querySelector(
+            '[data-message-id="msg_2"]',
+        ) as HTMLElement | null;
+        if (row === null) throw new Error("message row not found");
+        row.focus();
+        fireEvent.keyDown(row, { key: "r", code: "KeyR", altKey: true });
+        expect(
+            screen.getByRole("group", { name: "Replying to Marina Souza" }),
+        ).toBeInTheDocument();
+        expect(
+            within(
+                screen.getByRole("group", { name: "Replying to Marina Souza" }),
+            ).getByText("I can help with the appointment.", { exact: false }),
+        ).toBeInTheDocument();
+    });
+
+    it("drops the banner, keeps the text and warns when the reply target is gone", async () => {
+        const user = userEvent.setup();
+        const server = install({
+            messages: incomingOnly,
+            sendStatus: 404,
+            sendErrorCode: "reply_target_not_found",
+        });
+        build();
+
+        await screen.findByRole("heading", { level: 1, name: "Ana Paula" });
+        await screen.findByText("What does the check-up cost?");
+        await chooseReply("msg_1");
+        const field = screen.getByRole("textbox", {
+            name: "Message to the customer",
+        });
+        await user.type(field, "Still here");
+        await user.click(screen.getByRole("button", { name: "Send" }));
+
+        expect(
+            await screen.findByText(
+                "The message you were replying to no longer exists.",
+            ),
+        ).toBeInTheDocument();
+        expect(
+            screen.queryByRole("group", { name: "Replying to Ana Paula" }),
+        ).toBeNull();
+        expect(field).toHaveValue("Still here");
+        expect(
+            server.callsFor("POST", `/conversations/${CONVERSATION}/messages`),
+        ).toHaveLength(1);
     });
 });

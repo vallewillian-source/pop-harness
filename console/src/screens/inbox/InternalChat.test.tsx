@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { InternalChat } from "./InternalChat";
 import { InboxWorkspace, InboxWorkspaceEmpty } from "./InboxWorkspace";
 import { InternalInboxProvider } from "../../components/inbox/internalInbox";
-import { FakeServer } from "../../testing/server";
+import { resetDrafts } from "../../components/inbox/useDrafts";
+import { FakeServer, type Call } from "../../testing/server";
 import { setToken } from "../../api/client";
 import { clearAttachmentSources } from "../../hooks/useAttachmentSource";
 import { audioSession } from "../../media/audioSession";
@@ -234,26 +235,39 @@ function heldStream(): ReadableStream<Uint8Array> {
 function server(options: {
     page?: unknown;
     directMessages?: InternalMessage[];
+    directMessagesFor?: (call: Call) => { items: InternalMessage[]; next_cursor: string | null };
     groupMessages?: InternalMessage[];
     stream?: ReadableStream<Uint8Array>;
     listStatus?: number;
     members?: unknown;
+    sentMessage?: (body: unknown) => InternalMessage;
 } = {}) {
     const direct = options.directMessages ?? DIRECT_MESSAGES;
     const group = options.groupMessages ?? GROUP_MESSAGES;
     const fake = new FakeServer()
-        .respond("GET", "conv_d/messages", { status: 200, body: { items: direct, next_cursor: null } })
-        .respond("GET", "conv_g/messages", { status: 200, body: { items: group, next_cursor: null } })
-        .respond("POST", "/messages", (call) => ({
-            status: 201,
-            body: message({
-                id: "msg_sent",
-                author_id: "user:me",
-                author_name: "Marina Souza",
-                text: String((call.body as { text?: string }).text ?? ""),
-                created_at: NOW + 10,
-            }),
+        .respond("GET", "conv_d/messages", (call) => ({
+            status: 200,
+            body:
+                options.directMessagesFor !== undefined
+                    ? options.directMessagesFor(call)
+                    : { items: direct, next_cursor: null },
         }))
+        .respond("GET", "conv_g/messages", { status: 200, body: { items: group, next_cursor: null } })
+        .respond("POST", "/messages", (call) => {
+            if (options.sentMessage !== undefined) {
+                return { status: 201, body: options.sentMessage(call.body) };
+            }
+            return {
+                status: 201,
+                body: message({
+                    id: "msg_sent",
+                    author_id: "user:me",
+                    author_name: "Marina Souza",
+                    text: String((call.body as { text?: string }).text ?? ""),
+                    created_at: NOW + 10,
+                }),
+            };
+        })
         .respond("POST", "/read", {
             status: 200,
             body: {
@@ -360,6 +374,7 @@ function confirmButton(name: string): HTMLElement {
 
 beforeEach(() => {
     sessionState.canWrite = true;
+    resetDrafts();
     vi.stubGlobal("scrollTo", vi.fn());
     vi.stubGlobal("matchMedia", (query: string) => ({
         matches: false,
@@ -1068,4 +1083,467 @@ describe("internal chat audio conversation switch", () => {
         expect(pauseCalls).toBeGreaterThan(0);
         clearAttachmentSources();
     }, 15_000);
+});
+
+describe("internal chat replies", () => {
+    const replyFixture = {
+        message_id: "msg_1",
+        state: "linked",
+        author: {
+            kind: "member",
+            id: "user:leo",
+            name: "Leo Mendes",
+            participant_number: null,
+        },
+        kind: "text",
+        text: "Can you cover the 16h shift?",
+        duration_ms: null,
+        file_name: null,
+        protected: false,
+        thumbnail: null,
+        delivery: null,
+    };
+
+    const colleagueMessage = message({
+        id: "msg_1",
+        author_id: "user:leo",
+        author_name: "Leo Mendes",
+        text: "Can you cover the 16h shift?",
+        can_reply: true,
+    });
+
+    const ownMessage = message({
+        id: "msg_2",
+        author_id: "user:me",
+        author_name: "Marina Souza",
+        text: "Yes, I can.",
+        created_at: NOW + 2,
+        can_reply: true,
+        reply: replyFixture,
+    });
+
+    async function chooseReply(messageId: string): Promise<void> {
+        const row = document.querySelector(
+            `[data-message-id="${messageId}"]`,
+        ) as HTMLElement | null;
+        if (row === null) throw new Error("internal message not rendered");
+        await userEvent.setup().click(
+            within(row).getByRole("button", { name: "More message actions" }),
+        );
+        await userEvent.setup().click(
+            await screen.findByRole("menuitem", { name: "Reply" }),
+        );
+    }
+
+    it("shows the quote, offers Reply and Copy text without reacting and sends the citation", async () => {
+        const user = userEvent.setup();
+        const fake = server({
+            directMessages: [colleagueMessage, ownMessage],
+            sentMessage: (body) =>
+                message({
+                    id: "msg_sent",
+                    author_id: "user:me",
+                    author_name: "Marina Souza",
+                    text: String((body as { text?: string }).text ?? ""),
+                    created_at: NOW + 10,
+                    can_reply: true,
+                    reply: replyFixture,
+                }),
+        });
+        build("/orgs/org_1/inbox/internal/conv_d");
+
+        await threadText("Yes, I can.");
+        expect(document.querySelector(".poph-reply-quote")).not.toBeNull();
+        expect(document.querySelector(".poph-reaction-trigger")).toBeNull();
+
+        const row = document.querySelector(
+            '[data-message-id="msg_1"]',
+        ) as HTMLElement | null;
+        if (row === null) throw new Error("internal message not rendered");
+        await user.click(
+            within(row).getByRole("button", { name: "More message actions" }),
+        );
+        const menu = await screen.findByRole("menu");
+        expect(within(menu).getByRole("menuitem", { name: "Reply" })).toBeInTheDocument();
+        expect(within(menu).getByRole("menuitem", { name: "Copy text" })).toBeInTheDocument();
+        expect(within(menu).queryByRole("menuitem", { name: "React" })).toBeNull();
+        await user.click(within(menu).getByRole("menuitem", { name: "Reply" }));
+
+        expect(
+            screen.getByRole("group", { name: "Replying to Leo Mendes" }),
+        ).toBeInTheDocument();
+        const field = screen.getByRole("textbox", { name: "Internal message" });
+        await waitFor(() => expect(field).toHaveFocus());
+        await user.type(field, "On my way");
+        await user.click(screen.getByRole("button", { name: "Send" }));
+
+        await waitFor(() =>
+            expect(fake.callsFor("POST", "conv_d/messages")).toHaveLength(1),
+        );
+        expect(fake.callsFor("POST", "conv_d/messages")[0]?.body).toEqual({
+            text: "On my way",
+            reply_to_message_id: "msg_1",
+        });
+        expect(await threadText("On my way")).toBeInTheDocument();
+        expect(
+            screen.queryByRole("group", { name: "Replying to Leo Mendes" }),
+        ).toBeNull();
+        expect(field).toHaveValue("");
+    });
+
+    it("offers only Copy text for a read-only internal message", async () => {
+        sessionState.canWrite = false;
+        server({
+            directMessages: [
+                message({
+                    id: "msg_1",
+                    author_id: "user:leo",
+                    author_name: "Leo Mendes",
+                    text: "Can you cover the 16h shift?",
+                    can_reply: false,
+                }),
+            ],
+        });
+        build("/orgs/org_1/inbox/internal/conv_d");
+
+        await threadText("Can you cover the 16h shift?");
+        const row = document.querySelector(
+            '[data-message-id="msg_1"]',
+        ) as HTMLElement | null;
+        if (row === null) throw new Error("internal message not rendered");
+        await userEvent
+            .setup()
+            .click(within(row).getByRole("button", { name: "More message actions" }));
+        const menu = await screen.findByRole("menu");
+        expect(within(menu).getByRole("menuitem", { name: "Copy text" })).toBeInTheDocument();
+        expect(within(menu).queryByRole("menuitem", { name: "Reply" })).toBeNull();
+        expect(within(menu).queryByRole("menuitem", { name: "React" })).toBeNull();
+        expect(document.querySelector(".poph-reaction-trigger")).toBeNull();
+    });
+
+    it("uses Alt+R for the focused message or the last received one from the field", async () => {
+        server({ directMessages: [colleagueMessage, ownMessage] });
+        build("/orgs/org_1/inbox/internal/conv_d");
+
+        await threadText("Yes, I can.");
+        const field = screen.getByRole("textbox", { name: "Internal message" });
+        field.focus();
+        fireEvent.keyDown(field, { key: "r", code: "KeyR", altKey: true });
+
+        expect(
+            screen.getByRole("group", { name: "Replying to Leo Mendes" }),
+        ).toBeInTheDocument();
+        expect(
+            within(screen.getByRole("group", { name: "Replying to Leo Mendes" })).getByText(
+                "Can you cover the 16h shift?",
+                { exact: false },
+            ),
+        ).toBeInTheDocument();
+
+        await userEvent
+            .setup()
+            .click(screen.getByRole("button", { name: "Cancel reply" }));
+        const ownRow = document.querySelector(
+            '[data-message-id="msg_2"]',
+        ) as HTMLElement | null;
+        if (ownRow === null) throw new Error("own message not rendered");
+        ownRow.focus();
+        fireEvent.keyDown(ownRow, { key: "r", code: "KeyR", altKey: true });
+        expect(
+            screen.getByRole("group", { name: "Replying to You" }),
+        ).toBeInTheDocument();
+    });
+
+    it("sends the citation on the internal file route and shows the quote", async () => {
+        class FakeUploadXHR {
+            static instances: FakeUploadXHR[] = [];
+            static responseBody: unknown = null;
+            method = "";
+            url = "";
+            headers: Record<string, string> = {};
+            body: unknown = null;
+            status = 0;
+            responseText = "";
+            upload: { onprogress: ((event: ProgressEvent) => void) | null } = {
+                onprogress: null,
+            };
+            onload: (() => void) | null = null;
+            onerror: (() => void) | null = null;
+            onabort: (() => void) | null = null;
+            ontimeout: (() => void) | null = null;
+
+            constructor() {
+                FakeUploadXHR.instances.push(this);
+            }
+
+            open(method: string, url: string): void {
+                this.method = method;
+                this.url = url;
+            }
+
+            setRequestHeader(name: string, value: string): void {
+                this.headers[name.toLowerCase()] = value;
+            }
+
+            send(body: unknown): void {
+                this.body = body;
+                queueMicrotask(() => {
+                    this.status = 201;
+                    this.responseText = JSON.stringify(FakeUploadXHR.responseBody);
+                    this.onload?.();
+                });
+            }
+
+            abort(): void {
+                this.onabort?.();
+            }
+        }
+        const user = userEvent.setup({ applyAccept: false });
+        setToken("poph_test_token");
+        FakeUploadXHR.instances = [];
+        FakeUploadXHR.responseBody = message({
+            id: "msg_file",
+            conversation_id: "conv_d",
+            author_id: "user:me",
+            author_name: "Marina Souza",
+            text: "Caption for team",
+            attachments: [
+                {
+                    id: "att_1",
+                    name: "sheet.pdf",
+                    mime: "application/pdf",
+                    size_bytes: 7,
+                    url: null,
+                },
+            ],
+            created_at: NOW + 30,
+            can_reply: true,
+            reply: replyFixture,
+        });
+        vi.stubGlobal("XMLHttpRequest", FakeUploadXHR);
+        Object.defineProperty(URL, "createObjectURL", {
+            configurable: true,
+            writable: true,
+            value: vi.fn(() => "blob:internal-reply"),
+        });
+        Object.defineProperty(URL, "revokeObjectURL", {
+            configurable: true,
+            writable: true,
+            value: vi.fn(),
+        });
+        const fake = server({ directMessages: [colleagueMessage] });
+        fake.respond("GET", "/conversations/conv_d/attachments/att_1", {
+            status: 200,
+            text: "pdf-bytes",
+            headers: { "content-type": "application/pdf" },
+        });
+        build("/orgs/org_1/inbox/internal/conv_d");
+
+        await threadText("Can you cover the 16h shift?");
+        await chooseReply("msg_1");
+        const field = screen.getByRole("textbox", { name: "Internal message" });
+        await user.type(field, "Caption for team");
+        const input = document.querySelector(
+            '.poph-internal-conv input[type="file"]',
+        ) as HTMLInputElement | null;
+        if (input === null) throw new Error("internal file input not rendered");
+        await user.upload(
+            input,
+            new File(["content"], "sheet.pdf", { type: "application/pdf" }),
+        );
+        const send = screen.getByRole("button", { name: "Send" });
+        await waitFor(() => expect(send).toBeEnabled());
+        await user.click(send);
+
+        await waitFor(() => expect(FakeUploadXHR.instances).toHaveLength(1));
+        const form = FakeUploadXHR.instances[0]?.body as FormData;
+        expect(form.get("reply_to_message_id")).toBe("msg_1");
+        expect(form.get("caption")).toBe("Caption for team");
+        expect((form.get("file") as File).name).toBe("sheet.pdf");
+        expect(await threadText("Caption for team")).toBeInTheDocument();
+        expect(
+            screen.queryByRole("group", { name: "Replying to Leo Mendes" }),
+        ).toBeNull();
+        await waitFor(() => expect(field).toHaveValue(""));
+    });
+});
+
+describe("internal chat history loading", () => {
+    it("loads every page of a conversation with 201 messages", async () => {
+        const many = Array.from({ length: 201 }, (_, index) =>
+            message({
+                id: `msg_${String(index + 1).padStart(3, "0")}`,
+                author_id: "user:leo",
+                author_name: "Leo Mendes",
+                text: `Message ${index + 1}`,
+                created_at: NOW + index,
+            }),
+        );
+        const fake = server({
+            directMessagesFor: (call) => {
+                const cursor = new URL(call.url, "http://localhost").searchParams.get(
+                    "cursor",
+                );
+                const start =
+                    cursor === null
+                        ? 0
+                        : many.findIndex((item) => item.id === cursor) + 1;
+                const items = many.slice(start, start + 200);
+                return {
+                    items,
+                    next_cursor:
+                        items.length === 200
+                            ? (items[items.length - 1]?.id ?? null)
+                            : null,
+                };
+            },
+        });
+        build("/orgs/org_1/inbox/internal/conv_d");
+
+        expect(await threadText("Message 201")).toBeInTheDocument();
+        expect(fake.callsFor("GET", "conv_d/messages")).toHaveLength(2);
+        await waitFor(() =>
+            expect(
+                fake.callsFor("POST", "conv_d/read")[0]?.body,
+            ).toEqual({ last_read_message_id: "msg_201" }),
+        );
+    });
+
+    it("stops at 2000 messages and keeps the next page for later", async () => {
+        const many = Array.from({ length: 2001 }, (_, index) =>
+            message({
+                id: `msg_${String(index + 1).padStart(4, "0")}`,
+                author_id: "user:leo",
+                author_name: "Leo Mendes",
+                text: `Message ${index + 1}`,
+                created_at: NOW + index,
+            }),
+        );
+        const fake = server({
+            directMessagesFor: (call) => {
+                const cursor = new URL(call.url, "http://localhost").searchParams.get(
+                    "cursor",
+                );
+                const start =
+                    cursor === null
+                        ? 0
+                        : many.findIndex((item) => item.id === cursor) + 1;
+                const items = many.slice(start, start + 200);
+                return {
+                    items,
+                    next_cursor:
+                        items.length === 200
+                            ? (items[items.length - 1]?.id ?? null)
+                            : null,
+                };
+            },
+        });
+        build("/orgs/org_1/inbox/internal/conv_d");
+
+        await waitFor(
+            () =>
+                expect(
+                    document.querySelectorAll(".poph-internal-conv .poph-conv-msg")
+                        .length,
+                ).toBe(2000),
+            { timeout: 20000 },
+        );
+        expect(fake.callsFor("GET", "conv_d/messages")).toHaveLength(10);
+        expect(await threadText("Message 2000")).toBeInTheDocument();
+        expect(await threadText("Message 1")).toBeInTheDocument();
+        expect(document.querySelector('[data-message-id="msg_2001"]')).toBeNull();
+    }, 30000);
+
+    it("keeps a message that arrives while the history pages are loading", async () => {
+        let controller: ReadableStreamDefaultController<Uint8Array> | null = null;
+        const stream = new ReadableStream<Uint8Array>({
+            start(inner) {
+                controller = inner;
+            },
+        });
+        const direct = Array.from({ length: 200 }, (_, index) =>
+            message({
+                id: `msg_${String(index + 1).padStart(3, "0")}`,
+                author_id: "user:leo",
+                author_name: "Leo Mendes",
+                text: `Message ${index + 1}`,
+                created_at: NOW + index,
+            }),
+        );
+        const fake = server({
+            stream,
+            directMessagesFor: (call) => {
+                const cursor = new URL(call.url, "http://localhost").searchParams.get(
+                    "cursor",
+                );
+                const start =
+                    cursor === null
+                        ? 0
+                        : direct.findIndex((item) => item.id === cursor) + 1;
+                const items = direct.slice(start, start + 200);
+                return {
+                    items,
+                    next_cursor:
+                        items.length === 200
+                            ? (items[items.length - 1]?.id ?? null)
+                            : null,
+                };
+            },
+        });
+        const installedFetch = globalThis.fetch;
+        let releasePage: (() => void) | null = null;
+        let held = false;
+        vi.stubGlobal(
+            "fetch",
+            vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+                const url =
+                    typeof input === "string"
+                        ? input
+                        : input instanceof URL
+                          ? input.toString()
+                          : input.url;
+                const method = (init?.method ?? "GET").toUpperCase();
+                if (
+                    !held &&
+                    method === "GET" &&
+                    url.includes("conv_d/messages") &&
+                    url.includes("cursor=msg_200")
+                ) {
+                    held = true;
+                    const captured = installedFetch(input, init);
+                    return new Promise<Response>((resolve) => {
+                        releasePage = () => {
+                            void captured.then((response) => resolve(response));
+                        };
+                    });
+                }
+                return installedFetch(input, init);
+            }),
+        );
+        build("/orgs/org_1/inbox/internal/conv_d");
+
+        await waitFor(() =>
+            expect(document.querySelector(".poph-internal-conv")).not.toBeNull(),
+        );
+        await waitFor(() => expect(releasePage).not.toBeNull());
+        direct.push(
+            message({
+                id: "msg_201",
+                author_id: "user:leo",
+                author_name: "Leo Mendes",
+                text: "Arrived during load",
+                created_at: NOW + 201,
+            }),
+        );
+        await act(async () => {
+            controller?.enqueue(messageFrame(9, "conv_d", "msg_201"));
+        });
+        await act(async () => {
+            releasePage?.();
+        });
+
+        expect(await threadText("Message 1")).toBeInTheDocument();
+        expect(await threadText("Arrived during load")).toBeInTheDocument();
+        expect(fake.callsFor("GET", "conv_d/messages")).toHaveLength(3);
+    });
 });

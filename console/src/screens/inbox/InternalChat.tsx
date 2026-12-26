@@ -17,10 +17,12 @@ import { formatTime } from "../../i18n/format";
 import { audioSession } from "../../media/audioSession";
 import type { AttachmentUploadHandler } from "../../components/inbox/AttachmentQueue";
 import { ConversationComposer } from "../../components/inbox/ConversationComposer";
-import { ConversationMessage } from "../../components/inbox/ConversationMessage";
+import { ConversationMessage as ConversationMessageView } from "../../components/inbox/ConversationMessage";
 import { ConversationSkeleton, InboxFeedBanner } from "../../components/inbox/InboxStates";
 import { InternalParticipantsDrawer } from "../../components/inbox/InternalParticipantsDrawer";
 import { useInternalInbox } from "../../components/inbox/internalInbox";
+import { useMessageJump } from "../../components/inbox/message/useMessageJump";
+import { useDraftReply } from "../../components/inbox/useDrafts";
 import {
     actorLabel,
     conversationTitle,
@@ -30,8 +32,16 @@ import {
     type InternalSystemEvent,
 } from "../../components/internal/internalData";
 import { InternalUnavailable } from "../../components/internal/InternalChatStates";
+import { targetFromMessage } from "../../replies/replyTarget";
+import type {
+    MessageReply,
+    ReplyFields,
+    ReplySummaryContext,
+    ReplyTarget,
+} from "../../replies/types";
 import "../../styles/audio-attachment.css";
 import "../../styles/internal.css";
+import "../../styles/inbox-reply.css";
 
 type Entry =
     | { key: string; at: number; kind: "message"; message: InternalMessage }
@@ -56,11 +66,14 @@ function entriesOf(
     });
 }
 
-function asConversationMessage(message: InternalMessage): Message {
+type InternalChatMessage = Message & ReplyFields & { channel?: string | null };
+
+function asConversationMessage(message: InternalMessage): InternalChatMessage {
     return {
         id: message.id,
         org_id: message.org_id,
         conversation_id: message.conversation_id,
+        channel: message.channel,
         direction: "out",
         role: "",
         origin: "human",
@@ -70,6 +83,8 @@ function asConversationMessage(message: InternalMessage): Message {
         attachments: message.attachments ?? null,
         turn_id: null,
         created_at: message.created_at,
+        can_reply: message.can_reply,
+        reply: message.reply ?? null,
     };
 }
 
@@ -114,6 +129,12 @@ export function InternalChat() {
     const selectedId = inbox.selectedId;
     const [openUnread, setOpenUnread] = useState<Record<string, number>>({});
     const [uploaded, setUploaded] = useState<InternalMessage[]>([]);
+    const draftKey = conversation === null ? null : `internal:${conversation.id}`;
+    const { setReply } = useDraftReply(draftKey);
+    const replyContext = useMemo<ReplySummaryContext>(
+        () => ({ currentMemberId: inbox.selfId, isOwnerPersonalLine: false }),
+        [inbox.selfId],
+    );
 
     useEffect(() => {
         if (selectedId === null) return;
@@ -145,6 +166,49 @@ export function InternalChat() {
         return extra.length === 0 ? inbox.messages : [...inbox.messages, ...extra];
     }, [inbox.messages, selectedId, uploaded]);
 
+    useEffect(() => {
+        if (selectedId === null) return;
+        const onKeyDown = (event: globalThis.KeyboardEvent) => {
+            if (!event.altKey || event.ctrlKey || event.metaKey) return;
+            const key = typeof event.key === "string" ? event.key.toLowerCase() : "";
+            if (event.code !== "KeyR" && key !== "r") return;
+            if (event.defaultPrevented) return;
+            const active = document.activeElement as HTMLElement | null;
+            const focusedRow =
+                active !== null && typeof active.closest === "function"
+                    ? active.closest("[data-message-id]")
+                    : null;
+            const focusedId = focusedRow?.getAttribute("data-message-id") ?? null;
+            let chosen: InternalMessage | null = null;
+            if (focusedId !== null) {
+                const focused = allMessages.find((message) => message.id === focusedId) ?? null;
+                if (focused === null || focused.can_reply !== true) return;
+                chosen = focused;
+            } else {
+                for (let index = allMessages.length - 1; index >= 0; index -= 1) {
+                    const candidate = allMessages[index];
+                    if (candidate === undefined) continue;
+                    if (inbox.selfId !== null && candidate.author_id === inbox.selfId) continue;
+                    if (candidate.can_reply !== true) continue;
+                    chosen = candidate;
+                    break;
+                }
+            }
+            if (chosen === null) return;
+            event.preventDefault();
+            const fallback =
+                chosen.author_name?.trim() ??
+                (chosen.author_id === null ? "" : actorLabel(chosen.author_id, inbox.names));
+            setReply(
+                targetFromMessage(asConversationMessage(chosen), {
+                    fallbackAuthorName: fallback,
+                }),
+            );
+        };
+        window.addEventListener("keydown", onKeyDown);
+        return () => window.removeEventListener("keydown", onKeyDown);
+    }, [allMessages, inbox.names, inbox.selfId, selectedId, setReply]);
+
     const uploadFile: AttachmentUploadHandler = async (request) => {
         if (conversation === null) return;
         const message = await uploadInternalConversationFile({
@@ -153,6 +217,9 @@ export function InternalChat() {
             file: request.file,
             clientMessageId: request.clientMessageId,
             caption: request.caption,
+            ...(request.replyToMessageId === undefined
+                ? {}
+                : { replyToMessageId: request.replyToMessageId }),
             onProgress: request.onProgress,
             signal: request.signal,
         });
@@ -285,6 +352,8 @@ export function InternalChat() {
                 loading={inbox.messagesLoading}
                 failed={inbox.messagesFailed}
                 onRetry={inbox.reloadMessages}
+                replyContext={replyContext}
+                onReply={setReply}
             />
 
             <ConversationComposer
@@ -300,6 +369,7 @@ export function InternalChat() {
                 placeholder={t("internal.composerPlaceholder", { name: title })}
                 hint={t("internal.composerHint")}
                 readOnlyHint={t("internal.readOnly")}
+                replyContext={replyContext}
                 draftKey={`internal:${conversation.id}`}
                 channel="internal"
                 onSend={inbox.send}
@@ -337,6 +407,8 @@ function InternalTimeline({
     loading,
     failed,
     onRetry,
+    replyContext,
+    onReply,
 }: {
     messages: InternalMessage[];
     systemEvents: InternalSystemEvent[];
@@ -347,12 +419,15 @@ function InternalTimeline({
     loading: boolean;
     failed: boolean;
     onRetry: () => void;
+    replyContext: ReplySummaryContext;
+    onReply: (target: ReplyTarget) => void;
 }) {
     const { translate: t } = useI18n();
     const scroller = useRef<HTMLDivElement | null>(null);
     const nearBottom = useRef(true);
     const initialised = useRef(false);
     const lastCount = useRef(0);
+    const { jumpTo, notice, activeRef } = useMessageJump(scroller);
 
     useEffect(() => {
         const element = scroller.current;
@@ -368,11 +443,20 @@ function InternalTimeline({
             lastCount.current = entries.length;
             return;
         }
+        if (activeRef.current) {
+            lastCount.current = entries.length;
+            return;
+        }
         if (entries.length > lastCount.current && nearBottom.current) {
             element.scrollTop = element.scrollHeight;
         }
         lastCount.current = entries.length;
-    }, [messages.length, systemEvents.length, entries.length, dividerId]);
+    }, [messages.length, systemEvents.length, entries.length, dividerId, activeRef]);
+
+    const jumpToReply = (reply: MessageReply) => {
+        nearBottom.current = false;
+        jumpTo(reply);
+    };
 
     if (loading && messages.length === 0) {
         return <ConversationSkeleton />;
@@ -413,9 +497,17 @@ function InternalTimeline({
                         dividerId={dividerId}
                         names={names}
                         unread={unread}
+                        replyContext={replyContext}
+                        onReply={onReply}
+                        onJump={jumpToReply}
                     />
                 ))}
             </ol>
+            {notice !== null && (
+                <p className="poph-reply-notice" role="status" aria-live="polite">
+                    {notice}
+                </p>
+            )}
         </div>
     );
 }
@@ -425,11 +517,17 @@ function FragmentEntry({
     dividerId,
     names,
     unread,
+    replyContext,
+    onReply,
+    onJump,
 }: {
     entry: Entry;
     dividerId: string | undefined;
     names: InternalNames;
     unread: number;
+    replyContext: ReplySummaryContext;
+    onReply: (target: ReplyTarget) => void;
+    onJump: (reply: MessageReply) => void;
 }) {
     const { translate: t } = useI18n();
     if (entry.kind === "system") {
@@ -447,7 +545,7 @@ function FragmentEntry({
                     {t("internal.unreadDivider", { count: unread })}
                 </li>
             )}
-            <ConversationMessage
+            <ConversationMessageView
                 message={asConversationMessage(entry.message)}
                 orgId={entry.message.org_id}
                 conversationId={entry.message.conversation_id}
@@ -458,6 +556,10 @@ function FragmentEntry({
                         ? "?"
                         : actorLabel(entry.message.author_id, names)
                 }
+                replyContext={replyContext}
+                onReply={onReply}
+                onJump={onJump}
+                showActions
             />
         </>
     );
