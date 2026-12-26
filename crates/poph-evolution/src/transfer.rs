@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use base64::Engine as _;
 use futures::stream;
-use poph_types::truncate_caption;
+use poph_types::{OutboundReply, truncate_caption};
 use reqwest::header::{CONTENT_LENGTH, HeaderValue};
 use reqwest::{Body, Method};
 use serde_json::Value;
@@ -563,6 +563,21 @@ impl EvolutionClient {
         caption: Option<&str>,
         cap: u64,
     ) -> Result<Option<String>, TransferError> {
+        self.send_media_file_with_quote(number, path, mime, name, caption, cap, None)
+            .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn send_media_file_with_quote(
+        &self,
+        number: &str,
+        path: &Path,
+        mime: &str,
+        name: &str,
+        caption: Option<&str>,
+        cap: u64,
+        reply: Option<&OutboundReply>,
+    ) -> Result<Option<String>, TransferError> {
         let number = number.trim();
         if number.is_empty() {
             return Err(EvolutionError::InvalidConfiguration(
@@ -593,13 +608,24 @@ impl EvolutionClient {
         }
         let mime = normalized_mime(mime);
         let name = normalized_name(name, mime);
+        let quoted_fields = match reply {
+            Some(reply) => Some(self.reply_quoted_multipart_fields(reply, number).await?),
+            None => None,
+        };
         let media_type = outbound_media_type(mime, &name);
         let timeout = self.attachment_transfer_timeout(size);
         let operation = "send_media";
         let _permit = TransferPermit::acquire(&self.0.config.url_base, Some(size)).await;
         let boundary = multipart_boundary();
-        let preamble =
-            multipart_preamble(number, media_type.as_str(), mime, &name, caption, &boundary)?;
+        let preamble = multipart_preamble(
+            number,
+            media_type.as_str(),
+            mime,
+            &name,
+            caption,
+            &boundary,
+            quoted_fields.as_deref().unwrap_or(&[]),
+        )?;
         let epilogue = format!("\r\n--{boundary}--\r\n").into_bytes();
         let total_length = preamble.len() as u64 + size + epilogue.len() as u64;
         let content_type =
@@ -726,6 +752,7 @@ fn multipart_preamble(
     name: &str,
     caption: Option<&str>,
     boundary: &str,
+    quoted_fields: &[(String, String)],
 ) -> Result<Vec<u8>, EvolutionError> {
     let mut head = String::new();
     let mut field = |name: &str, value: &str| {
@@ -736,9 +763,12 @@ fn multipart_preamble(
     field("number", number);
     field("mediatype", media_type);
     field("mimetype", sanitize_header_value(mime).as_str());
-    field("fileName", sanitize_header_value(name).as_str());
+    field("fileName", name);
     if let Some(caption) = caption.filter(|caption| !caption.trim().is_empty()) {
         field("caption", truncate_caption(caption).as_str());
+    }
+    for (name, value) in quoted_fields {
+        field(name, value);
     }
     let file_mime = sanitize_header_value(mime);
     let file_mime = if file_mime.trim().is_empty() {

@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use poph_types::config::MEDIA_DEFAULT_MAX_FILE_BYTES;
-use poph_types::{BaseMetrics, Counter, EvolutionOperationMetrics, Secret};
+use poph_types::{BaseMetrics, Counter, EvolutionOperationMetrics, OutboundReply, Secret};
 use reqwest::header::{CONTENT_TYPE, HeaderMap, HeaderValue};
 use serde_json::{Value, json};
 
@@ -564,6 +564,15 @@ impl EvolutionClient {
         number: &str,
         text: &str,
     ) -> Result<Option<String>, EvolutionError> {
+        self.send_text_with_reply(number, text, None).await
+    }
+
+    pub async fn send_text_with_reply(
+        &self,
+        number: &str,
+        text: &str,
+        reply: Option<&OutboundReply>,
+    ) -> Result<Option<String>, EvolutionError> {
         let number = number.trim();
         if number.is_empty() {
             return Err(EvolutionError::InvalidConfiguration(
@@ -576,18 +585,50 @@ impl EvolutionClient {
                 "empty text send".to_owned(),
             ));
         }
+        let mut payload = json!({"number": number, "text": body});
+        if let Some(reply) = reply {
+            payload["quoted"] = self.reply_quoted_json(reply, number).await?;
+        }
         let path = format!("/message/sendText/{}", self.0.config.instance);
         let response = self
             .request(
                 reqwest::Method::POST,
                 &path,
-                Some(json!({"number": number, "text": body})),
+                Some(payload),
                 RetryPolicy::Never,
                 DEFAULT_BODY_CAP,
                 Operation::SendText,
             )
             .await?;
         Ok(sent_message_id(&response))
+    }
+
+    pub(crate) async fn reply_quoted_json(
+        &self,
+        reply: &OutboundReply,
+        destination: &str,
+    ) -> Result<Value, EvolutionError> {
+        let owner_phone = self.reply_owner_phone(reply).await;
+        crate::reply_out::quoted_json(reply, destination, owner_phone.as_deref())
+            .map_err(EvolutionError::from)
+    }
+
+    pub(crate) async fn reply_quoted_multipart_fields(
+        &self,
+        reply: &OutboundReply,
+        destination: &str,
+    ) -> Result<Vec<(String, String)>, EvolutionError> {
+        let owner_phone = self.reply_owner_phone(reply).await;
+        crate::reply_out::quoted_multipart_fields(reply, destination, owner_phone.as_deref())
+            .map_err(EvolutionError::from)
+    }
+
+    async fn reply_owner_phone(&self, reply: &OutboundReply) -> Option<String> {
+        if reply.from_account {
+            self.owner_phone().await
+        } else {
+            None
+        }
     }
 
     pub async fn send_reaction(
@@ -921,6 +962,21 @@ impl EvolutionClient {
         caption: Option<&str>,
         cap: u64,
     ) -> Result<Option<String>, EvolutionError> {
+        self.send_attachment_with_reply(number, bytes, mime, name, caption, cap, None)
+            .await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub async fn send_attachment_with_reply(
+        &self,
+        number: &str,
+        bytes: &[u8],
+        mime: &str,
+        name: &str,
+        caption: Option<&str>,
+        cap: u64,
+        reply: Option<&OutboundReply>,
+    ) -> Result<Option<String>, EvolutionError> {
         let number = number.trim();
         if number.is_empty() {
             return Err(EvolutionError::InvalidConfiguration(
@@ -952,6 +1008,9 @@ impl EvolutionClient {
         });
         if let Some(caption) = caption.filter(|caption| !caption.trim().is_empty()) {
             body["caption"] = Value::String(truncate_caption(caption));
+        }
+        if let Some(reply) = reply {
+            body["quoted"] = self.reply_quoted_json(reply, number).await?;
         }
         let path = format!("/message/sendMedia/{}", self.0.config.instance);
         let _permit =
