@@ -8,6 +8,23 @@ change; it is always marked **Breaking** in the notes.
 
 ## [Unreleased]
 
+### Added
+
+- **Message replies (quoting) end to end.** A message can quote one earlier message of the same
+  conversation, in customer chats (WhatsApp through Evolution, both directions), on the personal
+  line and in internal chats. The quoted summary is stored in the new `message_replies` table
+  (migration 0046; at most 600 characters of text and 16 KiB of thumbnail per quote, 1 MiB of
+  thumbnail data per page), with the states `linked`, `missing`, `other_conversation` and
+  `other_chat` and the delivery outcomes `pending`, `sent` and `skipped` ("Sent without the quote
+  on WhatsApp"). The four send routes accept `reply_to_message_id` and report `can_reply`/`reply`
+  on every message; the MCP tools expose the same fields with `reply` marked untrusted and never
+  carry a thumbnail. Channels declare `capabilities.reply` (the protocol version stays 1) and fill
+  `InboundEvent.reply` / receive `SendText.reply` and `SendFile.reply`; on WhatsApp the quote is
+  always sent with its content, never by id alone. The Console and the app offer Reply from the
+  message menu (plus double-click and `Alt+R` in the Console, swipe and long-press in the app), a
+  composer banner with per-conversation drafts, and a jump to the original; the assistant receives
+  one quoted-context line per replying message.
+
 ## [0.5.0] - 2026-12-25
 
 ### Breaking

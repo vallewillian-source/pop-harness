@@ -176,6 +176,36 @@ characters or whose thumbnail passes 16 KiB decoded fails `InboundEvent::validat
 A quoted command is addressed only to a channel that declares `capabilities.reply`; a channel that does not keeps
 receiving the plain command, with no `reply` field.
 
+**Implementing replies in a plugin.** The host side needs no new message kind; the queue link
+(`poph-agent/src/queue_integration.rs`) forwards `event.reply` on the way in (`InboxChannel`) and
+attaches the resolved `OutboundReply` on the way out (`SendByChannel`), only when the manifest
+declared the capability. A plugin that implements replies:
+
+1. declares `"reply": true` in `capabilities` in the `handshake_ok` manifest;
+2. on every inbound message that quotes another one, fills `event.reply` as in the table above —
+   `external_id` required, `peer` **only** when the quoted message lives in another conversation,
+   `from_account` when the account itself sent the quoted message, and the summary capped at 600
+   characters of text and 16 KiB decoded of thumbnail (a thumbnail without a mime type, non-base64
+   data, or either limit passed fails validation and the event counts as invalid);
+3. on `send_text`/`send_file`, reads `command.reply` when present and renders the quote from it:
+
+```json
+{"kind":"command","id":11,"command":{"kind":"send_text","idempotency":"turn:3",
+  "peer":"5511999999999","text":"Yes, that one",
+  "reply":{"external_id":"wamid.XYZ","chat_address":"5511999999999",
+           "author_address":"5511888888888","author_name":"Ana","kind":"image",
+           "text":"this one?","file_name":"photo.jpg","mime":"image/jpeg",
+           "thumbnail":{"mime":"image/jpeg","data":"<base64>"}}}}
+```
+
+When `reply` is present, `external_id` and `chat_address` are always set by the host (the address of
+the quoted message's conversation, resolved at send time; a retry resolves it again). The summary
+fields beyond that are whatever was stored: `text` may be absent, and kind `other` is omitted on the
+wire, so a plugin must render a quote that may hold little more than the id. When no external
+reference for the quoted message exists, the host sends the plain command with no `reply` at all and
+records the delivery as skipped — a plugin never receives a half-built quote. Answer the command with
+the usual `result`; how the quote looks on the customer side is the plugin's own rendering.
+
 ## 5. Limits, deadlines and restart policy
 
 | Item | Default | What happens when it is exceeded |

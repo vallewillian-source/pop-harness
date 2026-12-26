@@ -328,6 +328,7 @@ name	auth	published column: auth
 name	auth_mode	published json field: auth_mode
 name	auth_time	published json field: auth_time
 name	AUTHENTICATION_API_KEY	published environment variable: AUTHENTICATION_API_KEY
+name	author_address	published plugin protocol: author_address
 name	author_id	published column: author_id
 name	author_kind	published column: author_kind
 name	author_name	published column: author_name
@@ -400,6 +401,7 @@ name	channel_contacts	published table: channel_contacts
 name	ChannelJson	published openapi schema: ChannelJson
 name	channels	published route: channels
 name	chat	published route: chat
+name	chat_address	published plugin protocol: chat_address
 name	chat_alias	published column: chat_alias
 name	chat_key	published column: chat_key
 name	check	published cli command: check
@@ -418,6 +420,7 @@ name	cluster	published route: cluster
 name	cluster_map_fingerprint	published json field: cluster_map_fingerprint
 name	code	published json field: code
 name	column	published json field: column
+name	command	published plugin protocol: command
 name	completed_at	published column: completed_at
 name	concurrency	published toml key: concurrency
 name	conditions	published column: conditions
@@ -776,6 +779,7 @@ name	human_handoff_enabled	published column: human_handoff_enabled
 name	HumanMessageBody	published openapi schema: HumanMessageBody
 name	icon	published json field: icon
 name	id	published column: id
+name	idempotency	published plugin protocol: idempotency
 name	idempotency_key	published column: idempotency_key
 name	identity	published column: identity
 name	identity_key	published column: identity_key

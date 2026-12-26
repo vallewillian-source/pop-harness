@@ -1578,6 +1578,69 @@ Decisions that shape how the screens behave, consolidated from the screens above
 - Refused uses the attention tone, the label "Refused, did not run" and the orange side mark: it does not depend on the
  colour alone. Executed uses the success tone.
 
+## Message replies in the Console
+
+A replying bubble shows a quote block between the header and the content; the block never nests.
+The block is built from the `reply` object of the message (contract in [`api.md`](api.md)) by the
+shared module in `console/src/replies/` (`replySummary`, `replyTarget`), also imported by the app.
+
+**The block.** A 3 px author bar and the author name in 12/16 semibold use the quoted author's
+color: contact and group participant `--poph-reply-contact-ink`, assistant `--pop-info-strong`,
+team member `--pop-identity-members`, sent from the phone `--pop-success-text-card`, unknown
+`--pop-text-muted-card`. The name is "You" when a member quote's `author.id` matches the session
+member, "You (from the phone)" for a phone-sent quote on the owner's personal line and "Via device"
+otherwise, the assistant name for `agent`, and the received name (or the reaction-style participant
+numbering when a number is present) for participants. The body is plain text only: markup becomes
+text and line breaks become spaces; a transcript never appears in the block. Text quotes show up to
+3 lines; media quotes show an icon with the caption or the kind label ("Photo", "Video", "GIF",
+"Sticker", "Audio", "Document", the voice badge) in up to 2 lines, plus the duration for video,
+voice and audio, and the file name (one line, ellipsized) for documents without caption. Location,
+contact and poll show their own label; any other unrecognized kind shows "Unsupported message". A
+protected (password or dangerous) quote shows the lock icon and never a thumbnail. A summary with
+no text, file name, duration or thumbnail, of kind `text` — or of kind `other` by an unknown author
+with no name and no id — renders only "Original message unavailable", italic, with no name. A
+thumbnail, when the page budget included one, sits at the right edge at 48 px wide; a sticker
+thumbnail renders whole at 36 px; media still downloading, failed or dangerous shows icon and label
+only.
+
+**Choosing a message to quote.** Three entry points, all gated by `can_reply` on the message (a
+server that omits `can_reply` hides the action, and `false` hides it too): the hover or keyboard-focus
+actions beside the bubble, whose menu carries Reply, React and Copy text; a double-click on the row
+space outside the bubble (inside the bubble it keeps its meaning: text selection, links and media);
+and `Alt+R`, which quotes the message holding focus or, from the composer, the latest received
+quoteable message. Internal chats reuse the same bubbles and composer with Reply and Copy text and no
+reactions control; their `Alt+R` falls back to the latest message from someone else. A read-only
+caller sees blocks and jumps but no Reply entry anywhere.
+
+**Banner, draft and sending.** Choosing a message opens a banner inside the composer frame, above
+the queued attachments (2 text lines, a 32 px cancel button), moves focus to the text field and
+announces "Replying to {name}". The composer hint reads "Esc cancels the reply". `Esc` first closes
+an open menu, emoji list or dialog and only then cancels the quote; cancelling never deletes the
+typed text. The draft — text plus quote — is kept per conversation (`internal:{id}` key for internal
+chats), survives switching conversations, and the quote clears only when the send is accepted; a
+failed send or file retry keeps the same quote. If the send answers `reply_target_not_found`, the
+banner closes, the text stays and the Console shows "The message you were replying to no longer
+exists." With several files only the first upload carries `reply_to_message_id`. A delivered bubble
+whose quote never reached the channel (`delivery: skipped`) shows "Sent without the quote on
+WhatsApp" under the content.
+
+**Jumping to the original.** Activating the block (the block is a button whose label is "In reply
+to {name}: {summary}. Go to the original message") scrolls the original to the center, focuses it
+and highlights its whole row for 1.6 s; under reduced motion the movement is instant and the
+highlight has no animation. In the other states there is no jump, and a status notice shows for
+2.6 s: "The original message is no longer in this conversation." (`missing`), "This message is from
+an earlier conversation." (`other_conversation`) or "This message is from another WhatsApp chat."
+(`other_chat`). An original that arrives late links through `message.updated` and the block starts
+jumping without a reload, at the same height when the summary text is unchanged. Screen readers
+read author, quote and content in that order.
+
+**Strings** (`conversation.reply.*`, en-US): Reply ("More message actions" labels the menu button),
+Copy text, Replying to {name}, Cancel reply, In reply to {name}: {summary}. Go to the original
+message, You, You (from the phone), Via device, GIF, Location, Contact, Poll, Unsupported message,
+Original message unavailable, the three state notices above, Sent without the quote on WhatsApp, The
+message you were replying to no longer exists. and Esc cancels the reply. Kind labels reuse the media
+catalogue (Photo, Video, Sticker, Audio, Document and the voice badge).
+
 ## Limitations
 
 Known limits of the Console today, consolidated from the screens above.

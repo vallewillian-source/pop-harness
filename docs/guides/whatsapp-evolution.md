@@ -723,3 +723,48 @@ POPH_EVOLUTION_REAL_KEY=... \
 It never touches a WhatsApp number: it creates an instance without pairing a phone, checks the wrong-key error, the
 connection state, the QR and the instance list, and deletes the instance at the end even if a check fails. The instance
 name carries the current time, so two runs do not collide.
+
+## Message replies (quoting) on WhatsApp
+
+The native manifest declares `capabilities.reply: true`. Reading lives in
+`crates/poph-evolution/src/reply_in.rs` (`parse_reply`, pure); writing lives in
+`crates/poph-evolution/src/reply_out.rs` (`quoted_json`, `quoted_multipart_fields`). The generic
+shapes are `InboundReply`/`OutboundReply` in [`channel-contract.md`](../reference/channel-contract.md).
+
+**Reading.** Webhook, websocket and catch-up deliveries all fill `InboundEvent.reply` through the
+same parser. The quote context (`stanzaId`, `participant`, `quotedMessage`) is read from the message
+content first — text replies also carry it at `data.contextInfo` in the Evolution webhook, which is
+the fallback — after unwrapping ephemeral, view-once (all three variants) and
+document-with-caption envelopes, up to eight levels. Without a `stanzaId` there is no reply; an
+advertisement reply (`externalAdReply`) without one is likewise ignored. The quoted content is
+summarized from `quotedMessage`: plain and extended text, button and list answers as text; image,
+video (a GIF by `gifPlayback` or an `image/gif` mime type), push-to-talk video, sticker, audio (a
+voice note by its `ptt`/`voice` flag, otherwise a plain audio file) and document with caption,
+duration, file name and mime type; location, contact and poll by kind. The thumbnail arrives as a
+base64 string, an object indexed by byte offset, or a `{"type":"Buffer"}` object, and is normalized
+to a base64 JPEG; over 16 KiB decoded it is dropped alone, and the text is trimmed and cut at 600
+characters. `peer` is set only when the quoted message's `remoteJid` differs from this conversation
+(so a status quote carries `status@broadcast`); address forms are normalized across phone numbers
+and LIDs, keeping the observed form when no alternate exists. `from_account` follows `fromMe` and
+the participant forms, and `author_name` comes from `pushName` only for a direct-chat quote by the
+contact. A malformed quote payload yields the message without a reply, never an error.
+
+**Writing.** A quote is always sent with its content, never with the id alone — Evolution would
+deliver it silently without the quote. The `quoted` object carries `key` (`id`,
+`remoteJid`, `participant`) and `message`; `fromMe` is never sent. `remoteJid` is the quoted
+message's chat address, falling back to the destination. The participant is the quote's
+`author_address`; for a quote sent by the account itself it is the instance owner number's JID, and
+an unknown owner number is a transient error (the send retries); in a group with no known
+participant no quote is built. Per kind, the message is: text as `conversation`; image, video, GIF,
+voice, audio, document and sticker as their media objects with caption, seconds (the duration
+rounded up), mime type and thumbnail (`jpegThumbnail`; `pngThumbnail` for stickers; `gifPlayback`
+and `ptt` flags where they belong); location, contact, poll and unknown kinds as a text label
+("Location", "Contact", "Poll", "Unsupported message"). Text goes out as JSON; files go out as
+nested multipart fields (`quoted[key][id]`, `quoted[message][imageMessage][caption]`, and so on):
+the same quote as a JSON text field makes Evolution answer 500, and a `fromMe` multipart field
+answers 400. The output queue resolves the quoted message's external reference at send time from
+the internal id stored on the outbox item, re-resolving on every retry, and marks the stored
+delivery `sent` or — when no reference exists and the message went out plain — `skipped`.
+
+The simulator used in tests mirrors those two failures; how a real phone renders the quote is only
+provable against a real device and is not claimed here.
