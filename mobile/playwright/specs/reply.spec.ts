@@ -98,12 +98,6 @@ test("[RPL18-01] touch swipe full, short and vertical, long press sheet and canc
     const originalText = `RPL18-01 original ${world.suffix}`;
     await world.inbound("w2", contact, { text: originalText, id: `rpl18-01-in-${world.suffix}` });
     const conversation = await waitForConversation(world, contact);
-    for (let index = 2; index <= 6; index += 1) {
-        await world.inbound("w2", contact, {
-            text: `RPL18-01 filler ${index} ${world.suffix}`,
-            id: `rpl18-01-filler-${index}-${world.suffix}`,
-        });
-    }
     await openConversation(page, openMobile, org.id, conversation.id);
     await expectTheme(page, theme);
     await expect(page.getByText(originalText, { exact: true })).toBeVisible({
@@ -128,9 +122,14 @@ test("[RPL18-01] touch swipe full, short and vertical, long press sheet and canc
     await page.waitForTimeout(350);
     await expect(page.getByTestId("conversation-composer-reply-banner")).toHaveCount(0);
 
+    await page.getByTestId(bubbleTestId).click();
+    await page.waitForTimeout(600);
+    await expect(page.getByTestId("message-sheet")).toHaveCount(0);
+    await expect(page.getByTestId("conversation-composer-reply-banner")).toHaveCount(0);
+
     await touchLongPress(page, point, 560);
     await expect(page.getByTestId("message-sheet")).toBeVisible({ timeout: LOAD_TIMEOUT });
-    await expect(page.getByTestId("message-sheet-reply")).toBeVisible();
+    await expect(page.getByTestId("conversation-composer-reply-banner")).toHaveCount(0);
     await page.getByTestId("message-sheet-reply").click();
     await expect(page.getByTestId("conversation-composer-reply-banner")).toBeVisible({
         timeout: LOAD_TIMEOUT,

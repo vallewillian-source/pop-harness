@@ -484,9 +484,6 @@ test("[INT-04] internal group thread replies with a quote, receives media with q
     const group = await world.actions.internalCreate("a", ["b", "c"], { title: groupTitle });
     const originalText = `INT-04 group original ${world.suffix}`;
     const original = await world.actions.internalPost("a", group.id, originalText);
-    for (let index = 2; index <= 6; index += 1) {
-        await world.actions.internalPost("a", group.id, `INT-04 filler ${index} ${world.suffix}`);
-    }
     const direct = await world.actions.internalCreate("a", ["b"]);
     await world.actions.internalPost("a", direct.id, `INT-04 direct ${world.suffix}`);
 
@@ -507,9 +504,6 @@ test("[INT-04] internal group thread replies with a quote, receives media with q
     await expect(page.getByText(originalText, { exact: true })).toBeVisible({
         timeout: LOAD_TIMEOUT,
     });
-    await expect(
-        page.getByText(`INT-04 filler 6 ${world.suffix}`, { exact: true }),
-    ).toBeVisible({ timeout: LOAD_TIMEOUT });
 
     const { point } = await bubbleCenter(page, `internal-message-${original.id}`);
     await touchLongPress(page, point, 560);

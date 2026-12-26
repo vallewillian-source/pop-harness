@@ -2,6 +2,28 @@ jest.mock("@console/platform", () =>
     jest.requireActual("../../../platform/testPlatform").createMockPlatformModule(),
 );
 
+jest.mock("./SwipeToReply", () => {
+    const actual = jest.requireActual("./SwipeToReply") as Record<string, unknown>;
+    let active = false;
+    const listeners = new Set<() => void>();
+    return {
+        ...actual,
+        hasActivePress: () => active,
+        subscribeActivePress: (listener: () => void) => {
+            listeners.add(listener);
+            return () => {
+                listeners.delete(listener);
+            };
+        },
+        __setMockActivePress: (value: boolean) => {
+            active = value;
+            for (const listener of listeners) {
+                listener();
+            }
+        },
+    };
+});
+
 import "../../../ui/testMocks";
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import { I18nProvider, setLocale } from "../../../i18n";
@@ -34,6 +56,7 @@ beforeEach(() => {
     setLocale("en-US");
     storage.removeItem(THEME_STORAGE_KEY);
 });
+
 
 describe("MessageSheet", () => {
     it("shows Reply and Copy text as 52 px items in the card surface", async () => {
@@ -99,6 +122,27 @@ describe("MessageSheet", () => {
         await hidden.unmount();
         await renderSheet({ canReply: false, canCopy: false });
         expect(screen.queryByTestId("message-sheet")).toBeNull();
+    });
+
+    it("ignores a press from before opening and accepts a new touch", async () => {
+        const onReply = jest.fn();
+        const onClose = jest.fn();
+        const swipeModule = jest.requireMock("./SwipeToReply") as {
+            __setMockActivePress: (value: boolean) => void;
+        };
+        swipeModule.__setMockActivePress(true);
+        await renderSheet({ onReply, onClose });
+        const reply = screen.getByTestId("message-sheet-reply");
+        await fireEvent.press(reply);
+        expect(onReply).not.toHaveBeenCalled();
+        expect(onClose).not.toHaveBeenCalled();
+        swipeModule.__setMockActivePress(false);
+        await fireEvent.press(reply);
+        expect(onReply).not.toHaveBeenCalled();
+        await fireEvent(reply, "pointerDown", { nativeEvent: {} });
+        await fireEvent.press(reply);
+        expect(onReply).toHaveBeenCalledTimes(1);
+        expect(onClose).toHaveBeenCalledTimes(1);
     });
 
     it("uses the light card surface in the light theme", async () => {
