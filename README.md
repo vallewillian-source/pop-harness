@@ -12,6 +12,7 @@ The Harness itself needs no Redis or Postgres and no agent framework.
 [![PRs welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
 
 [Get started](#get-started-without-compiling) ·
+[Agent skill](#agent-skill) ·
 [What it does](#what-it-does) ·
 [Flows and Cases](#flows-and-cases) ·
 [Human handoff](#human-handoff-and-the-console-inbox) ·
@@ -181,6 +182,24 @@ is not migrated.
   [Data egress](docs/concepts/data-egress.md).
 - **Search model:** the Docker image includes it; the Linux package downloads it with `poph model install`.
   Without it the server starts, but knowledge-base and product search stay off.
+
+## Agent skill
+
+The official POP Harness agent skill lives in
+[`vallewillian-source/pop-harness-skills`](https://github.com/vallewillian-source/pop-harness-skills). It gives
+an AI agent the instructions and deployment assets to install, configure, troubleshoot and operate a
+self-hosted POP Harness instance without a checkout of this project's source. With Node.js and npm
+available, install it into your agent's skills folder:
+
+```sh
+npx skills add vallewillian-source/pop-harness-skills
+```
+
+Installing the skill is an agent-side step: it copies the skill into your agent's skills directory and no
+POP Harness server is involved — it starts nothing, grants no access and connects no customer channel.
+Installing or running the POP Harness server itself is the product path described above (Docker Compose,
+the Linux package or the desktop app); the skill guides an agent through that work against the installed
+product.
 
 ## What it does
 

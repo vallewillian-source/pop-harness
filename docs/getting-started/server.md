@@ -9,6 +9,11 @@ For the desktop app see [the desktop install guide](desktop.md), and for WhatsAp
 [`deploy/compose.yaml`](../../deploy/compose.yaml), [`deploy/Dockerfile`](../../deploy/Dockerfile),
 [`deploy/poph.service`](../../deploy/poph.service) and [`scripts/build-dist.sh`](../../scripts/build-dist.sh).
 
+To have an AI agent guide or perform this installation and later operation without a checkout of the
+project source, install the [official POP Harness agent skill](https://github.com/vallewillian-source/pop-harness-skills)
+with `npx skills add vallewillian-source/pop-harness-skills`. The skill is an agent-side package; the
+server itself still comes from one of the paths below.
+
 ## Requirements
 
 The first table is measured or declared by the build; the list after it is recommendation, not measurement.
