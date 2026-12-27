@@ -310,25 +310,21 @@ describe("ContactsScreen list", () => {
         expect(url.searchParams.get("limit")).toBe(String(CONTACTS_PAGE_SIZE));
         expect(url.searchParams.get("offset")).toBeNull();
 
-        const select = screen.getByRole("combobox", { name: enUSContacts.columnOrigin });
-        expect(select).toHaveValue("");
-        expect(
-            within(select).getByRole("option", { name: enUSContacts.orgOption }),
-        ).toBeInTheDocument();
-        expect(
-            within(select).getByRole("option", { name: "Store Channel" }),
-        ).toBeInTheDocument();
-        expect(
-            within(select).getByRole("option", { name: enUSContacts.personalOption }),
-        ).toBeInTheDocument();
-        expect(
-            within(select).queryByRole("option", { name: PERSONAL.label }),
-        ).toBeNull();
+        const user = userEvent.setup();
+        await user.click(screen.getByRole("button", { name: /Contact source.*Organization contacts/ }));
+        const picker = within(await screen.findByRole("dialog", { name: enUSContacts.chooseSource }));
+        expect(picker.getByRole("button", { name: enUSContacts.orgOption })).toHaveAttribute("aria-pressed", "true");
+        expect(picker.getByRole("heading", { name: enUSContacts.channelsGroup })).toBeVisible();
+        expect(picker.getByRole("button", { name: /WhatsApp, Store Channel, Owner unavailable, Connected/ })).toBeVisible();
+        expect(picker.getByRole("button", { name: /My WhatsApp/ })).toBeVisible();
+        expect(picker.queryByText(PERSONAL.label)).toBeNull();
+        await user.keyboard("{Escape}");
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
         const aliceRow = screen.getByRole("button", { name: "Alice Novak" }).closest("tr");
         expect(aliceRow).not.toBeNull();
         if (aliceRow === null) return;
-        expect(within(aliceRow).getByText("Store Channel")).toBeInTheDocument();
+        expect(within(aliceRow).getByText("WhatsApp · Store Channel")).toBeInTheDocument();
         expect(within(aliceRow).getByText("+2")).toBeInTheDocument();
         expect(aliceRow.querySelector(".poph-contact-avatar")?.getAttribute("data-size")).toBe(
             "36",
@@ -356,10 +352,8 @@ describe("ContactsScreen list", () => {
         const { router } = mount(server, `/orgs/${ORG}/contacts`);
         await screen.findByText("Alice Novak");
 
-        await user.selectOptions(
-            screen.getByRole("combobox", { name: enUSContacts.columnOrigin }),
-            "int_store",
-        );
+        await user.click(screen.getByRole("button", { name: /Contact source/ }));
+        await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: /Store Channel/ }));
         expect(await screen.findByText("Dora Park")).toBeInTheDocument();
         expect(screen.queryByText("Alice Novak")).toBeNull();
         expect(paramsOf(router).get(CONTACTS_PARAM_INTEGRATION)).toBe("int_store");
@@ -369,10 +363,8 @@ describe("ContactsScreen list", () => {
         expect(channelUrl.searchParams.get(CONTACTS_PARAM_INTEGRATION)).toBe("int_store");
         expect(channelUrl.searchParams.get("limit")).toBe("50");
 
-        await user.selectOptions(
-            screen.getByRole("combobox", { name: enUSContacts.columnOrigin }),
-            "",
-        );
+        await user.click(screen.getByRole("button", { name: /Contact source/ }));
+        await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: enUSContacts.orgOption }));
         expect(await screen.findByText("Alice Novak")).toBeInTheDocument();
         expect(paramsOf(router).has(CONTACTS_PARAM_INTEGRATION)).toBe(false);
         const orgCall = listCalls(server, ORG).at(-1);
@@ -400,13 +392,42 @@ describe("ContactsScreen list", () => {
 
         expect(await screen.findByText("Alice Novak")).toBeInTheDocument();
         expect(paramsOf(router).has(CONTACTS_PARAM_INTEGRATION)).toBe(false);
-        expect(screen.getByRole("combobox", { name: enUSContacts.columnOrigin })).toHaveValue("");
+        expect(screen.getByRole("button", { name: /Contact source/ })).toHaveTextContent(enUSContacts.orgOption);
         expect(listCalls(server, ORG).at(-1)).toBeDefined();
         expect(
             new URL(listCalls(server, ORG).at(-1)!.url, "http://localhost").searchParams.has(
                 CONTACTS_PARAM_INTEGRATION,
             ),
         ).toBe(false);
+    });
+
+    it("presents the server's last group first and jumps across reordered pages", async () => {
+        const user = userEvent.setup();
+        const server = new FakeServer();
+        const items = [
+            makeContact("accent", "\u00c1lex", { letter: "A" }),
+            ...Array.from({ length: 49 }, (_, i) => makeContact(`b${i}`, `Blake ${i}`)),
+            makeContact("last", "Zane"),
+            makeContact("number", "7 Studio", { letter: "#", origins: [] }),
+            makeContact("symbol", "@Shop", { letter: "#" }),
+        ];
+        installOrg(server, ORG, { items });
+        const { router } = mount(server, `/orgs/${ORG}/contacts`);
+        await screen.findByText("7 Studio");
+        expect(screen.getAllByRole("rowheader").map((node) => node.textContent)).toEqual(["#", "A", "B"]);
+        expect(screen.getByText(enUSContacts.noOrigins)).toBeVisible();
+        expect(screen.getByText("\u00c1lex")).toBeVisible();
+        expect(screen.queryByText("Blake 47")).toBeNull();
+        const slider = screen.getByRole("slider");
+        slider.focus();
+        await user.keyboard("{End}");
+        expect(await screen.findByText("Zane")).toBeVisible();
+        expect(screen.getByText("Blake 47")).toBeVisible();
+        expect(paramsOf(router).get("page")).toBe("2");
+        expect(slider).toHaveFocus();
+        await user.keyboard("{Home}");
+        expect(await screen.findByText("@Shop")).toBeVisible();
+        expect(paramsOf(router).has("page")).toBe(false);
     });
 
     it("pages 50 contacts at a time and keeps the page in the URL", async () => {
@@ -433,7 +454,7 @@ describe("ContactsScreen list", () => {
             }),
         ).toBe(true);
         expect(
-            document.querySelector(".sofa-table__footer-meta")?.textContent,
+            document.querySelector(".poph-contacts__footer > span")?.textContent,
         ).toBe("120 contacts");
         expect(screen.getByRole("navigation", { name: "Page 2 of 3" })).toBeInTheDocument();
 
@@ -530,7 +551,7 @@ describe("ContactsScreen list", () => {
         });
         mount(server, `/orgs/${ORG}/contacts`);
 
-        expect(await screen.findByText(enUSContacts.loadError)).toBeInTheDocument();
+        expect(await screen.findByText(enUSContacts.loadErrorTitle)).toBeInTheDocument();
         expect(screen.getByText("Contacts are unavailable right now")).toBeInTheDocument();
         expect(screen.getByRole("alert")).toBeInTheDocument();
 
@@ -592,7 +613,7 @@ describe("ContactsScreen channel states", () => {
         });
         const first = mount(server, `/orgs/${ORG}/contacts?${CONTACTS_PARAM_INTEGRATION}=int_store`);
 
-        expect(await screen.findByText(enUSContacts.emptyChannel)).toBeInTheDocument();
+        expect(await screen.findByText(enUSContacts.disconnectedHint)).toBeInTheDocument();
         expect(screen.queryByRole("button", { name: enUSContacts.syncNow })).toBeNull();
         expect(screen.queryByRole("button", { name: enUSContacts.reconnect })).toBeNull();
         first.view.unmount();
@@ -830,7 +851,7 @@ describe("ContactsScreen details and navigation", () => {
             screen.getByRole("heading", { level: 1, name: ptBRContacts.title }),
         ).toBeInTheDocument();
         expect(
-            screen.getByRole("combobox", { name: ptBRContacts.columnOrigin }),
+            screen.getByRole("button", { name: new RegExp(ptBRContacts.sourceLabel) }),
         ).toBeInTheDocument();
         expect(
             screen.getByRole("searchbox", { name: ptBRContacts.searchLabel }),

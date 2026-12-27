@@ -1,5 +1,6 @@
 import {
     forwardRef,
+    type ReactNode,
     useCallback,
     useEffect,
     useId,
@@ -39,6 +40,7 @@ export type ContactLetterListProps = {
     onCurrentLetterChange: (letter: string) => void;
     ensureRange: (startItem: number, endItemExclusive: number) => void;
     className?: string;
+    table?: ReactNode;
 };
 
 type VirtualEntry =
@@ -116,6 +118,7 @@ export const ContactLetterList = forwardRef<ContactLetterListHandle, ContactLett
             onCurrentLetterChange,
             ensureRange,
             className,
+            table,
         },
         ref,
     ) {
@@ -212,10 +215,10 @@ export const ContactLetterList = forwardRef<ContactLetterListHandle, ContactLett
                 const section = sectionForLetter(index, letter);
                 if (section === null) return;
                 const maxScroll = Math.max(0, index.totalHeight - viewportHeight);
-                applyScroll(Math.min(section.yOffset, maxScroll));
+                applyScroll(table ? section.yOffset : Math.min(section.yOffset, maxScroll));
                 setActiveOffset(section.itemOffset);
             },
-            [index, viewportHeight, applyScroll, setActiveOffset],
+            [index, viewportHeight, applyScroll, setActiveOffset, table],
         );
 
         useImperativeHandle(ref, () => ({ jumpToLetter }), [jumpToLetter]);
@@ -297,6 +300,18 @@ export const ContactLetterList = forwardRef<ContactLetterListHandle, ContactLett
         const rootClass = ["poph-contacts-modal__list", className ?? ""]
             .filter(Boolean)
             .join(" ");
+
+        if (table) {
+            return (
+                <div
+                    ref={scrollerRef}
+                    className={className}
+                    onScroll={(event) => setScrollTop(event.currentTarget.scrollTop)}
+                >
+                    {table}
+                </div>
+            );
+        }
 
         return (
             <div className={rootClass}>

@@ -18,7 +18,8 @@ import {
     type ContactChannel,
 } from "../../api/contacts";
 import { useI18n } from "../../i18n";
-import { ContactEmptyState, ContactErrorState, ContactNotFoundState } from "./ContactStates";
+import { ContactChannelLabel } from "./ContactChannelLabel";
+import { ContactOfflineState, ContactEmptyState, ContactErrorState, ContactNotFoundState } from "./ContactStates";
 import "../../styles/contacts.css";
 
 export type StartConversationDialogProps = {
@@ -365,14 +366,16 @@ export function StartConversationDialog({
                     <div className="poph-contact-start__loading" role="status" aria-live="polite" aria-busy="true">
                         <SofaSkeleton width="46%" height={13} />
                         <SofaSkeleton lines={2} height={14} />
-                        <span className="poph-contact-states__visually-hidden">{t("contacts.loading")}</span>
+                        <span className="poph-contact-states__visually-hidden">{t("contacts.loadingChannels")}</span>
                     </div>
                 )}
 
                 {channelsNotFound && <ContactNotFoundState onBack={onClose} />}
 
                 {channelsStatus === "error" && !channelsNotFound && (
-                    <ContactErrorState onRetry={loadChannels} />
+                    channelsError instanceof ApiError && channelsError.status === 0
+                        ? <ContactOfflineState onRetry={loadChannels} />
+                        : <ContactErrorState title={t("contacts.channelsError")} onRetry={loadChannels} />
                 )}
 
                 {channelsStatus === "ready" && channels.length === 0 && (
@@ -398,7 +401,7 @@ export function StartConversationDialog({
                                         <SofaRadio
                                             name="poph-contact-start-channel"
                                             value={channel.integration_id}
-                                            label={channel.label}
+                                            label={<ContactChannelLabel channel={channel} />}
                                             description={reason ?? undefined}
                                             checked={selectedId === channel.integration_id}
                                             disabled={

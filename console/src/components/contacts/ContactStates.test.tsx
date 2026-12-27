@@ -48,7 +48,8 @@ describe("ContactStates", () => {
         await user.click(screen.getByRole("button", { name: enUSContacts.syncNow }));
         expect(onSync).toHaveBeenCalledTimes(1);
 
-        rerender(<ContactEmptyChannelState />);
+        rerender(<ContactEmptyChannelState synced />);
+        expect(screen.getByText(enUSContacts.emptySyncedChannel)).toBeVisible();
         expect(screen.queryByRole("button", { name: enUSContacts.syncNow })).toBeNull();
     });
 

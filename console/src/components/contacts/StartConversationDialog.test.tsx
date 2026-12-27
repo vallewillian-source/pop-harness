@@ -101,6 +101,20 @@ afterEach(() => {
 });
 
 describe("StartConversationDialog", () => {
+    it("identifies visible lines and keeps owner roles without exposing personal labels", async () => {
+        new FakeServer().respond("GET", CHANNELS_PATH, channelsResponse([
+            channel({ primary_identifier: "5511912345678", owner_kind: "agent", owner_display_name: "Sam" }),
+            channel({ integration_id: "second", personal: true, label: "Private alias", owner_kind: "member" }),
+        ])).install();
+        renderDialog();
+        const dialog = await openDialog(userEvent.setup());
+        expect(await within(dialog).findByRole("radio", {
+            name: /WhatsApp, .55 .11. 91234-5678, Store Main, Assistant · Sam, Connected/,
+        })).toBeEnabled();
+        expect(within(dialog).getByRole("radio", { name: /My WhatsApp, Internal user, Connected/ })).toBeEnabled();
+        expect(dialog).not.toHaveTextContent("Private alias");
+    });
+
     it("preselects the only compatible channel and sends nothing when the dialog opens", async () => {
         const user = userEvent.setup();
         const server = new FakeServer()
@@ -208,7 +222,7 @@ describe("StartConversationDialog", () => {
                 .install();
             renderDialog();
             const dialog = await openDialog(user);
-            await within(dialog).findByRole("radio", { name: /Store Main/ });
+            await within(dialog).findByRole("radio", { name: personal ? /My WhatsApp/ : /Store Main/ });
             await user.type(messageBox(dialog), "Hello there");
             await user.click(within(dialog).getByRole("button", { name: enUSContacts.send }));
             await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(expected));
@@ -239,7 +253,7 @@ describe("StartConversationDialog", () => {
             renderDialog();
             const dialog = await openDialog(user);
 
-            expect(await within(dialog).findByRole("radio", { name: /Store Main/ })).toBeChecked();
+            expect(await within(dialog).findByRole("radio", { name: personal ? /My WhatsApp/ : /Store Main/ })).toBeChecked();
             expect(within(dialog).getByText(enUSContacts.errConversationExists)).toBeInTheDocument();
             expect(within(dialog).queryByRole("button", { name: enUSContacts.send })).toBeNull();
             const open = within(dialog).getByRole("button", { name: enUSContacts.openConversation });
@@ -320,7 +334,7 @@ describe("StartConversationDialog", () => {
             .install();
         renderDialog();
         const dialog = await openDialog(user);
-        expect(await within(dialog).findByText(enUSContacts.loadError)).toBeInTheDocument();
+        expect(await within(dialog).findByText(enUSContacts.channelsError)).toBeInTheDocument();
         await user.click(within(dialog).getByRole("button", { name: enUSContacts.retry }));
         expect(await within(dialog).findByRole("radio", { name: /Store Main/ })).toBeInTheDocument();
         expect(attempts).toBe(2);
