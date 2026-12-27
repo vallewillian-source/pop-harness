@@ -200,7 +200,10 @@ describe("ContactLetterList", () => {
         fireEvent.keyDown(list, { key: "Enter" });
         expect(onSelect).toHaveBeenCalledWith(items[1]);
 
+        fireEvent.pointerDown(document.getElementById(secondId ?? "") as HTMLElement);
+        expect(list).toHaveAttribute("data-pointer-selection", "true");
         fireEvent.keyDown(list, { key: "ArrowUp" });
+        expect(list).toHaveAttribute("data-pointer-selection", "false");
         fireEvent.keyDown(list, { key: "ArrowUp" });
         fireEvent.keyDown(list, { key: "Enter" });
         expect(onSelect).toHaveBeenLastCalledWith(items[0]);

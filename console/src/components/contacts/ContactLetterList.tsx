@@ -126,6 +126,7 @@ export const ContactLetterList = forwardRef<ContactLetterListHandle, ContactLett
         const activeOffsetRef = useRef<number | null>(null);
         const [scrollTop, setScrollTop] = useState(0);
         const [viewportHeight, setViewportHeight] = useState(FALLBACK_VIEWPORT_HEIGHT);
+        const [pointerSelection, setPointerSelection] = useState(false);
         const [activeOffset, setActiveOffsetState] = useState<number | null>(null);
         const [pendingOpenOffset, setPendingOpenOffset] = useState<number | null>(null);
 
@@ -245,6 +246,7 @@ export const ContactLetterList = forwardRef<ContactLetterListHandle, ContactLett
         }, [entries]);
 
         const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+            setPointerSelection(false);
             if (index.totalItems <= 0) return;
             if (event.key === "ArrowDown" || event.key === "ArrowUp") {
                 event.preventDefault();
@@ -325,6 +327,9 @@ export const ContactLetterList = forwardRef<ContactLetterListHandle, ContactLett
                         scrollTopRef.current = next;
                         setScrollTop(next);
                     }}
+                    data-pointer-selection={pointerSelection}
+                    onPointerDown={() => setPointerSelection(true)}
+                    onBlur={() => setPointerSelection(false)}
                     onKeyDown={handleKeyDown}
                 >
                     <div

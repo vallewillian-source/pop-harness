@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildContactIndex } from "../../contacts/contactIndex";
 import { contacts as enUSContacts } from "../../i18n/en-US/contacts";
@@ -17,7 +17,7 @@ afterEach(() => {
 });
 
 describe("LetterIndex", () => {
-    it("renders A to Z with # last and dims letters without contacts", () => {
+    it("renders # before A to Z and dims letters without contacts", () => {
         const index = indexOf([
             { letter: "A", count: 3, offset: 0 },
             { letter: "M", count: 2, offset: 3 },
@@ -34,7 +34,7 @@ describe("LetterIndex", () => {
         const letters = Array.from(slider.querySelectorAll("[data-letter]")).map(
             (node) => node.getAttribute("data-letter"),
         );
-        expect(letters).toEqual([..."ABCDEFGHIJKLMNOPQRSTUVWXYZ".split(""), "#"]);
+        expect(letters).toEqual("#ABCDEFGHIJKLMNOPQRSTUVWXYZ".split(""));
         expect(slider.querySelector("[data-letter='A']")).toHaveAttribute("data-present", "true");
         expect(slider.querySelector("[data-letter='M']")).toHaveAttribute("data-present", "true");
         expect(slider.querySelector("[data-letter='B']")).toHaveAttribute("data-present", "false");
@@ -69,7 +69,7 @@ describe("LetterIndex", () => {
         expect(onJump.mock.calls.length).toBe(calls);
     });
 
-    it("keeps the # group last and jumps to it", () => {
+    it("puts numbers and symbols first for pointer and keyboard navigation", () => {
         const index = indexOf([
             { letter: "A", count: 2, offset: 0 },
             { letter: "Z", count: 1, offset: 2 },
@@ -86,12 +86,38 @@ describe("LetterIndex", () => {
         const slider = screen.getByRole("slider");
         const hash = slider.querySelector("[data-letter='#']") as HTMLElement;
         expect(hash).toHaveAttribute("data-present", "true");
-        expect(hash).toBe(slider.querySelector("[data-letter]")?.parentElement?.lastElementChild);
+        expect(hash).toBe(slider.querySelector("[data-letter]")?.parentElement?.firstElementChild);
+        expect(slider).toHaveAttribute("aria-orientation", "vertical");
+        expect(slider).toHaveAttribute("aria-valuenow", "1");
+        fireEvent.keyDown(slider, { key: "Home" });
+        expect(onJump).toHaveBeenLastCalledWith("#");
+        fireEvent.keyDown(slider, { key: "ArrowDown" });
+        expect(onJump).toHaveBeenLastCalledWith("A");
+        fireEvent.keyDown(slider, { key: "End" });
+        expect(onJump).toHaveBeenLastCalledWith("Z");
         fireEvent.click(hash);
         expect(onJump).toHaveBeenLastCalledWith("#");
         expect(screen.getByTestId("contacts-letter-announcement")).toHaveTextContent(
-            "#, 2 contacts",
+            "Numbers and symbols, 2 contacts",
         );
+    });
+
+    it("keeps the keyboard position when a short section cannot scroll to the top", () => {
+        vi.useFakeTimers();
+        const index = indexOf([
+            { letter: "A", count: 1, offset: 0 },
+            { letter: "B", count: 1, offset: 1 },
+            { letter: "Z", count: 1, offset: 2 },
+        ]);
+        const onJump = vi.fn();
+        render(<LetterIndex sections={index.sections} currentLetter="A" onJump={onJump} />);
+        const slider = screen.getByRole("slider");
+        slider.focus();
+        fireEvent.keyDown(slider, { key: "End" });
+        act(() => vi.advanceTimersByTime(700));
+        expect(slider).toHaveAttribute("aria-valuetext", "Z, 1 contact");
+        fireEvent.keyDown(slider, { key: "ArrowUp" });
+        expect(onJump).toHaveBeenLastCalledWith("B");
     });
 
     it("announces one contact with the singular phrase", () => {
@@ -177,20 +203,11 @@ describe("LetterIndex", () => {
             />,
         );
         const slider = screen.getByRole("slider");
-        slider.getBoundingClientRect = () =>
-            ({
-                x: 0,
-                y: 0,
-                top: 0,
-                left: 0,
-                right: 20,
-                bottom: 432,
-                width: 20,
-                height: 432,
-                toJSON: () => ({}),
-            }) as DOMRect;
+        slider.querySelectorAll("[data-letter]").forEach((slot, index) => {
+            slot.getBoundingClientRect = () => new DOMRect(0, index * 16, 36, 16);
+        });
         const letterY = (letter: string) => {
-            const slot = "ABCDEFGHIJKLMNOPQRSTUVWXYZ#".indexOf(letter);
+            const slot = "#ABCDEFGHIJKLMNOPQRSTUVWXYZ".indexOf(letter);
             return ((slot + 0.5) / 27) * 432;
         };
         fireEvent.pointerDown(slider, { clientY: letterY("A"), button: 0, pointerId: 1 });

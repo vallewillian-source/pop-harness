@@ -4,6 +4,7 @@ import {
     IconArrowLeft,
     IconCheck,
     IconCopy,
+    IconChevronRight,
     IconMessage,
     SofaButton,
     SofaIconButton,
@@ -12,6 +13,8 @@ import {
 import { ApiError } from "../../api/client";
 import { getContact, refreshContact, type ContactDetail } from "../../api/contacts";
 import { formatContactDateTime, formatContactPhone } from "../../contacts/contactFormat";
+import { contactOrigin, summarizeOrigins } from "../../contacts/contactOrigin";
+import { ContactOriginLabel } from "./ContactOriginLabel";
 import { useI18n } from "../../i18n";
 import { ContactAvatar } from "./ContactAvatar";
 import {
@@ -251,19 +254,15 @@ export function ContactDetails({ orgId, contactId, onBack, onStarted, className 
         return (
             <section className={rootClass} data-state="loading" aria-busy="true">
                 <span className="poph-contact-states__visually-hidden" role="status">
-                    {t("contacts.loading")}
+                    {t("contacts.loadingDetails")}
                 </span>
                 <header className="poph-contact-details__top poph-contact-details__top--skeleton">
-                    {onBack !== undefined && (
-                        <div className="poph-contact-details__back">
-                            <SofaSkeleton width={74} height={28} />
-                        </div>
-                    )}
+                    {onBack !== undefined && <BackButton onBack={onBack} />}
                     <div className="poph-contact-details__identity">
-                        <SofaSkeleton width={72} height={72} radius="var(--poph-radius-avatar, 10px)" />
+                        <SofaSkeleton width={56} height={56} radius="var(--poph-radius-avatar, 10px)" />
                         <div className="poph-contact-details__titles">
-                            <SofaSkeleton width={168} height={18} />
-                            <SofaSkeleton width={132} height={12} />
+                            <SofaSkeleton width="72%" height={18} />
+                            <SofaSkeleton width="55%" height={12} />
                         </div>
                         <SofaSkeleton width={130} height={32} radius="var(--pop-radius-md, 10px)" />
                     </div>
@@ -287,7 +286,7 @@ export function ContactDetails({ orgId, contactId, onBack, onStarted, className 
         return (
             <section className={rootClass} data-state="error">
                 {onBack !== undefined && <BackButton onBack={onBack} />}
-                <ContactErrorState onRetry={() => setReloadKey((value) => value + 1)} />
+                <ContactErrorState title={t("contacts.detailsError")} onRetry={() => setReloadKey((value) => value + 1)} />
             </section>
         );
     }
@@ -301,23 +300,24 @@ export function ContactDetails({ orgId, contactId, onBack, onStarted, className 
     const rawPhone = detail.phone?.trim() ?? "";
     const phoneText = rawPhone === "" ? "" : formatContactPhone(rawPhone);
     const origins = detail.origins ?? [];
+    const name = detail.name.trim() || t("contacts.unnamed");
     const conversations = (detail.conversations ?? []).slice(0, 5);
     const updated = formatContactDateTime(detail.updated_at, locale);
 
     return (
-        <section className={rootClass} data-state="ready">
+        <section className={rootClass} data-state="ready" aria-label={t("contacts.detailsTitle")}>
             <header className="poph-contact-details__top">
                 {onBack !== undefined && <BackButton onBack={onBack} />}
                 <div className="poph-contact-details__identity">
                     <ContactAvatar
                         orgId={orgId}
                         contactId={contactId}
-                        name={detail.name}
+                        name={name}
                         version={detail.avatar_version}
-                        size={72}
+                        size={56}
                     />
                     <div className="poph-contact-details__titles">
-                        <h2 className="poph-contact-details__name">{detail.name}</h2>
+                        <h2 className="poph-contact-details__name">{name}</h2>
                         {phoneText !== "" && (
                             <div className="poph-contact-details__phone">
                                 <span className="poph-contact-details__phone-value">{phoneText}</span>
@@ -342,9 +342,11 @@ export function ContactDetails({ orgId, contactId, onBack, onStarted, className 
                             </div>
                         )}
                     </div>
+                </div>
+                <div className="poph-contact-details__actions" role="group" aria-label={t("contacts.contactActions")}>
                     <SofaButton
                         variant="primary"
-                        size="sm"
+                        size="md"
                         icon={<IconMessage size={14} aria-hidden="true" />}
                         onClick={() => setStartOpen(true)}
                     >
@@ -354,13 +356,58 @@ export function ContactDetails({ orgId, contactId, onBack, onStarted, className 
             </header>
 
             <div className="poph-contact-details__body">
+                <section
+                    className="poph-contact-details__section"
+                    aria-labelledby={`${headingId}-channels`}
+                >
+                    <h3 className="poph-contact-details__section-title" id={`${headingId}-channels`}>
+                        {t("contacts.origins")}
+                    </h3>
+                    {origins.length === 0 ? (
+                        <p className="poph-contact-details__empty">{summarizeOrigins(origins, t).accessibilityLabel}</p>
+                    ) : (
+                        <ul className="poph-contact-details__channels">
+                            {origins.map((origin, index) => (
+                                <li
+                                    className="poph-contact-details__channel"
+                                    key={origin.integration_id ?? `removed-${index}`}
+                                >
+                                    <div className="poph-contact-details__channel-head">
+                                        <ContactOriginLabel origin={origin} />
+                                        {hasText(origin.name) && (
+                                            <span className="poph-contact-details__channel-name">
+                                                <span>{t("contacts.usedName")}:</span>{" "}
+                                                <span>{origin.name}</span>
+                                            </span>
+                                        )}
+                                    </div>
+                                    <dl className="poph-contact-details__channel-dates">
+                                        <div className="poph-contact-details__channel-date">
+                                            <dt>{t("contacts.firstContact")}</dt>
+                                            <dd>
+                                                {formatContactDateTime(origin.first_contact_at, locale)}
+                                            </dd>
+                                        </div>
+                                        <div className="poph-contact-details__channel-date">
+                                            <dt>{t("contacts.lastContact")}</dt>
+                                            <dd>
+                                                {formatContactDateTime(origin.last_contact_at, locale)}
+                                            </dd>
+                                        </div>
+                                    </dl>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                </section>
+
                 {hasAbout && (
                     <section
                         className="poph-contact-details__section"
                         aria-labelledby={`${headingId}-about`}
                     >
                         <h3 className="poph-contact-details__section-title" id={`${headingId}-about`}>
-                            {t("contacts.about")}
+                            {t("contacts.information")}
                         </h3>
                         <dl className="poph-contact-details__fields">
                             {about.note !== "" && (
@@ -406,53 +453,6 @@ export function ContactDetails({ orgId, contactId, onBack, onStarted, className 
                     </section>
                 )}
 
-                {origins.length > 0 && (
-                    <section
-                        className="poph-contact-details__section"
-                        aria-labelledby={`${headingId}-channels`}
-                    >
-                        <h3 className="poph-contact-details__section-title" id={`${headingId}-channels`}>
-                            {t("contacts.channels")}
-                        </h3>
-                        <ul className="poph-contact-details__channels">
-                            {origins.map((origin, index) => (
-                                <li
-                                    className="poph-contact-details__channel"
-                                    key={origin.integration_id ?? `removed-${index}`}
-                                >
-                                    <div className="poph-contact-details__channel-head">
-                                        <span className="poph-contact-details__channel-label">
-                                            {origin.label}
-                                        </span>
-                                        <span className="poph-contact-details__channel-name">
-                                            <span className="poph-contact-details__channel-name-label">
-                                                {t("contacts.usedName")}:
-                                            </span>{" "}
-                                            <span className="poph-contact-details__channel-name-value">
-                                                {hasText(origin.name) ? origin.name : "—"}
-                                            </span>
-                                        </span>
-                                    </div>
-                                    <dl className="poph-contact-details__channel-dates">
-                                        <div className="poph-contact-details__channel-date">
-                                            <dt>{t("contacts.firstContact")}</dt>
-                                            <dd>
-                                                {formatContactDateTime(origin.first_contact_at, locale)}
-                                            </dd>
-                                        </div>
-                                        <div className="poph-contact-details__channel-date">
-                                            <dt>{t("contacts.lastContact")}</dt>
-                                            <dd>
-                                                {formatContactDateTime(origin.last_contact_at, locale)}
-                                            </dd>
-                                        </div>
-                                    </dl>
-                                </li>
-                            ))}
-                        </ul>
-                    </section>
-                )}
-
                 <section
                     className="poph-contact-details__section"
                     aria-labelledby={`${headingId}-conversations`}
@@ -465,33 +465,31 @@ export function ContactDetails({ orgId, contactId, onBack, onStarted, className 
                     ) : (
                         <ul className="poph-contact-details__conversations">
                             {conversations.map((conversation) => {
-                                const originLabel = origins.find(
-                                    (origin) => origin.integration_id === conversation.integration_id,
-                                )?.label;
+                                const origin = origins.find(
+                                    (item) => item.integration_id != null && item.integration_id === conversation.integration_id,
+                                );
+                                const channel = contactOrigin(origin ?? { kind: conversation.channel }, t).text;
+                                const date = formatContactDateTime(conversation.last_message_at ?? conversation.created_at, locale);
+                                const statusLabel = conversationStatusLabel(conversation.status, t);
                                 return (
                                     <li key={conversation.id}>
                                         <Link
                                             className="poph-contact-details__conversation"
+                                            aria-label={`${statusLabel} · ${t("contacts.openRecent", { channel, date })}`}
                                             to={`/orgs/${encodeURIComponent(orgId)}/inbox/${encodeURIComponent(
                                                 conversation.id,
                                             )}`}
                                         >
                                             <span className="poph-contact-details__conversation-title">
                                                 <span className="poph-contact-details__conversation-status">
-                                                    {conversationStatusLabel(conversation.status, t)}
+                                                    {statusLabel}
                                                 </span>
-                                                {hasText(originLabel) && (
-                                                    <span className="poph-contact-details__conversation-channel">
-                                                        {originLabel}
-                                                    </span>
-                                                )}
+                                                <span className="poph-contact-details__conversation-channel">
+                                                    {channel}
+                                                </span>
                                             </span>
-                                            <span className="poph-contact-details__conversation-date">
-                                                {formatContactDateTime(
-                                                    conversation.last_message_at ?? conversation.created_at,
-                                                    locale,
-                                                )}
-                                            </span>
+                                            <span className="poph-contact-details__conversation-date">{date}</span>
+                                            <IconChevronRight size={16} aria-hidden="true" />
                                         </Link>
                                     </li>
                                 );
@@ -508,7 +506,7 @@ export function ContactDetails({ orgId, contactId, onBack, onStarted, className 
             <StartConversationDialog
                 orgId={orgId}
                 contactId={contactId}
-                contactName={detail.name}
+                contactName={name}
                 open={startOpen}
                 onClose={() => setStartOpen(false)}
                 onStarted={onStarted}

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
     IconRefresh,
+    IconUsers,
     SofaBanner,
     SofaButton,
     SofaModal,
@@ -19,14 +20,16 @@ import {
     type ContactChangeEventLike,
     type ContactListFetcher,
 } from "../../contacts/useContactList";
+import { useContactSections } from "../../contacts/useContactSections";
 import { useOrgEvents } from "../../hooks/useOrgEvents";
 import { useI18n } from "../../i18n";
 import { useMediaQuery } from "../inbox/responsive";
+import { ContactOriginLabel } from "./ContactOriginLabel";
 import { ContactDetails } from "./ContactDetails";
 import { ContactLetterList, type ContactLetterListHandle } from "./ContactLetterList";
 import {
     ContactChannelDisconnected,
-    ContactEmptyChannelState,
+    ContactEmptyState,
     ContactErrorState,
     ContactListLoading,
     ContactManyUnnamedState,
@@ -50,10 +53,6 @@ export type ChannelContactsModalProps = {
     fetcher?: ContactListFetcher;
     debounceMs?: number;
 };
-
-function failureMessage(failure: unknown): string | undefined {
-    return failure instanceof Error && failure.message ? failure.message : undefined;
-}
 
 function syncTone(state: string | undefined): SofaStatusTone {
     switch (state) {
@@ -83,12 +82,14 @@ export function ChannelContactsModal({
     const { translate: t, locale } = useI18n();
     const compact = useMediaQuery(COMPACT_QUERY);
     const listRef = useRef<ContactLetterListHandle>(null);
+    const listPaneRef = useRef<HTMLDivElement>(null);
+    const detailsPaneRef = useRef<HTMLDivElement>(null);
     const syncingRef = useRef(false);
     const [search, setSearch] = useState("");
     const [selectedId, setSelectedId] = useState<string | null>(null);
     const [currentLetter, setCurrentLetter] = useState("");
     const [syncingRequest, setSyncingRequest] = useState(false);
-    const [syncRequestError, setSyncRequestError] = useState<unknown>(null);
+    const [syncRequestError, setSyncRequestError] = useState(false);
 
     const live = useOrgEvents(open && events === undefined ? orgId : null, { loadUnread: false });
     const listEvents = events ?? live.events;
@@ -105,14 +106,14 @@ export function ChannelContactsModal({
     useEffect(() => {
         setSearch("");
         setSelectedId(null);
-        setSyncRequestError(null);
+        setSyncRequestError(false);
     }, [source.integration_id]);
 
     useEffect(() => {
         if (open) return;
         setSearch("");
         setSelectedId(null);
-        setSyncRequestError(null);
+        setSyncRequestError(false);
     }, [open]);
 
     useEffect(() => {
@@ -120,7 +121,7 @@ export function ChannelContactsModal({
         const handleTab = (event: KeyboardEvent) => {
             if (event.key !== "Tab") return;
             const root = document.querySelector<HTMLElement>(".poph-contacts-modal");
-            if (root === null) return;
+            if (!root || !(event.target instanceof Node) || !root.contains(event.target)) return;
             const focusables = Array.from(
                 root.querySelectorAll<HTMLElement>(
                     'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
@@ -135,6 +136,13 @@ export function ChannelContactsModal({
             event.stopPropagation();
             const active = document.activeElement;
             const current = active instanceof HTMLElement ? focusables.indexOf(active) : -1;
+            if (active === detailsPaneRef.current && !event.shiftKey) {
+                const firstAction = focusables.find((element) => detailsPaneRef.current?.contains(element));
+                if (firstAction) {
+                    firstAction.focus();
+                    return;
+                }
+            }
             const step = event.shiftKey ? -1 : 1;
             const nextIndex =
                 current === -1
@@ -148,7 +156,25 @@ export function ChannelContactsModal({
         return () => document.removeEventListener("keydown", handleTab, true);
     }, [open]);
 
-    const index = useMemo(() => buildContactIndex(list.letters, MODAL_METRICS), [list.letters]);
+    useEffect(() => {
+        if (!open || selectedId === null) return;
+        const pane = detailsPaneRef.current;
+        if (!pane) return;
+        pane.scrollTop = 0;
+        if (compact) pane.focus();
+    }, [compact, open, selectedId]);
+
+    function backToList() {
+        setSelectedId(null);
+        requestAnimationFrame(() => {
+            const pane = listPaneRef.current;
+            const target = pane?.querySelector<HTMLElement>('[role="listbox"]') ?? pane?.querySelector("input");
+            target?.focus();
+        });
+    }
+
+    const { letters, items, ensureRange } = useContactSections(list);
+    const index = useMemo(() => buildContactIndex(letters, MODAL_METRICS), [letters]);
     const resolvedLetter = index.sections.some((section) => section.letter === currentLetter)
         ? currentLetter
         : (index.sections[0]?.letter ?? "");
@@ -157,12 +183,12 @@ export function ChannelContactsModal({
         if (syncingRef.current) return;
         syncingRef.current = true;
         setSyncingRequest(true);
-        setSyncRequestError(null);
+        setSyncRequestError(false);
         try {
             await requestContactSync(orgId, source.integration_id);
             reloadList();
-        } catch (failure) {
-            setSyncRequestError(failure);
+        } catch {
+            setSyncRequestError(true);
         } finally {
             syncingRef.current = false;
             setSyncingRequest(false);
@@ -192,13 +218,27 @@ export function ChannelContactsModal({
     const isEmptyChannel =
         list.status === "ready" && index.totalItems === 0 && list.query === "";
     const syncBusy = syncingRequest || syncState === "syncing";
+    const canSync = canWrite && !disconnected && !syncRequestError && syncState !== "error";
     const showTopSync =
-        canWrite &&
+        canSync &&
         !isEmptyChannel &&
         list.status !== "error" &&
         !(list.status === "loading" && sync === null);
+    const syncButton = (
+        <SofaButton
+            variant={isEmptyChannel ? "primary" : "secondary"}
+            size="sm"
+            icon={<IconRefresh size={14} aria-hidden="true" />}
+            loading={syncBusy}
+            disabled={syncBusy || list.status === "loading"}
+            onClick={() => void requestSync()}
+        >
+            {t("contacts.syncNow")}
+        </SofaButton>
+    );
 
     function syncLabel(): string {
+        if (sync === null && list.status === "error") return t("contacts.loadErrorTitle");
         if (sync === null && list.status === "loading") return t("contacts.loading");
         switch (syncState) {
             case "never":
@@ -226,7 +266,8 @@ export function ChannelContactsModal({
         listBody = (
             <div className="poph-contacts-modal__state">
                 <ContactErrorState
-                    description={failureMessage(list.error)}
+                    title={t("contacts.loadError")}
+                    description={navigator.onLine === false ? t("contacts.offlineHint") : undefined}
                     onRetry={reloadList}
                 />
             </div>
@@ -253,9 +294,15 @@ export function ChannelContactsModal({
         } else {
             listBody = (
                 <div className="poph-contacts-modal__state">
-                    <ContactEmptyChannelState
-                        onSync={canWrite ? () => void requestSync() : undefined}
-                        syncing={syncBusy}
+                    <ContactEmptyState
+                        icon={<IconUsers size={24} aria-hidden="true" />}
+                        title={t("contacts.emptyChannelTitle")}
+                        description={disconnected
+                            ? t("contacts.disconnectedHint")
+                            : sync?.last_completed_at != null
+                              ? t("contacts.emptySyncedChannel")
+                              : t("contacts.emptyChannel")}
+                        action={canSync ? syncButton : undefined}
                     />
                 </div>
             );
@@ -266,11 +313,11 @@ export function ChannelContactsModal({
                 ref={listRef}
                 orgId={orgId}
                 index={index}
-                items={list.items}
+                items={items}
                 selectedId={selectedId}
                 onSelect={selectContact}
                 onCurrentLetterChange={setCurrentLetter}
-                ensureRange={list.ensureRange}
+                ensureRange={ensureRange}
             />
         );
     } else {
@@ -284,12 +331,12 @@ export function ChannelContactsModal({
     const showAlerts =
         disconnected ||
         syncState === "error" ||
-        syncRequestError !== null ||
+        syncRequestError ||
         (sync !== null && sync.hidden > 0);
     const reconnectAction = canWrite && onReconnect !== undefined ? onReconnect : undefined;
-    const syncErrorMessage = failureMessage(syncRequestError) ?? sync?.error_code ?? undefined;
     const listPane = (
         <div
+            ref={listPaneRef}
             className="poph-contacts-modal__list-pane"
             hidden={compact && selectedId !== null}
         >
@@ -303,6 +350,11 @@ export function ChannelContactsModal({
                     size="md"
                 />
             </div>
+            {hasList && (
+                <div className="poph-contacts-modal__count" role="status">
+                    {t(index.totalItems === 1 ? "contacts.totalOne" : "contacts.totalMany", { count: index.totalItems })}
+                </div>
+            )}
             <div className="poph-contacts-modal__listwrap">
                 {listBody}
                 {hasList && index.sections.length > 0 && (
@@ -316,18 +368,27 @@ export function ChannelContactsModal({
         </div>
     );
     const detailsPane = (
-        <div className="poph-contacts-modal__details-pane" data-testid="contacts-details-pane">
+        <div
+            ref={detailsPaneRef}
+            className="poph-contacts-modal__details-pane"
+            data-testid="contacts-details-pane"
+            tabIndex={-1}
+            role="group"
+            aria-label={t("contacts.detailsTitle")}
+        >
             {selectedId !== null ? (
                 <div key={selectedId} className="poph-contacts-modal__details">
                     <ContactDetails
                         orgId={orgId}
                         contactId={selectedId}
-                        onBack={compact ? () => setSelectedId(null) : undefined}
+                        onBack={compact ? backToList : undefined}
                         className="poph-contacts-modal__details-body"
                     />
                 </div>
             ) : (
                 <div className="poph-contacts-modal__invite" data-testid="contacts-invite">
+                    <IconUsers size={32} aria-hidden="true" />
+                    <strong>{t("contacts.detailsTitle")}</strong>
                     {t("contacts.selectContact")}
                 </div>
             )}
@@ -339,31 +400,21 @@ export function ChannelContactsModal({
         <SofaModal
             open={open}
             onOpenChange={onOpenChange}
-            title={t("contacts.modalTitle", { channel: source.label })}
+            title={t("contacts.modalTitle", { channel: source.label.trim() || t("contacts.integrationUnknown") })}
             closeLabel={t("contacts.closeDialog")}
             size="xl"
             id="poph-contacts-modal"
             className={`poph-contacts-modal${compactClass}`}
         >
-            <div className="poph-contacts-modal__top">
+            <div className="poph-contacts-modal__top" hidden={compact && selectedId !== null}>
                 <div className="poph-contacts-modal__sync">
                     <div className="poph-contacts-modal__sync-info">
+                        <ContactOriginLabel origin={{ kind: source.kind }} />
                         <SofaStatusIndicator tone={syncTone(syncState)}>
                             {syncLabel()}
                         </SofaStatusIndicator>
                     </div>
-                    {showTopSync && (
-                        <SofaButton
-                            variant="secondary"
-                            size="sm"
-                            icon={<IconRefresh size={14} aria-hidden="true" />}
-                            loading={syncBusy}
-                            disabled={syncBusy || list.status === "loading"}
-                            onClick={() => void requestSync()}
-                        >
-                            {t("contacts.syncNow")}
-                        </SofaButton>
-                    )}
+                    {showTopSync && syncButton}
                 </div>
                 {showAlerts && (
                     <div className="poph-contacts-modal__alerts">
@@ -373,12 +424,12 @@ export function ChannelContactsModal({
                                 onReconnect={reconnectAction}
                             />
                         )}
-                        {(syncState === "error" || syncRequestError !== null) && (
+                        {(syncState === "error" || syncRequestError) && (
                             <SofaBanner
                                 tone="danger"
                                 title={t("contacts.stateError")}
                                 action={
-                                    canWrite ? (
+                                    canWrite && !disconnected ? (
                                         <SofaButton
                                             variant="subtle"
                                             size="sm"
@@ -390,9 +441,7 @@ export function ChannelContactsModal({
                                         </SofaButton>
                                     ) : undefined
                                 }
-                            >
-                                {syncErrorMessage}
-                            </SofaBanner>
+                            />
                         )}
                         {sync !== null && sync.hidden > 0 && (
                             <ContactManyUnnamedState
@@ -405,7 +454,7 @@ export function ChannelContactsModal({
             </div>
             <div className="poph-contacts-modal__columns">
                 {listPane}
-                {(!compact || selectedId !== null) && detailsPane}
+                {((!compact && hasList) || selectedId !== null) && detailsPane}
             </div>
         </SofaModal>
     );

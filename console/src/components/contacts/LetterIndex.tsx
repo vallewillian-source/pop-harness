@@ -22,21 +22,22 @@ export type LetterIndexProps = {
 };
 
 function buildLetters(sections: readonly ContactIndexSection[]): string[] {
-    const letters = [...ALPHABET];
+    const letters = ["#", ...ALPHABET];
     for (const section of sections) {
-        if (section.letter !== "#" && !letters.includes(section.letter)) letters.push(section.letter);
+        if (!letters.includes(section.letter)) letters.push(section.letter);
     }
-    letters.push("#");
     return letters;
 }
 
 export function LetterIndex({ sections, currentLetter, onJump, className }: LetterIndexProps) {
     const { translate: t } = useI18n();
-    const containerRef = useRef<HTMLDivElement>(null);
+    const trackRef = useRef<HTMLSpanElement>(null);
     const pressedRef = useRef(false);
     const lastLetterRef = useRef<string | null>(null);
     const bubbleTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
     const [pressed, setPressed] = useState(false);
+    const [keyboardLetter, setKeyboardLetter] = useState<string | null>(null);
+    const [bubbleTop, setBubbleTop] = useState(0);
     const [bubble, setBubble] = useState<string | null>(null);
     const [announcement, setAnnouncement] = useState("");
 
@@ -75,13 +76,16 @@ export function LetterIndex({ sections, currentLetter, onJump, className }: Lett
 
     const countFor = useCallback((letter: string) => counts.get(letter) ?? 0, [counts]);
 
-    const announce = useCallback(
+    const presentLetters = useMemo(() => letters.filter((letter) => countFor(letter) > 0), [letters, countFor]);
+
+    const describe = useCallback(
         (letter: string) => {
             const count = countFor(letter);
             const phrase = t(count === 1 ? "contacts.letterCountOne" : "contacts.letterCountMany", {
                 count,
             });
-            setAnnouncement(`${letter}, ${phrase}`);
+            const name = letter === "#" ? t("contacts.otherCharacters") : letter;
+            return `${name}, ${phrase}`;
         },
         [countFor, t],
     );
@@ -90,7 +94,7 @@ export function LetterIndex({ sections, currentLetter, onJump, className }: Lett
         (letter: string, keepBubble: boolean) => {
             if (countFor(letter) <= 0) return;
             onJump(letter);
-            announce(letter);
+            setAnnouncement(describe(letter));
             if (keepBubble) {
                 clearTimer();
                 setBubble(letter);
@@ -98,27 +102,23 @@ export function LetterIndex({ sections, currentLetter, onJump, className }: Lett
                 hideBubbleSoon(letter);
             }
         },
-        [countFor, onJump, announce, clearTimer, hideBubbleSoon],
+        [countFor, onJump, describe, clearTimer, hideBubbleSoon],
     );
 
-    const letterAtPosition = useCallback(
-        (clientY: number): string | null => {
-            const element = containerRef.current;
-            if (element === null) return null;
-            const rect = element.getBoundingClientRect();
-            const height = rect.height > 0 ? rect.height : letters.length * 16;
-            if (height <= 0) return null;
-            const slot = Math.min(
-                letters.length - 1,
-                Math.max(0, Math.floor(((clientY - rect.top) / height) * letters.length)),
-            );
-            return letters[slot] ?? null;
-        },
-        [letters],
-    );
+    function letterAtPosition(clientY: number): string | null {
+        const track = trackRef.current;
+        if (!track) return null;
+        for (const slot of track.children) {
+            if (clientY < slot.getBoundingClientRect().bottom) return slot.getAttribute("data-letter");
+        }
+        return letters.at(-1) ?? null;
+    }
 
     const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
         if (event.button !== undefined && event.button !== 0) return;
+        setKeyboardLetter(null);
+        const track = trackRef.current;
+        if (event.pointerType === "touch" && track && track.scrollHeight > track.clientHeight) return;
         const letter = letterAtPosition(event.clientY);
         if (letter === null) return;
         pressedRef.current = true;
@@ -150,69 +150,51 @@ export function LetterIndex({ sections, currentLetter, onJump, className }: Lett
         if (letter !== null) hideBubbleSoon(letter);
     };
 
-    const anchorLetter = useCallback((): string | null => {
-        if (bubble !== null && countFor(bubble) > 0) return bubble;
-        if (countFor(currentLetter) > 0) return currentLetter;
-        return sections[0]?.letter ?? null;
-    }, [bubble, currentLetter, countFor, sections]);
-
-    const moveBy = useCallback(
-        (direction: 1 | -1) => {
-            const present = sections.map((section) => section.letter);
-            if (present.length === 0) return;
-            const anchor = anchorLetter();
-            const position = anchor === null ? -1 : present.indexOf(anchor);
-            let target: string | undefined;
-            if (position === -1) {
-                target = direction === 1 ? present[0] : present[present.length - 1];
-            } else {
-                target = present[Math.min(present.length - 1, Math.max(0, position + direction))];
-            }
-            if (target !== undefined) jumpTo(target, false);
-        },
-        [sections, anchorLetter, jumpTo],
-    );
+    const valueLetter = [bubble, keyboardLetter, currentLetter].find(
+        (letter) => letter !== null && countFor(letter) > 0,
+    ) ?? presentLetters[0] ?? "";
+    const valueIndex = Math.max(0, presentLetters.indexOf(valueLetter));
 
     const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-        if (event.key === "ArrowDown" || event.key === "ArrowRight") {
-            event.preventDefault();
-            moveBy(1);
-            return;
+        let target: string | undefined;
+        switch (event.key) {
+            case "ArrowDown":
+            case "ArrowRight":
+                target = presentLetters[Math.min(presentLetters.length - 1, valueIndex + 1)];
+                break;
+            case "ArrowUp":
+            case "ArrowLeft":
+                target = presentLetters[Math.max(0, valueIndex - 1)];
+                break;
+            case "Home":
+                target = presentLetters[0];
+                break;
+            case "End":
+                target = presentLetters.at(-1);
+                break;
+            default:
+                return;
         }
-        if (event.key === "ArrowUp" || event.key === "ArrowLeft") {
-            event.preventDefault();
-            moveBy(-1);
-            return;
-        }
-        if (event.key === "Home") {
-            event.preventDefault();
-            const first = sections[0];
-            if (first !== undefined) jumpTo(first.letter, false);
-            return;
-        }
-        if (event.key === "End") {
-            event.preventDefault();
-            const last = sections[sections.length - 1];
-            if (last !== undefined) jumpTo(last.letter, false);
+        event.preventDefault();
+        if (target !== undefined) {
+            setKeyboardLetter(target);
+            jumpTo(target, false);
         }
     };
 
-    const valueLetter =
-        countFor(currentLetter) > 0 ? currentLetter : (sections[0]?.letter ?? "");
-    const valueIndex = Math.max(
-        0,
-        sections.findIndex((section) => section.letter === valueLetter),
-    );
-    const valueCount = countFor(valueLetter);
-    const valueText =
-        valueLetter === ""
-            ? ""
-            : `${valueLetter}, ${t(
-                  valueCount === 1 ? "contacts.letterCountOne" : "contacts.letterCountMany",
-                  { count: valueCount },
-              )}`;
-    const bubbleSlot = bubble === null ? 0 : Math.max(0, letters.indexOf(bubble));
-    const bubbleTop = `${((bubbleSlot + 0.5) / letters.length) * 100}%`;
+    useEffect(() => {
+        const track = trackRef.current;
+        const slot = track?.children[letters.indexOf(valueLetter)];
+        if (!track || !(slot instanceof HTMLElement)) return;
+        if (!pressedRef.current) {
+            if (slot.offsetTop < track.scrollTop) track.scrollTop = slot.offsetTop;
+            if (slot.offsetTop + slot.offsetHeight > track.scrollTop + track.clientHeight) {
+                track.scrollTop = slot.offsetTop + slot.offsetHeight - track.clientHeight;
+            }
+        }
+        setBubbleTop(slot.offsetTop + slot.offsetHeight / 2 - track.scrollTop);
+    }, [letters, valueLetter, bubble]);
+
     const rootClass = [
         "poph-contacts-modal__index",
         pressed ? "poph-contacts-modal__index--pressed" : "",
@@ -223,23 +205,24 @@ export function LetterIndex({ sections, currentLetter, onJump, className }: Lett
 
     return (
         <div
-            ref={containerRef}
             className={rootClass}
             role="slider"
             tabIndex={0}
             aria-label={t("contacts.letterIndex")}
+            aria-orientation="vertical"
             aria-valuemin={0}
-            aria-valuemax={Math.max(0, sections.length - 1)}
+            aria-valuemax={Math.max(0, presentLetters.length - 1)}
             aria-valuenow={valueIndex}
-            aria-valuetext={valueText}
+            aria-valuetext={valueLetter ? describe(valueLetter) : ""}
             data-testid="contacts-letter-index"
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerEnd}
             onPointerCancel={handlePointerEnd}
             onKeyDown={handleKeyDown}
+            onBlur={() => setKeyboardLetter(null)}
         >
-            <span className="poph-contacts-modal__index-track" aria-hidden="true">
+            <span ref={trackRef} className="poph-contacts-modal__index-track" aria-hidden="true">
                 {letters.map((letter) => {
                     const present = countFor(letter) > 0;
                     return (
@@ -249,6 +232,8 @@ export function LetterIndex({ sections, currentLetter, onJump, className }: Lett
                                 present ? " poph-contacts-modal__index-letter--present" : ""
                             }`}
                             data-letter={letter}
+                            data-current={letter === valueLetter}
+                            title={present ? (letter === "#" ? t("contacts.jumpToOther") : t("contacts.jumpToLetter", { letter })) : undefined}
                             data-present={present ? "true" : "false"}
                             onClick={() => {
                                 if (present) jumpTo(letter, false);

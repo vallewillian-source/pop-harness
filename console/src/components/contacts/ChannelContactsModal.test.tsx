@@ -267,11 +267,13 @@ describe("ChannelContactsModal", () => {
         renderModal();
         const dialog = await openDialog();
 
-        expect(within(dialog).getByTestId("contacts-invite")).toHaveTextContent(
+        expect(await within(dialog).findByTestId("contacts-invite")).toHaveTextContent(
             enUSContacts.selectContact,
         );
         await waitFor(() => expect(rowElements().length).toBe(2));
         const rows = rowElements();
+        expect(within(dialog).getByText("2 contacts")).toBeVisible();
+        expect(within(dialog).getByText("WhatsApp")).toBeVisible();
         expect(rows[0]).toHaveTextContent("Alice Novak");
         expect(rows[0]).toHaveTextContent(formatContactPhone(alice.phone));
         expect(server.callsFor("GET", `/admin/v1/orgs/${ORG}/contacts?`)).toHaveLength(1);
@@ -341,6 +343,34 @@ describe("ChannelContactsModal", () => {
         fireEvent.scroll(list, { target: { scrollTop: 280000 } });
         await waitFor(() => expect(rowElements().length).toBeGreaterThan(0));
         expect(rowElements().length).toBeLessThan(60);
+    });
+
+    it("loads the last server page first for numbers and symbols before accented names", async () => {
+        const items = [
+            contact(1, "A", "Åsa Lind"),
+            ...Array.from({ length: 200 }, (_, index) => contact(index + 2, "M")),
+            contact(202, "#", "9 Studio"),
+            contact(203, "#", "! Studio"),
+        ];
+        const server = serve({ items });
+        renderModal();
+        await openDialog();
+        await screen.findByText("9 Studio");
+        expect(rowElements().slice(0, 3).map((row) => row.dataset.letter)).toEqual(["#", "#", "A"]);
+        expect(rowElements()[1]).toHaveTextContent("! Studio");
+        expect(rowElements()[2]).toHaveTextContent("Åsa Lind");
+        expect(screen.getByTestId("contacts-sticky-letter")).toHaveTextContent("#");
+        expect(server.callsFor("GET", `/admin/v1/orgs/${ORG}/contacts?`).some(
+            (call) => call.url.includes("offset=200"),
+        )).toBe(true);
+        const slider = screen.getByRole("slider");
+        expect(slider).toHaveAttribute("aria-valuetext", "Numbers and symbols, 2 contacts");
+        fireEvent.keyDown(slider, { key: "ArrowDown" });
+        expect(screen.getByTestId("contacts-sticky-letter")).toHaveTextContent("A");
+        fireEvent.keyDown(slider, { key: "Home" });
+        expect(screen.getByTestId("contacts-sticky-letter")).toHaveTextContent("#");
+        fireEvent.click(rowElements()[1] as HTMLElement);
+        expect(await screen.findByText("About ct_00203")).toBeVisible();
     });
 
     it("jumps the index to a letter whose page has not been loaded yet", async () => {
@@ -458,6 +488,7 @@ describe("ChannelContactsModal", () => {
         const view = renderModal({ canWrite: true });
         const dialog = await openDialog();
         expect(await within(dialog).findByText(enUSContacts.emptyChannel)).toBeInTheDocument();
+        expect(within(dialog).queryByTestId("contacts-invite")).toBeNull();
         const syncButton = within(dialog).getByRole("button", { name: enUSContacts.syncNow });
         fireEvent.click(syncButton);
         await waitFor(() =>
@@ -527,7 +558,7 @@ describe("ChannelContactsModal", () => {
         renderModal();
         await openDialog();
         expect(await screen.findByText(enUSContacts.loadError)).toBeInTheDocument();
-        expect(screen.getByText("The list could not be read.")).toBeInTheDocument();
+        expect(screen.queryByText("The list could not be read.")).toBeNull();
         fireEvent.click(screen.getByRole("button", { name: enUSContacts.retry }));
         expect(await screen.findByText("Alice Novak")).toBeInTheDocument();
     });
@@ -539,6 +570,7 @@ describe("ChannelContactsModal", () => {
         renderModal({ source, onReconnect });
         await openDialog();
         await screen.findByText("Alice Novak");
+        expect(screen.queryByRole("button", { name: enUSContacts.syncNow })).toBeNull();
         const date = formatContactDateTime(NOW, "en-US");
         expect(
             screen.getByText(`This channel is disconnected. Last updated: ${date}.`),
@@ -589,7 +621,7 @@ describe("ChannelContactsModal", () => {
         await openDialog();
         await screen.findByText("Alice Novak");
         expect(screen.getAllByText(enUSContacts.stateError).length).toBeGreaterThan(0);
-        expect(screen.getByText("evolution_unavailable")).toBeInTheDocument();
+        expect(screen.queryByText("evolution_unavailable")).toBeNull();
         fireEvent.click(screen.getByRole("button", { name: enUSContacts.retry }));
         await waitFor(() =>
             expect(
@@ -602,7 +634,7 @@ describe("ChannelContactsModal", () => {
         renderModal({ canWrite: false });
         await openDialog();
         await screen.findByText("Alice Novak");
-        expect(screen.getByText("evolution_unavailable")).toBeInTheDocument();
+        expect(screen.queryByText("evolution_unavailable")).toBeNull();
         expect(screen.queryByRole("button", { name: enUSContacts.retry })).toBeNull();
         expect(screen.queryByRole("button", { name: enUSContacts.syncNow })).toBeNull();
     });
@@ -651,8 +683,13 @@ describe("ChannelContactsModal", () => {
         fireEvent.click(rowElements()[0] as HTMLElement);
         expect(await screen.findByText("About ct_00001")).toBeInTheDocument();
         expect(screen.queryByRole("listbox")).toBeNull();
+        const pane = screen.getByTestId("contacts-details-pane");
+        expect(pane).toHaveFocus();
+        fireEvent.keyDown(pane, { key: "Tab" });
+        expect(screen.getByRole("button", { name: enUSContacts.back })).toHaveFocus();
         fireEvent.click(screen.getByRole("button", { name: enUSContacts.back }));
         expect(await screen.findByText("Alice Novak")).toBeInTheDocument();
+        await waitFor(() => expect(screen.getByRole("listbox")).toHaveFocus());
         expect(screen.queryByTestId("contacts-details-pane")).toBeNull();
     });
 
@@ -662,7 +699,7 @@ describe("ChannelContactsModal", () => {
         renderModal();
         const dialog = await screen.findByRole("dialog", { name: "Contatos · Fictional Store" });
         await waitForModalFocus();
-        expect(await within(dialog).findByText(ptBRContacts.emptyChannel)).toBeInTheDocument();
+        expect(await within(dialog).findByText(ptBRContacts.emptySyncedChannel)).toBeInTheDocument();
         expect(
             within(dialog).getByRole("searchbox", { name: ptBRContacts.searchLabel }),
         ).toBeInTheDocument();

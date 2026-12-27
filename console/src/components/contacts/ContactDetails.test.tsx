@@ -128,7 +128,7 @@ describe("ContactDetails", () => {
 
         const { container } = renderDetails();
         expect(container.querySelector("[data-state='loading']")).not.toBeNull();
-        expect(screen.getByText(enUSContacts.loading)).toBeInTheDocument();
+        expect(screen.getByText(enUSContacts.loadingDetails)).toBeInTheDocument();
 
         expect(await screen.findByText("Alice Novak")).toBeInTheDocument();
         expect(screen.getByText("Replies from Monday to Friday")).toBeInTheDocument();
@@ -178,7 +178,7 @@ describe("ContactDetails", () => {
         renderDetails();
 
         expect(await screen.findByText("Fictional shop")).toBeInTheDocument();
-        expect(screen.getByRole("heading", { name: enUSContacts.about })).toBeInTheDocument();
+        expect(screen.getByRole("heading", { name: enUSContacts.information })).toBeInTheDocument();
         expect(screen.getByText(enUSContacts.fieldNote)).toBeInTheDocument();
         expect(screen.getByText(enUSContacts.fieldEmail)).toBeInTheDocument();
         expect(screen.getByText(enUSContacts.fieldWebsite)).toBeInTheDocument();
@@ -201,8 +201,9 @@ describe("ContactDetails", () => {
         expect(screen.getByText(enUSContacts.noConversations)).toBeInTheDocument();
     });
 
-    it("drops every empty field and section", async () => {
+    it("shows fallbacks for missing names and origins without empty information fields", async () => {
         const detail = baseDetail({
+            name: "  ",
             phone: null,
             origins: [],
             conversations: [],
@@ -218,13 +219,13 @@ describe("ContactDetails", () => {
             .install();
         renderDetails();
 
-        expect(await screen.findByText("Alice Novak")).toBeInTheDocument();
-        expect(screen.queryByRole("heading", { name: enUSContacts.about })).toBeNull();
+        expect(await screen.findByRole("heading", { name: enUSContacts.unnamed })).toBeInTheDocument();
+        expect(screen.queryByRole("heading", { name: enUSContacts.information })).toBeNull();
         expect(screen.queryByText(enUSContacts.fieldNote)).toBeNull();
         expect(screen.queryByText(enUSContacts.fieldEmail)).toBeNull();
         expect(screen.queryByText(enUSContacts.fieldWebsite)).toBeNull();
         expect(screen.queryByText(enUSContacts.fieldDescription)).toBeNull();
-        expect(screen.queryByRole("heading", { name: enUSContacts.channels })).toBeNull();
+        expect(screen.getByText(enUSContacts.noOrigins)).toBeInTheDocument();
         expect(screen.queryByRole("button", { name: enUSContacts.copyPhone })).toBeNull();
         expect(screen.getByText(enUSContacts.noConversations)).toBeInTheDocument();
     });
@@ -303,8 +304,8 @@ describe("ContactDetails", () => {
             .install();
         renderDetails();
 
-        expect(await screen.findByText(enUSContacts.loadError)).toBeInTheDocument();
-        expect(screen.getByText(enUSContacts.loadError).closest("[role='alert']")).not.toBeNull();
+        expect(await screen.findByText(enUSContacts.detailsError)).toBeInTheDocument();
+        expect(screen.getByText(enUSContacts.detailsError).closest("[role='alert']")).not.toBeNull();
         await user.click(screen.getByRole("button", { name: enUSContacts.retry }));
         expect(await screen.findByText("Alice Novak")).toBeInTheDocument();
         expect(attempts).toBe(2);
@@ -323,7 +324,30 @@ describe("ContactDetails", () => {
             expect(screen.getByText("Alice Novak")).toBeInTheDocument();
         });
         expect(screen.getByText("Replies from Monday to Friday")).toBeInTheDocument();
-        expect(screen.queryByText(enUSContacts.loadError)).toBeNull();
+        expect(screen.queryByText(enUSContacts.detailsError)).toBeNull();
+    });
+
+    it("renders all visible origins with decorative icons and a neutral fallback", async () => {
+        const detail = baseDetail();
+        detail.origins.push({
+            ...detail.origins[0]!,
+            integration_id: null,
+            kind: "unknown",
+            label: "Support",
+            name: "",
+        });
+        new FakeServer()
+            .respond("GET", DETAIL_PATH, { status: 200, body: detail })
+            .respond("POST", REFRESH_PATH, { status: 200, body: detail })
+            .install();
+        renderDetails();
+
+        const section = await screen.findByRole("region", { name: enUSContacts.origins });
+        for (const label of ["WhatsApp · Store Main", "Channel · Support"]) {
+            expect(within(section).getByText(label).querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+        }
+        expect(within(section).getAllByText(/Name used/)).toHaveLength(1);
+        expect(screen.getByRole("link", { name: /Open conversation on WhatsApp · Store Main/ })).toBeVisible();
     });
 
     it("lists channels and at most five recent conversations with their links", async () => {
@@ -345,9 +369,9 @@ describe("ContactDetails", () => {
 
         expect(await screen.findByText("Alice Store")).toBeInTheDocument();
         const channelsSection = screen
-            .getByRole("heading", { name: enUSContacts.channels })
+            .getByRole("heading", { name: enUSContacts.origins })
             .closest("section") as HTMLElement;
-        expect(within(channelsSection).getByText("Store Main")).toBeInTheDocument();
+        expect(within(channelsSection).getByText("WhatsApp · Store Main")).toBeInTheDocument();
         expect(within(channelsSection).getByText("Alice Store")).toBeInTheDocument();
         expect(
             within(channelsSection).getByText(new RegExp(enUSContacts.usedName)),
@@ -416,8 +440,8 @@ describe("ContactDetails", () => {
 
         handler();
         const english = renderDetails();
-        expect(await screen.findByRole("heading", { name: enUSContacts.about })).toBeInTheDocument();
-        expect(screen.getByRole("heading", { name: enUSContacts.channels })).toBeInTheDocument();
+        expect(await screen.findByRole("heading", { name: enUSContacts.information })).toBeInTheDocument();
+        expect(screen.getByRole("heading", { name: enUSContacts.origins })).toBeInTheDocument();
         expect(
             screen.getByRole("heading", { name: enUSContacts.recentConversations }),
         ).toBeInTheDocument();
@@ -440,9 +464,9 @@ describe("ContactDetails", () => {
         handler();
         renderDetails();
         expect(
-            await screen.findByRole("heading", { name: ptBRContacts.about }),
+            await screen.findByRole("heading", { name: ptBRContacts.information }),
         ).toBeInTheDocument();
-        expect(screen.getByRole("heading", { name: ptBRContacts.channels })).toBeInTheDocument();
+        expect(screen.getByRole("heading", { name: ptBRContacts.origins })).toBeInTheDocument();
         expect(
             screen.getByRole("heading", { name: ptBRContacts.recentConversations }),
         ).toBeInTheDocument();
