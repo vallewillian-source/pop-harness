@@ -1,6 +1,6 @@
 .sofa-modal.poph-contacts-modal {
-    height: min(760px, calc(100vh - 40px));
-    max-height: calc(100vh - 40px);
+    height: min(760px, calc(100dvh - 40px));
+    max-height: calc(100dvh - 40px);
     overflow: hidden;
 }
 
@@ -8,6 +8,12 @@
     flex: none;
     padding: 16px 20px 12px;
     border-bottom: 1px solid var(--pop-line, var(--poph-line));
+}
+
+.poph-contacts-modal .sofa-modal__title {
+    max-height: 15dvh;
+    overflow: auto;
+    overflow-wrap: anywhere;
 }
 
 .poph-contacts-modal .sofa-modal__body {
@@ -47,6 +53,8 @@
     flex: none;
     flex-direction: column;
     gap: 8px;
+    max-height: 30dvh;
+    overflow-y: auto;
     padding: 10px 20px;
     border-bottom: 1px solid var(--pop-line, var(--poph-line));
     background: var(--pop-surface-raised, var(--poph-surface-raised));
@@ -89,7 +97,7 @@
 
 .poph-contacts-modal__list-pane {
     display: flex;
-    flex: 0 0 360px;
+    flex: 0 0 clamp(304px, 34%, 372px);
     flex-direction: column;
     width: 360px;
     min-width: 0;
@@ -123,6 +131,12 @@
     box-shadow: 0 0 0 2px var(--pop-accent-ink, var(--poph-accent-ink));
 }
 
+.poph-contacts-modal__count {
+    padding: 0 12px 10px;
+    color: var(--pop-text-secondary);
+    font-size: 12px;
+}
+
 .poph-contacts-modal__listwrap {
     position: relative;
     display: flex;
@@ -143,8 +157,9 @@
     display: flex;
     flex: 1 1 auto;
     flex-direction: column;
-    justify-content: center;
+    justify-content: safe center;
     min-height: 0;
+    overflow-wrap: anywhere;
     overflow-y: auto;
     padding: 20px 14px;
 }
@@ -181,7 +196,7 @@
     border-bottom: 1px solid var(--pop-line, var(--poph-line));
     color: var(--pop-text-muted, var(--poph-text-muted));
     font-family: var(--pop-font-sans, "IBM Plex Sans", sans-serif);
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 700;
     line-height: 1;
     pointer-events: none;
@@ -200,9 +215,15 @@
     border-bottom: 1px solid var(--pop-line, var(--poph-line));
     color: var(--pop-text-muted, var(--poph-text-muted));
     font-family: var(--pop-font-sans, "IBM Plex Sans", sans-serif);
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 700;
     line-height: 1;
+}
+
+.poph-contacts-modal__letter,
+.poph-contacts-modal__sticky {
+    background: var(--pop-surface-card, var(--pop-surface-raised));
+    color: var(--pop-text-muted-card, var(--pop-text-secondary));
 }
 
 .poph-contacts-modal__row {
@@ -233,12 +254,12 @@
     box-shadow: inset 2px 0 0 var(--pop-accent-ink, var(--poph-accent-ink));
 }
 
-.poph-contacts-modal__row--active {
+.poph-contacts-modal__scroll:focus-visible .poph-contacts-modal__row--active {
     z-index: 1;
     box-shadow: inset 0 0 0 2px var(--pop-accent-ink, var(--poph-accent-ink));
 }
 
-.poph-contacts-modal__row--selected.poph-contacts-modal__row--active {
+.poph-contacts-modal__scroll:focus-visible .poph-contacts-modal__row--selected.poph-contacts-modal__row--active {
     box-shadow:
         inset 2px 0 0 var(--pop-accent-ink, var(--poph-accent-ink)),
         inset 0 0 0 2px var(--pop-accent-ink, var(--poph-accent-ink));
@@ -369,7 +390,8 @@
     min-width: 0;
     min-height: 0;
     overflow-y: auto;
-    padding: 18px 20px;
+    padding: 20px 24px;
+    overscroll-behavior: contain;
     background: var(--pop-surface-raised, var(--poph-surface-raised));
     color: var(--pop-text-primary, var(--poph-text-primary));
 }
@@ -379,7 +401,7 @@
     flex: 1 1 auto;
     flex-direction: column;
     min-width: 0;
-    min-height: 0;
+    min-height: min-content;
     animation: poph-contacts-modal-swap 120ms ease-out;
 }
 
@@ -392,11 +414,23 @@
     flex: 1 1 auto;
     padding: 24px;
     place-items: center;
-    color: var(--pop-text-muted, var(--poph-text-muted));
+    align-content: safe center;
+    gap: 8px;
+    color: var(--pop-text-secondary);
     font-family: var(--pop-font-sans, "IBM Plex Sans", sans-serif);
     font-size: 13px;
     line-height: 1.45;
     text-align: center;
+}
+
+.poph-contacts-modal__invite strong {
+    font-size: 16px;
+    color: var(--pop-text-primary);
+}
+
+.poph-contacts-modal__details-pane:focus-visible {
+    outline: 2px solid var(--pop-accent-ink);
+    outline-offset: -2px;
 }
 
 .poph-contacts-modal :is(button, a, [tabindex="0"]):focus-visible {
@@ -427,6 +461,12 @@
 }
 
 @media (max-width: 780px) {
+    .sofa-modal.poph-contacts-modal--compact {
+        width: calc(100vw - 16px);
+        height: calc(100dvh - 16px);
+        max-height: calc(100dvh - 16px);
+    }
+
     .poph-contacts-modal--compact .poph-contacts-modal__top {
         padding: 10px 14px;
     }
