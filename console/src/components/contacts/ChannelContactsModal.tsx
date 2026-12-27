@@ -135,6 +135,13 @@ export function ChannelContactsModal({
             event.stopPropagation();
             const active = document.activeElement;
             const current = active instanceof HTMLElement ? focusables.indexOf(active) : -1;
+            if (active === detailsPaneRef.current && !event.shiftKey) {
+                const firstAction = focusables.find((element) => detailsPaneRef.current?.contains(element));
+                if (firstAction) {
+                    firstAction.focus();
+                    return;
+                }
+            }
             const step = event.shiftKey ? -1 : 1;
             const nextIndex =
                 current === -1
@@ -364,7 +371,7 @@ export function ChannelContactsModal({
             className="poph-contacts-modal__details-pane"
             data-testid="contacts-details-pane"
             tabIndex={-1}
-            role="region"
+            role="group"
             aria-label={t("contacts.detailsTitle")}
         >
             {selectedId !== null ? (
@@ -397,7 +404,7 @@ export function ChannelContactsModal({
             id="poph-contacts-modal"
             className={`poph-contacts-modal${compactClass}`}
         >
-            <div className="poph-contacts-modal__top">
+            <div className="poph-contacts-modal__top" hidden={compact && selectedId !== null}>
                 <div className="poph-contacts-modal__sync">
                     <div className="poph-contacts-modal__sync-info">
                         <ContactOriginLabel origin={{ kind: source.kind }} />
@@ -445,7 +452,7 @@ export function ChannelContactsModal({
             </div>
             <div className="poph-contacts-modal__columns">
                 {listPane}
-                {(!compact || selectedId !== null) && detailsPane}
+                {((!compact && hasList) || selectedId !== null) && detailsPane}
             </div>
         </SofaModal>
     );

@@ -108,6 +108,17 @@
     font-family: var(--pop-font-sans, "IBM Plex Sans", sans-serif);
 }
 
+.poph-contacts-modal__list-pane:only-child {
+    flex: 1;
+    border-right: none;
+}
+
+.poph-contacts-modal__list-pane:only-child .poph-contacts-modal__search {
+    max-width: 520px;
+    width: 100%;
+    align-self: center;
+}
+
 .poph-contacts-modal__search {
     flex: none;
     padding: 12px 12px 10px;
@@ -183,47 +194,28 @@
     width: 100%;
 }
 
+.poph-contacts-modal__letter,
 .poph-contacts-modal__sticky {
     position: absolute;
-    top: 0;
     right: 24px;
     left: 0;
-    z-index: 3;
     display: flex;
     align-items: center;
     padding: 0 12px;
-    background: var(--pop-surface-panel, var(--poph-surface));
+    background: var(--pop-surface-card, var(--pop-surface-raised));
     border-bottom: 1px solid var(--pop-line, var(--poph-line));
-    color: var(--pop-text-muted, var(--poph-text-muted));
+    color: var(--pop-text-muted-card, var(--pop-text-secondary));
     font-family: var(--pop-font-sans, "IBM Plex Sans", sans-serif);
     font-size: 12px;
     font-weight: 700;
     line-height: 1;
+}
+
+.poph-contacts-modal__sticky {
+    top: 0;
+    z-index: 3;
     pointer-events: none;
     will-change: transform;
-}
-
-.poph-contacts-modal__letter {
-    position: absolute;
-    right: 0;
-    left: 0;
-    display: flex;
-    align-items: center;
-    height: 28px;
-    padding: 0 24px 0 12px;
-    background: var(--pop-surface-panel, var(--poph-surface));
-    border-bottom: 1px solid var(--pop-line, var(--poph-line));
-    color: var(--pop-text-muted, var(--poph-text-muted));
-    font-family: var(--pop-font-sans, "IBM Plex Sans", sans-serif);
-    font-size: 12px;
-    font-weight: 700;
-    line-height: 1;
-}
-
-.poph-contacts-modal__letter,
-.poph-contacts-modal__sticky {
-    background: var(--pop-surface-card, var(--pop-surface-raised));
-    color: var(--pop-text-muted-card, var(--pop-text-secondary));
 }
 
 .poph-contacts-modal__row {
@@ -461,6 +453,10 @@
 }
 
 @media (max-width: 780px) {
+    .sofa-overlay:has(> .poph-contacts-modal--compact) {
+        padding: 8px;
+    }
+
     .sofa-modal.poph-contacts-modal--compact {
         width: calc(100vw - 16px);
         height: calc(100dvh - 16px);
