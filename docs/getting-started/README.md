@@ -72,6 +72,10 @@ agent, and triggers it from the test chat.
 - To operate an installed app, start at the [operational runbooks](../guides/operations/README.md), including
   [upgrading the version](../guides/operations/upgrade.md) and
   [backing up and restoring the whole server](../guides/operations/server-backup.md).
+- To have an AI agent install, configure, troubleshoot or operate a self-hosted instance without a source
+  checkout, install the [official POP Harness skill](https://github.com/vallewillian-source/pop-harness-skills)
+  with `npx skills add vallewillian-source/pop-harness-skills`. It is an agent-side package: the server
+  itself still comes from the [server install guide](server.md) or the [desktop app](desktop.md).
 - To integrate with the Harness, use the [API](../reference/api.md) and the
   [channel contract](../reference/channel-contract.md); the full map of every page is the
   [documentation cover](../README.md).

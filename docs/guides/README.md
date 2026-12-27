@@ -21,3 +21,8 @@ external systems.
 - [Connecting an MCP client](mcp.md) — enabling the MCP endpoint per organization, MCP keys and
   levels, toolsets and URL filters, client setup (Claude Code, Codex, Cursor/VS Code, Claude
   Desktop, curl), the security model and troubleshooting.
+- [POP Harness agent skill](https://github.com/vallewillian-source/pop-harness-skills) (external
+  repository) — the official agent skill that lets an AI agent install, configure, troubleshoot and
+  operate a self-hosted instance without a source checkout; install it with
+  `npx skills add vallewillian-source/pop-harness-skills`. It is an agent-side package, separate from
+  installing or running the server.

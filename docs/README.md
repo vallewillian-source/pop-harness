@@ -15,6 +15,10 @@ the conversation to a person when needed.
   Linux systemd package, first access, model configuration, first answer, updates, full-server backup,
   SSH tunnel and HTTPS.
 - **Run it in production** — [Operations](guides/operations/README.md) and [Configuration](reference/configuration.md).
+- **Let an AI agent operate it** — [POP Harness Skills](https://github.com/vallewillian-source/pop-harness-skills):
+  the official agent skill for an AI agent to install, configure, troubleshoot and operate a self-hosted
+  instance without a source checkout. Install it with
+  `npx skills add vallewillian-source/pop-harness-skills`; it is an agent-side package, not the server.
 - **Integrate with it** — [API](reference/api.md), [Channel contract](reference/channel-contract.md) and
   [WhatsApp through EvolutionAPI](guides/whatsapp-evolution.md).
 - **Understand the design** — [Overview](concepts/overview.md) and [Decisions](project/decisions.md).
