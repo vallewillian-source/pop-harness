@@ -13,7 +13,8 @@ import { useI18n } from "../../i18n";
 import { IconChevronRight, IconCopy, IconExternalLink, IconMessage } from "../../icons";
 import { radii, spacing, useTheme } from "../../theme";
 import { AppText, Avatar, Button, EmptyState, IconButton, Screen, Skeleton, Surface } from "../../ui";
-import { StartConversationSheet } from "./StartConversationSheet";
+import { contactOrigin, summarizeOrigins } from "@console/contacts/contactOrigin";
+import { IntegrationLabel, StartConversationSheet } from "./StartConversationSheet";
 import {
     contactChannelName,
     conversationStatusKey,
@@ -35,18 +36,25 @@ const COPIED_FEEDBACK_MS = 1500;
 
 function Section({
     title,
+    summary,
     testID,
     children,
 }: {
     title: string;
+    summary?: ReturnType<typeof summarizeOrigins>;
     testID: string;
     children: ReactNode;
 }) {
     return (
         <View testID={testID} style={{ gap: spacing.md }}>
-            <AppText variant="labelCaps" tone="muted" accessibilityRole="header">
-                {title}
-            </AppText>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.md }}>
+                <AppText variant="titleSm" accessibilityRole="header">{title}</AppText>
+                {summary?.more ? (
+                    <AppText variant="bodySm" tone="secondary" accessibilityLabel={summary.accessibilityLabel}>
+                        {summary.more}
+                    </AppText>
+                ) : null}
+            </View>
             <Surface tone="card" rounded="card" padding="lg" style={{ gap: spacing.lg }}>
                 {children}
             </Surface>
@@ -57,7 +65,7 @@ function Section({
 function Field({ label, value, testID }: { label: string; value: string; testID: string }) {
     return (
         <View style={{ gap: spacing.xs }}>
-            <AppText variant="bodySm" tone="muted">
+            <AppText variant="bodySm" tone="mutedCard">
                 {label}
             </AppText>
             <AppText testID={testID} variant="bodyMd" tone="primary" selectable>
@@ -79,7 +87,7 @@ function DateFact({
     if (value === "") return null;
     return (
         <View style={{ gap: 2 }}>
-            <AppText variant="labelCaps" tone="muted">
+            <AppText variant="labelCaps" tone="mutedCard">
                 {label}
             </AppText>
             <AppText testID={testID} variant="bodySm" tone="secondary">
@@ -89,7 +97,11 @@ function DateFact({
     );
 }
 
-export function ContactDetailsScreen({ orgId, contactId, onBack }: ContactDetailsScreenProps) {
+export function ContactDetailsScreen(props: ContactDetailsScreenProps) {
+    return <ContactDetails key={JSON.stringify([props.orgId, props.contactId])} {...props} />;
+}
+
+function ContactDetails({ orgId, contactId, onBack }: ContactDetailsScreenProps) {
     const router = useRouter();
     const { translate: t, locale } = useI18n();
     const { tokens } = useTheme();
@@ -158,11 +170,11 @@ export function ContactDetailsScreen({ orgId, contactId, onBack }: ContactDetail
 
     if (loading && detail === null) {
         return (
-            <Screen testID="contact-details" onBack={onBack} backLabel={t("contacts.back")}>
+            <Screen testID="contact-details" title={t("contacts.detailsTitle")} onBack={onBack} backLabel={t("contacts.back")}>
                 <View
                     testID="contact-details-loading"
                     accessible
-                    accessibilityLabel={t("contacts.loading")}
+                    accessibilityLabel={t("contacts.loadingDetails")}
                     accessibilityState={{ busy: true }}
                     style={{ gap: spacing.lg }}
                 >
@@ -177,11 +189,11 @@ export function ContactDetailsScreen({ orgId, contactId, onBack }: ContactDetail
 
     if (detail === null) {
         return (
-            <Screen testID="contact-details" onBack={onBack} backLabel={t("contacts.back")}>
+            <Screen testID="contact-details" title={t("contacts.detailsTitle")} onBack={onBack} backLabel={t("contacts.back")}>
                 <EmptyState
                     testID="contact-details-error"
                     tone="error"
-                    title={t("contacts.loadError")}
+                    title={t("contacts.detailsError")}
                     action={
                         <Button
                             testID="contact-details-retry"
@@ -207,71 +219,55 @@ export function ContactDetailsScreen({ orgId, contactId, onBack }: ContactDetail
         );
     }
 
-    const name = detail.name.trim() === "" ? "—" : detail.name;
+    const name = detail.name.trim() || t("contacts.unnamed");
+    const origins = summarizeOrigins(detail.origins, t);
     const phoneFormatted = formatContactPhone(phoneRaw);
 
     return (
         <>
-        <Screen testID="contact-details" onBack={onBack} backLabel={t("contacts.back")}>
-            <Surface
-                testID="contact-hero"
-                tone="card"
-                rounded="card"
-                padding="xl"
-                style={{ gap: spacing.lg }}
-            >
-                <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.lg }}>
-                    <Avatar
-                        testID="contact-detail-avatar"
-                        name={name}
-                        imageSource={avatar === null ? undefined : { uri: avatar }}
-                        size={72}
-                    />
-                    <View style={{ flex: 1, minWidth: 0, gap: spacing.sm }}>
+        <Screen testID="contact-details" title={t("contacts.detailsTitle")} onBack={onBack} backLabel={t("contacts.back")}>
+            <View testID="contact-hero" style={{ alignItems: "center", gap: spacing.md }}>
+                <Avatar
+                    testID="contact-detail-avatar"
+                    name={name}
+                    imageSource={avatar === null ? undefined : { uri: avatar }}
+                    size={72}
+                />
+                <AppText
+                    testID="contact-detail-name"
+                    variant="displaySm"
+                    accessibilityRole="header"
+                    align="center"
+                    selectable
+                >
+                    {name}
+                </AppText>
+                {phoneFormatted === "" ? null : (
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs }}>
                         <AppText
-                            testID="contact-detail-name"
-                            variant="titleMd"
-                            tone="primary"
-                            numberOfLines={2}
+                            testID="contact-detail-phone"
+                            variant="titleSm"
+                            tone="secondary"
+                            style={{ flexShrink: 1 }}
+                            selectable
                         >
-                            {name}
+                            {phoneFormatted}
                         </AppText>
-                        {phoneFormatted === "" ? null : (
-                            <View
-                                style={{
-                                    flexDirection: "row",
-                                    alignItems: "center",
-                                    flexWrap: "wrap",
-                                    gap: spacing.xs,
-                                }}
-                            >
-                                <AppText
-                                    testID="contact-detail-phone"
-                                    variant="bodyMd"
-                                    tone="secondary"
-                                    selectable
-                                >
-                                    {phoneFormatted}
-                                </AppText>
-                                <IconButton
-                                    testID="contact-copy-phone"
-                                    label={t("contacts.copyPhone")}
-                                    variant="ghost"
-                                    onPress={() => {
-                                        void copyPhone();
-                                    }}
-                                >
-                                    <IconCopy size={16} />
-                                </IconButton>
-                                {copied ? (
-                                    <AppText testID="contact-copied" variant="bodySm" tone="success">
-                                        {t("contacts.copied")}
-                                    </AppText>
-                                ) : null}
-                            </View>
-                        )}
+                        <IconButton
+                            testID="contact-copy-phone"
+                            label={t("contacts.copyPhone")}
+                            variant="ghost"
+                            onPress={() => void copyPhone()}
+                        >
+                            <IconCopy size={16} />
+                        </IconButton>
+                        {copied ? (
+                            <AppText testID="contact-copied" accessibilityLiveRegion="polite" variant="bodySm" tone="success">
+                                {t("contacts.copied")}
+                            </AppText>
+                        ) : null}
                     </View>
-                </View>
+                )}
                 <Button
                     testID="contact-new-conversation"
                     variant="primary"
@@ -281,10 +277,64 @@ export function ContactDetailsScreen({ orgId, contactId, onBack }: ContactDetail
                 >
                     {t("contacts.newConversation")}
                 </Button>
-            </Surface>
+            </View>
+
+            <Section title={t("contacts.origins")} testID="contact-channels" summary={origins}>
+                {origins.primary === null ? (
+                    <AppText variant="bodyMd" tone="mutedCard">{origins.accessibilityLabel}</AppText>
+                ) : null}
+                {detail.origins.map((origin, index) => {
+                    const presentation = contactOrigin(origin, t);
+                    const usedName = origin.name?.trim() ?? "";
+                    const first = formatContactDate(origin.first_contact_at, locale);
+                    const last = formatContactDate(origin.last_contact_at, locale);
+                    return (
+                        <View
+                            key={index}
+                            testID={`contact-origin-${index}`}
+                            style={{ gap: spacing.sm }}
+                        >
+                            <IntegrationLabel origin={presentation} testID={`contact-origin-label-${index}`} />
+                            {usedName === "" ? null : (
+                                <View
+                                    style={{
+                                        flexDirection: "row",
+                                        alignItems: "center",
+                                        gap: spacing.sm,
+                                    }}
+                                >
+                                    <AppText variant="bodySm" tone="mutedCard">
+                                        {t("contacts.usedName")}
+                                    </AppText>
+                                    <AppText
+                                        testID={`contact-origin-name-${index}`}
+                                        variant="bodySm"
+                                        tone="secondary"
+                                        style={{ flex: 1 }}
+                                    >
+                                        {usedName}
+                                    </AppText>
+                                </View>
+                            )}
+                            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.xl }}>
+                                <DateFact
+                                    testID={`contact-origin-first-${index}`}
+                                    label={t("contacts.firstContact")}
+                                    value={first}
+                                />
+                                <DateFact
+                                    testID={`contact-origin-last-${index}`}
+                                    label={t("contacts.lastContact")}
+                                    value={last}
+                                />
+                            </View>
+                        </View>
+                    );
+                })}
+            </Section>
 
             {hasFields ? (
-                <Section title={t("contacts.about")} testID="contact-about">
+                <Section title={t("contacts.information")} testID="contact-about">
                     {fields.about === "" ? null : (
                         <Field
                             testID="contact-field-note"
@@ -301,7 +351,7 @@ export function ContactDetailsScreen({ orgId, contactId, onBack }: ContactDetail
                     )}
                     {fields.websites.length === 0 ? null : (
                         <View style={{ gap: spacing.xs }}>
-                            <AppText variant="bodySm" tone="muted">
+                            <AppText variant="bodySm" tone="mutedCard">
                                 {t("contacts.fieldWebsite")}
                             </AppText>
                             {fields.websites.map((website, index) => {
@@ -364,68 +414,9 @@ export function ContactDetailsScreen({ orgId, contactId, onBack }: ContactDetail
                 </Section>
             ) : null}
 
-            {detail.origins.length === 0 ? null : (
-                <Section title={t("contacts.channels")} testID="contact-channels">
-                    {detail.origins.map((origin, index) => {
-                        const channelName = origin.label.trim() || origin.kind;
-                        const usedName = origin.name?.trim() ?? "";
-                        const first = formatContactDate(origin.first_contact_at, locale);
-                        const last = formatContactDate(origin.last_contact_at, locale);
-                        return (
-                            <View
-                                key={`${channelName}-${index}`}
-                                testID={`contact-origin-${index}`}
-                                style={{ gap: spacing.sm }}
-                            >
-                                <AppText
-                                    testID={`contact-origin-label-${index}`}
-                                    variant="labelMd"
-                                    tone="primary"
-                                >
-                                    {channelName}
-                                </AppText>
-                                {usedName === "" ? null : (
-                                    <View
-                                        style={{
-                                            flexDirection: "row",
-                                            alignItems: "center",
-                                            gap: spacing.sm,
-                                        }}
-                                    >
-                                        <AppText variant="bodySm" tone="muted">
-                                            {t("contacts.usedName")}
-                                        </AppText>
-                                        <AppText
-                                            testID={`contact-origin-name-${index}`}
-                                            variant="bodySm"
-                                            tone="secondary"
-                                            style={{ flex: 1 }}
-                                        >
-                                            {usedName}
-                                        </AppText>
-                                    </View>
-                                )}
-                                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.xl }}>
-                                    <DateFact
-                                        testID={`contact-origin-first-${index}`}
-                                        label={t("contacts.firstContact")}
-                                        value={first}
-                                    />
-                                    <DateFact
-                                        testID={`contact-origin-last-${index}`}
-                                        label={t("contacts.lastContact")}
-                                        value={last}
-                                    />
-                                </View>
-                            </View>
-                        );
-                    })}
-                </Section>
-            )}
-
             <Section title={t("contacts.recentConversations")} testID="contact-recent">
                 {conversations.length === 0 ? (
-                    <AppText testID="contact-no-conversations" variant="bodySm" tone="muted">
+                    <AppText testID="contact-no-conversations" variant="bodySm" tone="mutedCard">
                         {t("contacts.noConversations")}
                     </AppText>
                 ) : (
@@ -445,7 +436,8 @@ export function ContactDetailsScreen({ orgId, contactId, onBack }: ContactDetail
                                 key={conversation.id}
                                 testID={`contact-conversation-${conversation.id}`}
                                 accessibilityRole="button"
-                                accessibilityLabel={`${channelName}, ${secondary}`}
+                                accessibilityLabel={stamp === "" ? `${channelName}, ${statusLabel}` :
+                                    `${t("contacts.openRecent", { channel: channelName, date: stamp })}, ${statusLabel}`}
                                 onPress={() =>
                                     router.push(
                                         `/orgs/${encodeURIComponent(orgId)}/inbox/${encodeURIComponent(
@@ -467,13 +459,12 @@ export function ContactDetailsScreen({ orgId, contactId, onBack }: ContactDetail
                                 <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                                     <AppText
                                         testID={`contact-conversation-channel-${conversation.id}`}
-                                        variant="labelMd"
+                                        variant="titleSm"
                                         tone="primary"
-                                        numberOfLines={1}
                                     >
                                         {channelName}
                                     </AppText>
-                                    <AppText variant="bodySm" tone="muted" numberOfLines={1}>
+                                    <AppText variant="bodySm" tone="mutedCard">
                                         {secondary}
                                     </AppText>
                                 </View>
@@ -498,7 +489,7 @@ export function ContactDetailsScreen({ orgId, contactId, onBack }: ContactDetail
         <StartConversationSheet
             orgId={orgId}
             contactId={contactId}
-            contactName={detail.name}
+            contactName={name}
             visible={startOpen}
             onClose={() => setStartOpen(false)}
         />

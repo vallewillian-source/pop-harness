@@ -114,11 +114,11 @@ export function contactChannelName(
 export function conversationStatusKey(status: string): string | null {
     switch (status) {
         case "open":
-            return "inbox.filterStatusOpen";
+            return "contacts.conversationStatusOpen";
         case "transferred":
-            return "inbox.filterStatusTransferred";
+            return "contacts.conversationStatusTransferred";
         case "closed":
-            return "inbox.filterStatusClosed";
+            return "contacts.conversationStatusClosed";
         default:
             return null;
     }

@@ -27,7 +27,7 @@ jest.mock("expo-router", () => ({
 }));
 
 import "../../ui/testMocks";
-import { fireEvent, screen, waitFor } from "@testing-library/react-native";
+import { render, fireEvent, screen, waitFor } from "@testing-library/react-native";
 import { Linking } from "react-native";
 import { configurePlatform } from "@console/platform";
 import type { ContactDetail } from "@console/api/contacts";
@@ -38,6 +38,7 @@ import { FakeServer } from "@console/testing/server";
 import { setLocale, translate } from "../../i18n";
 import { flattenedStyle, positiveBorderWidths } from "../../ui/testStyles";
 import { renderWithTheme } from "../../ui/testUtils";
+import { ThemeProvider } from "../../theme";
 import { ContactDetailsScreen } from "./ContactDetailsScreen";
 import ContactDetailsRoute from "../../../app/orgs/[orgId]/contacts/[contactId]";
 
@@ -277,7 +278,10 @@ describe("ContactDetailsScreen", () => {
         openURL.mockRestore();
 
         expect(screen.getByTestId("contact-origin-label-0").props.children).toBe(
-            "Fictional Shop",
+            "WhatsApp · Fictional Shop",
+        );
+        expect(screen.getByText("+1").props.accessibilityLabel).toBe(
+            "WhatsApp · Fictional Shop, WhatsApp · Removed channel",
         );
         expect(screen.getByTestId("contact-origin-name-0").props.children).toBe("Alice Shop");
         expect(screen.getByTestId("contact-origin-first-0").props.children).toBe(
@@ -287,7 +291,7 @@ describe("ContactDetailsScreen", () => {
             formatContactDate(LAST, "en-US"),
         );
         expect(screen.getByTestId("contact-origin-label-1").props.children).toBe(
-            "Removed channel",
+            "WhatsApp · Removed channel",
         );
         expect(screen.queryByTestId("contact-origin-name-1")).toBeNull();
 
@@ -320,6 +324,7 @@ describe("ContactDetailsScreen", () => {
 
     it("hides empty fields, sections and the phone copy action", async () => {
         serverState.detail = makeDetail({
+            name: " ",
             phone: null,
             origins: [],
             conversations: [],
@@ -334,7 +339,8 @@ describe("ContactDetailsScreen", () => {
         expect(screen.queryByTestId("contact-detail-phone")).toBeNull();
         expect(screen.queryByTestId("contact-copy-phone")).toBeNull();
         expect(screen.queryByTestId("contact-about")).toBeNull();
-        expect(screen.queryByTestId("contact-channels")).toBeNull();
+        expect(screen.getByText(translate("contacts.noOrigins"))).toBeTruthy();
+        expect(screen.getByText(translate("contacts.unnamed"))).toBeTruthy();
         expect(screen.getByTestId("contact-no-conversations")).toBeTruthy();
         expect(screen.getByTestId("contact-no-conversations").props.children).toBe(
             "No recent conversations.",
@@ -363,6 +369,22 @@ describe("ContactDetailsScreen", () => {
         expect(screen.queryByTestId("contact-website-0")).toBeNull();
     });
 
+    it("clears the previous identity and sheet when the next contact is inaccessible", async () => {
+        installConversationServer();
+        const view = await render(
+            <ContactDetailsScreen orgId={ORG} contactId={CONTACT_ID} onBack={jest.fn()} />,
+            { wrapper: ThemeProvider },
+        );
+        await fireEvent.press(await screen.findByTestId("contact-new-conversation"));
+        await screen.findByTestId("start-conversation-channel-int_shop");
+        await view.rerender(
+            <ContactDetailsScreen orgId={ORG} contactId="" onBack={jest.fn()} />,
+        );
+        expect(await screen.findByTestId("contact-details-error")).toBeTruthy();
+        expect(screen.queryByText("Alice Novak")).toBeNull();
+        expect(screen.queryByTestId("contact-start-conversation")).toBeNull();
+    });
+
     it("shows a skeleton while loading and an error with retry", async () => {
         installServer();
         serverState.fail = true;
@@ -377,10 +399,10 @@ describe("ContactDetailsScreen", () => {
         );
         expect(screen.getByTestId("contact-details-loading")).toBeTruthy();
         expect(screen.getByTestId("contact-details-loading").props.accessibilityLabel).toBe(
-            "Loading contacts…",
+            "Loading contact details…",
         );
         await waitFor(() => expect(screen.getByTestId("contact-details-error")).toBeTruthy());
-        expect(screen.getByText("Could not load the contacts.")).toBeTruthy();
+        expect(screen.getByText("Could not load contact details.")).toBeTruthy();
         serverState.fail = false;
         await fireEvent.press(screen.getByTestId("contact-details-retry"));
         await waitFor(() => expect(screen.getByTestId("contact-detail-name")).toBeTruthy());
@@ -492,8 +514,8 @@ describe("ContactDetailsScreen", () => {
             <ContactDetailsScreen orgId={ORG} contactId={CONTACT_ID} onBack={jest.fn()} />,
         );
         await waitFor(() => expect(screen.getByTestId("contact-about")).toBeTruthy());
-        expect(screen.getByText(translate("contacts.about"))).toBeTruthy();
-        expect(screen.getByText(translate("contacts.channels"))).toBeTruthy();
+        expect(screen.getByText(translate("contacts.information"))).toBeTruthy();
+        expect(screen.getByText(translate("contacts.origins"))).toBeTruthy();
         expect(screen.getByText(translate("contacts.recentConversations"))).toBeTruthy();
         expect(screen.getByTestId("contact-updated-at").props.children).toBe(
             translate("contacts.updatedAt", {
