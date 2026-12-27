@@ -41,6 +41,12 @@
     max-width: 100%;
 }
 
+.poph-contacts .sofa-search-field__input::-webkit-search-cancel-button,
+.poph-contacts .sofa-search-field__input::-webkit-search-decoration {
+    display: none;
+    -webkit-appearance: none;
+}
+
 .poph-contacts__source,
 .poph-contact-picker button {
     display: flex;
@@ -83,8 +89,19 @@
 }
 
 .poph-contact-picker button[aria-pressed="true"] {
-    background: var(--pop-surface-panel-active, var(--poph-surface-hover));
-    box-shadow: inset 3px 0 0 var(--pop-accent-ink, var(--poph-accent-ink));
+    position: relative;
+    background: var(--pop-surface-hover, var(--poph-surface-hover));
+}
+
+.poph-contact-picker button[aria-pressed="true"]::before {
+    content: "";
+    position: absolute;
+    top: 8px;
+    bottom: 8px;
+    left: 0;
+    width: 3px;
+    border-radius: 2px;
+    background: var(--pop-accent-ink, var(--poph-accent-ink));
 }
 
 .poph-contacts__source:disabled {
