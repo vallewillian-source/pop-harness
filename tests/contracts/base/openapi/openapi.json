@@ -560,8 +560,34 @@
               "null"
             ]
           },
+          "owner_display_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "owner_kind": {
+            "oneOf": [
+              {
+                "enum": [
+                  "agent",
+                  "member"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "personal": {
             "type": "boolean"
+          },
+          "primary_identifier": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "reason": {
             "type": [
@@ -847,8 +873,34 @@
           "label": {
             "type": "string"
           },
+          "owner_display_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "owner_kind": {
+            "oneOf": [
+              {
+                "enum": [
+                  "agent",
+                  "member"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "personal": {
             "type": "boolean"
+          },
+          "primary_identifier": {
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "status": {
             "type": "string"

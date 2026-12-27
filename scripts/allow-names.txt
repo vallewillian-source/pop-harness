@@ -1197,6 +1197,7 @@ name	output	published json field: output
 name	output_tokens	published column: output_tokens
 name	overwrite	published cli flag: overwrite
 name	owner_actor_id	published column: owner_actor_id
+name	owner_display_name	published json field: owner_display_name
 name	owner_kind	published json field: owner_kind
 name	p256dh	published column: p256dh
 name	page	published route: page
@@ -1415,6 +1416,7 @@ name	preview	published route: preview
 name	price	published cli flag: price
 name	price_cents	published column: price_cents
 name	price_text	published column: price_text
+name	primary_identifier	published json field: primary_identifier
 name	processed_at	published column: processed_at
 name	product	published cli command: product
 name	product_categories	published table: product_categories
