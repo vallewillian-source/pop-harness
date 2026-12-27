@@ -31,6 +31,7 @@ const ALLOWED = new Set([
     "console/src/api/contacts.ts",
     "console/src/contacts/contactIndex.ts",
     "console/src/contacts/contactFormat.ts",
+    "console/src/contacts/contactOrigin.ts",
     "console/src/contacts/useContactList.ts",
     "console/src/components/emoji/emojiData.ts",
     "console/src/components/emoji/insertAtCursor.ts",
