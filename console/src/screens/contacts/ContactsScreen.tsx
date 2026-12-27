@@ -1,4 +1,3 @@
-import { createColumnHelper } from "@tanstack/react-table";
 import {
     useCallback,
     useEffect,
@@ -11,11 +10,12 @@ import {
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
     SofaBanner,
-    SofaFilterSelect,
+    SofaButton,
+    IconAlertCircle,
     SofaModal,
     SofaPagination,
     SofaSearchField,
-    SofaTable,
+
 } from "@sofacoding/sofa-ui";
 import { ApiError } from "../../api/client";
 import {
@@ -24,11 +24,17 @@ import {
     type ContactItem,
     type ContactSource,
 } from "../../api/contacts";
-import { ContactAvatar } from "../../components/contacts/ContactAvatar";
+import { ContactSourcePicker } from "../../components/contacts/ContactSourcePicker";
+import { ContactTable } from "../../components/contacts/ContactTable";
+import { ContactLetterList, type ContactLetterListHandle } from "../../components/contacts/ContactLetterList";
+import { LetterIndex } from "../../components/contacts/LetterIndex";
+import { buildContactIndex } from "../../contacts/contactIndex";
+import { useContactSections } from "../../contacts/useContactSections";
 import { ContactDetails } from "../../components/contacts/ContactDetails";
 import {
     ContactChannelDisconnected,
     ContactEmptyChannelState,
+    ContactEmptyState,
     ContactEmptyOrgState,
     ContactErrorState,
     ContactListLoading,
@@ -51,7 +57,7 @@ export const CONTACTS_PARAM_PAGE = "page";
 export const CONTACTS_PARAM_CONTACT = "contact_id";
 export const CONTACTS_UNNAMED_HINT_MIN = 3;
 
-const column = createColumnHelper<ContactItem>();
+const metrics = { rowHeight: 64, sectionHeight: 28 };
 
 function readTextParam(params: URLSearchParams, name: string): string | null {
     const raw = params.get(name)?.trim() ?? "";
@@ -76,18 +82,6 @@ export function contactIsUnnamed(item: Pick<ContactItem, "name" | "phone">): boo
     }
     if (!/^[0-9 +().-]+$/.test(name)) return false;
     return nameDigits !== "";
-}
-
-export function contactOriginSummary(item: Pick<ContactItem, "origins">): {
-    label: string;
-    more: number;
-} {
-    const origins = item.origins ?? [];
-    const first = origins[0];
-    return {
-        label: first?.label?.trim() ?? "",
-        more: Math.max(0, origins.length - 1),
-    };
 }
 
 function failureMessage(failure: unknown): string | undefined {
@@ -120,6 +114,7 @@ function ContactsScreenContent({ orgId }: ContactsScreenContentProps) {
     const contactId = readTextParam(searchParams, CONTACTS_PARAM_CONTACT);
 
     const [queryInput, setQueryInput] = useState("");
+    const [sourceRetry, setSourceRetry] = useState(0);
     const [sources, setSources] = useState<ContactSource[]>([]);
     const [sourcesStatus, setSourcesStatus] = useState<"loading" | "ready" | "error">("loading");
     const [retryToken, setRetryToken] = useState(0);
@@ -169,7 +164,7 @@ function ContactsScreenContent({ orgId }: ContactsScreenContentProps) {
             active = false;
             controller.abort();
         };
-    }, [orgId]);
+    }, [orgId, sourceRetry]);
 
     useEffect(() => {
         if (sourcesStatus !== "ready") return;
@@ -208,13 +203,29 @@ function ContactsScreenContent({ orgId }: ContactsScreenContentProps) {
         total === null ? Math.max(1, page) : Math.max(1, Math.ceil(total / CONTACTS_PAGE_SIZE));
     const currentPage = total === null ? page : Math.min(page, pageCount);
     const pageOffset = (currentPage - 1) * CONTACTS_PAGE_SIZE;
-    const pageLoaded = list.loadedOffsets.includes(pageOffset);
-    const pageItems = useMemo(() => {
-        if (!pageLoaded) return [];
-        return list.items
-            .slice(pageOffset, pageOffset + CONTACTS_PAGE_SIZE)
-            .filter((item): item is ContactItem => item !== null);
-    }, [list.items, pageLoaded, pageOffset]);
+    const { items, letters, ensureRange } = useContactSections(list);
+    const pageEnd = Math.min(pageOffset + CONTACTS_PAGE_SIZE, list.total);
+    const pageItems = useMemo(() => items.slice(pageOffset, pageEnd)
+        .filter((item): item is ContactItem => item !== null), [items, pageOffset, pageEnd]);
+    const pageLoaded = list.status === "ready" && pageItems.length === pageEnd - pageOffset;
+    const index = useMemo(() => buildContactIndex(letters, metrics), [letters]);
+    const pageIndex = useMemo(() => buildContactIndex(letters.map(({ letter, offset, count }) => ({
+        letter,
+        offset: Math.max(0, offset - pageOffset),
+        count: Math.min(offset + count, pageEnd) - Math.max(offset, pageOffset),
+    })), metrics), [letters, pageEnd, pageOffset]);
+    const [currentLetter, setCurrentLetter] = useState("");
+    const letterList = useRef<ContactLetterListHandle>(null);
+    const pendingJump = useRef<string | null>(null);
+    const ensurePageRange = useCallback((start: number, end: number) => {
+        ensureRange(pageOffset + start, pageOffset + end);
+    }, [ensureRange, pageOffset]);
+
+    useEffect(() => {
+        if (!pageLoaded || !pendingJump.current) return;
+        letterList.current?.jumpToLetter(pendingJump.current);
+        pendingJump.current = null;
+    }, [pageLoaded, pageOffset]);
 
     useEffect(() => {
         if (list.status !== "ready" || total === null) return;
@@ -227,9 +238,8 @@ function ContactsScreenContent({ orgId }: ContactsScreenContentProps) {
     }, [list.status, total, page, updateParams]);
 
     useEffect(() => {
-        if (list.status !== "loading" && list.status !== "ready") return;
-        list.ensureRange(pageOffset, pageOffset + CONTACTS_PAGE_SIZE);
-    }, [pageOffset, retryToken, list.status, list.ensureRange]);
+        if (list.status === "ready" && !pageLoaded) ensureRange(pageOffset, pageEnd);
+    }, [pageOffset, pageEnd, retryToken, pageLoaded, list.status, ensureRange]);
 
     useEffect(() => {
         setRetrying(false);
@@ -351,75 +361,17 @@ function ContactsScreenContent({ orgId }: ContactsScreenContentProps) {
         if (target !== current) buttons[target]?.focus();
     };
 
-    const columns = useMemo(
-        () => [
-            column.accessor((row) => row.name, {
-                id: "name",
-                header: t("contacts.columnName"),
-                enableSorting: false,
-                cell: (info) => {
-                    const item = info.row.original;
-                    return (
-                        <button
-                            type="button"
-                            className="poph-contacts__row-button"
-                            data-contact-id={item.id}
-                            aria-haspopup="dialog"
-                            onClick={(event) => {
-                                event.stopPropagation();
-                                openContact(item.id, event.currentTarget);
-                            }}
-                        >
-                            <ContactAvatar
-                                orgId={orgId}
-                                contactId={item.id}
-                                name={item.name}
-                                version={item.avatar_version}
-                                size={36}
-                            />
-                            <span className="poph-contacts__row-name">{item.name}</span>
-                        </button>
-                    );
-                },
-            }),
-            column.display({
-                id: "origin",
-                header: t("contacts.columnOrigin"),
-                enableSorting: false,
-                cell: (info) => {
-                    const origin = contactOriginSummary(info.row.original);
-                    return (
-                        <span className="poph-contacts__origin">
-                            <span className="poph-contacts__origin-label">
-                                {origin.label === "" ? "—" : origin.label}
-                            </span>
-                            {origin.more > 0 && (
-                                <span className="poph-contacts__origin-more">+{origin.more}</span>
-                            )}
-                        </span>
-                    );
-                },
-            }),
-        ],
-        [locale, openContact, orgId, t],
-    );
+    function jumpToLetter(letter: string) {
+        const section = index.sections.find((entry) => entry.letter === letter);
+        if (!section) return;
+        const target = Math.floor(section.itemOffset / CONTACTS_PAGE_SIZE) + 1;
+        if (target === currentPage) letterList.current?.jumpToLetter(letter);
+        else {
+            pendingJump.current = letter;
+            goToPage(target);
+        }
+    }
 
-    const sourceOptions = useMemo(
-        () => [
-            { value: "", label: t("contacts.orgOption") },
-            ...sources.map((source) => ({
-                value: source.integration_id,
-                label: source.personal ? t("contacts.personalOption") : source.label,
-            })),
-        ],
-        [locale, sources, t],
-    );
-
-    const sourceValue =
-        integrationId !== null &&
-        sources.some((source) => source.integration_id === integrationId)
-            ? integrationId
-            : "";
     const selectedSource =
         integrationId === null
             ? null
@@ -466,7 +418,8 @@ function ContactsScreenContent({ orgId }: ContactsScreenContentProps) {
             <ContactOfflineState onRetry={retryList} className="poph-contacts__state" />
         ) : (
             <ContactErrorState
-                description={failureMessage(list.error)}
+                title={t("contacts.loadErrorTitle")}
+                description={failureMessage(list.error) ?? t("contacts.loadError")}
                 onRetry={retryList}
                 className="poph-contacts__state"
             />
@@ -485,9 +438,19 @@ function ContactsScreenContent({ orgId }: ContactsScreenContentProps) {
                 content = (
                     <ContactSyncingState rows={6} className="poph-contacts__skeleton" />
                 );
+            } else if (disconnected) {
+                content = (
+                    <ContactEmptyState
+                        icon={<IconAlertCircle size={24} aria-hidden="true" />}
+                        title={t("contacts.disconnectedTitle")}
+                        description={t("contacts.disconnectedHint")}
+                        action={canWrite && <SofaButton onClick={openChannels}>{t("contacts.reconnect")}</SofaButton>}
+                    />
+                );
             } else if (integrationId !== null) {
                 content = (
                     <ContactEmptyChannelState
+                        synced={sync?.state === "ok"}
                         onSync={canWrite ? () => void syncChannel() : undefined}
                         syncing={syncingRequest}
                         className="poph-contacts__state"
@@ -498,25 +461,27 @@ function ContactsScreenContent({ orgId }: ContactsScreenContentProps) {
             }
         } else {
             content = (
-                <div
-                    ref={tableRef}
-                    className="poph-contacts__table-wrap"
-                    onKeyDown={handleTableKeyDown}
-                >
-                    <SofaTable
-                        className="poph-contacts__table"
-                        label={t("contacts.title")}
-                        columns={columns}
-                        data={pageItems}
-                        getRowId={(item) => item.id}
-                        onRowClick={(item) => openContact(item.id)}
-                        totalCount={list.total}
-                        footerMeta={({ total: count }) =>
-                            count === 1
-                                ? t("contacts.totalOne", { count })
-                                : t("contacts.totalMany", { count })
-                        }
-                        footer={
+                <div className="poph-contacts__directory">
+                    <div className="poph-contacts__body">
+                        <div ref={tableRef} className="poph-contacts__table-wrap" onKeyDown={handleTableKeyDown}>
+                            <ContactLetterList
+                                key={currentPage}
+                                ref={letterList}
+                                orgId={orgId}
+                                className="poph-contacts__scroll"
+                                index={pageIndex}
+                                items={pageItems}
+                                selectedId={contactId}
+                                onSelect={(item) => openContact(item.id)}
+                                onCurrentLetterChange={setCurrentLetter}
+                                ensureRange={ensurePageRange}
+                                table={<ContactTable orgId={orgId} index={pageIndex} items={pageItems} onOpen={openContact} />}
+                            />
+                        </div>
+                        <LetterIndex sections={index.sections} currentLetter={currentLetter} onJump={jumpToLetter} />
+                    </div>
+                    <div className="poph-contacts__footer">
+                        <span>{countLabel}</span>
                             <SofaPagination
                                 className="poph-contacts__pagination"
                                 page={currentPage}
@@ -532,8 +497,7 @@ function ContactsScreenContent({ orgId }: ContactsScreenContentProps) {
                                         }),
                                 }}
                             />
-                        }
-                    />
+                    </div>
                 </div>
             );
         }
@@ -549,7 +513,7 @@ function ContactsScreenContent({ orgId }: ContactsScreenContentProps) {
                 countLabel={countLabel}
             />
 
-            {disconnected && (
+            {disconnected && (list.total > 0 || query !== "") && (
                 <ContactChannelDisconnected
                     date={lastUpdated}
                     onReconnect={canWrite ? openChannels : undefined}
@@ -566,7 +530,7 @@ function ContactsScreenContent({ orgId }: ContactsScreenContentProps) {
                     {t("contacts.syncing")}
                 </SofaBanner>
             )}
-            {sync?.state === "error" && list.total > 0 && (
+            {sync?.state === "error" && (
                 <SofaBanner tone="danger" className="poph-contacts__banner">
                     {t("contacts.stateError")}
                 </SofaBanner>
@@ -601,13 +565,14 @@ function ContactsScreenContent({ orgId }: ContactsScreenContentProps) {
                     size="md"
                     className="poph-contacts__search"
                 />
-                <SofaFilterSelect
-                    label={t("contacts.columnOrigin")}
-                    value={sourceValue}
-                    onChange={changeSource}
-                    options={sourceOptions}
-                    className="poph-contacts__source"
-                />
+                {sourcesStatus === "error" ? (
+                    <SofaBanner tone="danger" action={
+                        <SofaButton variant="subtle" size="sm" onClick={() => setSourceRetry((value) => value + 1)}>{t("contacts.retry")}</SofaButton>
+                    }>{t("contacts.sourcesError")}</SofaBanner>
+                ) : (
+                    <ContactSourcePicker sources={sources} selected={selectedSource}
+                        loading={sourcesStatus === "loading"} onChange={changeSource} />
+                )}
             </div>
 
             {content}

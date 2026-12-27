@@ -129,10 +129,13 @@ export function ContactSyncingState({ rows = 6 }: ContactListSkeletonProps) {
     const { translate: t } = useI18n();
     return (
         <div className="poph-contact-states__syncing" role="status" aria-live="polite" aria-busy="true">
-            <p className="poph-contact-states__syncing-label">
-                <SofaSpinner size={16} />
-                <span>{t("contacts.syncing")}</span>
-            </p>
+            <div className="poph-contact-states__syncing-head">
+                <p className="poph-contact-states__syncing-label">
+                    <SofaSpinner size={16} />
+                    <span>{t("contacts.syncing")}</span>
+                </p>
+                <p className="poph-contact-states__syncing-hint">{t("contacts.syncingHint")}</p>
+            </div>
             <ContactListSkeleton rows={rows} />
         </div>
     );
@@ -147,24 +150,27 @@ export function ContactEmptyOrgState({ className }: ContactEmptyOrgProps) {
     return (
         <ContactEmptyState
             icon={<IconUsers size={24} aria-hidden="true" />}
-            title={t("contacts.emptyOrg")}
+            title={t("contacts.emptyOrgTitle")}
+            description={t("contacts.emptyOrg")}
             className={className}
         />
     );
 }
 
 export type ContactEmptyChannelProps = {
+    synced?: boolean;
     onSync?: () => void;
     syncing?: boolean;
     className?: string;
 };
 
-export function ContactEmptyChannelState({ onSync, syncing = false, className }: ContactEmptyChannelProps) {
+export function ContactEmptyChannelState({ synced, onSync, syncing = false, className }: ContactEmptyChannelProps) {
     const { translate: t } = useI18n();
     return (
         <ContactEmptyState
             icon={<IconUsers size={24} aria-hidden="true" />}
-            title={t("contacts.emptyChannel")}
+            title={t("contacts.emptyChannelTitle")}
+            description={t(synced ? "contacts.emptySyncedChannel" : "contacts.emptyChannel")}
             action={
                 onSync === undefined ? undefined : (
                     <SofaButton
@@ -195,10 +201,11 @@ export function ContactNoResultsState({ query, onClear, className }: ContactNoRe
     return (
         <ContactEmptyState
             icon={<IconSearch size={24} aria-hidden="true" />}
-            title={t("contacts.noResults", { query })}
+            title={t("contacts.noResultsTitle")}
+            description={t("contacts.noResults", { query })}
             action={
                 onClear === undefined ? undefined : (
-                    <SofaButton variant="secondary" size="sm" onClick={onClear}>
+                    <SofaButton variant="primary" size="sm" onClick={onClear}>
                         {t("contacts.clearSearch")}
                     </SofaButton>
                 )
@@ -244,7 +251,7 @@ export function ContactManyUnnamedState({ hidden, onReconnect, className }: Cont
     return (
         <SofaBanner
             tone="warn"
-            title={hidden !== undefined && hidden > 0 ? t("contacts.hiddenMany", { count: hidden }) : undefined}
+            title={t("contacts.manyUnnamedTitle")}
             className={["poph-contact-states__unnamed", className ?? ""].filter(Boolean).join(" ")}
             action={
                 onReconnect === undefined ? undefined : (
@@ -254,7 +261,10 @@ export function ContactManyUnnamedState({ hidden, onReconnect, className }: Cont
                 )
             }
         >
-            {t("contacts.manyUnnamed")}
+            <span>{t("contacts.manyUnnamed")}</span>
+            {hidden !== undefined && hidden > 0 && (
+                <strong> {t(hidden === 1 ? "contacts.hiddenOne" : "contacts.hiddenMany", { count: hidden })}</strong>
+            )}
         </SofaBanner>
     );
 }
@@ -269,6 +279,7 @@ export function ContactOfflineState({ onRetry, className }: ContactOfflineProps)
     return (
         <SofaErrorState
             title={t("contacts.offline")}
+            description={t("contacts.offlineHint")}
             retry={onRetry === undefined ? undefined : { label: t("contacts.retry"), onClick: onRetry }}
             className={["poph-contact-states__offline", className ?? ""].filter(Boolean).join(" ")}
         />
