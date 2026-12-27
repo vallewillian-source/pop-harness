@@ -10,7 +10,10 @@ import {
 } from "@console/api/contacts";
 import { newClientMessageId } from "@console/components/inbox/conversationData";
 import { useI18n } from "../../i18n";
-import { IconMessage, IconUser } from "../../icons";
+import Svg, { Path } from "react-native-svg";
+import { contactChannel, type contactOrigin } from "@console/contacts/contactOrigin";
+import { focusRing, useFocusRing } from "../../ui/focus";
+import { IconMessage } from "../../icons";
 import { controlBackground, radii, sizes, spacing, useTheme } from "../../theme";
 import { AppText, Button, EmptyState, SelectionMark, Sheet, Skeleton, Surface, TextField } from "../../ui";
 
@@ -70,6 +73,43 @@ function isDefinitiveFailure(failure: ApiError): boolean {
     );
 }
 
+export function IntegrationLabel({
+    origin,
+    testID,
+}: {
+    origin: ReturnType<typeof contactOrigin>;
+    testID?: string;
+}) {
+    const { tokens, mode } = useTheme();
+    const whatsapp = origin.icon === "whatsapp";
+    const color = mode === "light"
+        ? whatsapp ? tokens.popSuccessTextCard : tokens.popTextMutedCard
+        : whatsapp ? tokens.popSuccess : tokens.popTextMuted;
+    return (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+            <View aria-hidden importantForAccessibility="no-hide-descendants">
+                {whatsapp ? (
+                    <Svg width={18} height={18} viewBox="0 0 24 24" fill="none">
+                        <Path
+                            d="M7 20.2 2.5 21.5 3.8 17A9.5 9.5 0 1 1 7 20.2Z"
+                            stroke={color}
+                            strokeWidth={1.8}
+                            strokeLinejoin="round"
+                        />
+                        <Path
+                            d="M8 6.8q.9-.5 1.4.4l1 2.3q.2.5-.9 1.6a8 8 0 0 0 3.6 3.4l1.2-1.4q.3-.3.8-.1l2.2 1.1q.6.3.2 1.5-1 2.3-4 1.2-4.3-1.6-6.4-6Q6 8.4 8 6.8Z"
+                            fill={color}
+                        />
+                    </Svg>
+                ) : <IconMessage size={18} color={color} />}
+            </View>
+            <AppText testID={testID} variant="titleSm" style={{ color, flexShrink: 1 }}>
+                {origin.text}
+            </AppText>
+        </View>
+    );
+}
+
 type ChannelOptionProps = {
     channel: ContactChannel;
     active: boolean;
@@ -80,13 +120,27 @@ type ChannelOptionProps = {
 
 function ChannelOption({ channel, active, disabled, reason, onPress }: ChannelOptionProps) {
     const { tokens, mode } = useTheme();
+    const { translate: t } = useI18n();
+    const { keyboardFocused, focusHandlers } = useFocusRing();
+    const option = contactChannel({
+        kind: channel.kind,
+        label: channel.label,
+        identifier: channel.primary_identifier,
+        ownerType: channel.owner_kind === "agent" ? "assistant"
+            : channel.owner_kind === "member" ? "user" : null,
+        ownerName: channel.owner_display_name,
+        connectionState: channel.connection_state,
+    }, t);
     const rest = controlBackground("card", mode, "rest");
     const activeBackground = controlBackground("card", mode, "active");
     return (
         <Pressable
             testID={`start-conversation-channel-${channel.integration_id}`}
             accessibilityRole="radio"
-            accessibilityLabel={channel.label}
+            accessibilityLabel={option.accessibilityLabel}
+            onFocus={focusHandlers.onFocus}
+            onBlur={focusHandlers.onBlur}
+            onPressIn={focusHandlers.onPointerDown}
             accessibilityHint={reason ?? undefined}
             accessibilityState={{ checked: active, disabled }}
             disabled={disabled}
@@ -103,31 +157,18 @@ function ChannelOption({ channel, active, disabled, reason, onPress }: ChannelOp
                 paddingHorizontal: spacing.lg,
                 borderRadius: radii.item,
                 backgroundColor: active || (pressed && !disabled) ? activeBackground : rest,
-                opacity: disabled ? 0.5 : 1,
+                ...focusRing(keyboardFocused, tokens),
             })}
         >
-            <View
-                style={{
-                    width: 32,
-                    height: 32,
-                    alignItems: "center",
-                    justifyContent: "center",
-                    borderRadius: radii.avatarSm,
-                    backgroundColor: tokens.popSurfaceHover,
-                }}
-            >
-                {channel.personal ? (
-                    <IconUser size={16} color={tokens.popTextSecondary} />
-                ) : (
-                    <IconMessage size={16} color={tokens.popTextSecondary} />
-                )}
-            </View>
-            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-                <AppText variant="labelMd" tone="primary" numberOfLines={1}>
-                    {channel.label}
-                </AppText>
+            <View style={{ flex: 1, minWidth: 0, gap: spacing.xs }}>
+                <IntegrationLabel
+                    origin={hasText(channel.primary_identifier) ? option : { ...option, text: option.type }}
+                />
+                <AppText variant="titleSm">{option.identifier}</AppText>
+                <AppText variant="bodyMd" tone="secondary">{option.owner}</AppText>
+                <AppText variant="bodySm" tone="mutedCard">{option.connection}</AppText>
                 {reason === null ? null : (
-                    <AppText variant="bodySm" tone="muted">
+                    <AppText variant="bodySm" tone="secondary">
                         {reason}
                     </AppText>
                 )}
@@ -471,7 +512,7 @@ export function StartConversationSheet({
             <View
                 testID="start-conversation-loading"
                 accessible
-                accessibilityLabel={t("contacts.loading")}
+                accessibilityLabel={t("contacts.loadingChannels")}
                 accessibilityState={{ busy: true }}
                 style={{ gap: spacing.md }}
             >
@@ -521,7 +562,7 @@ export function StartConversationSheet({
             <EmptyState
                 testID="start-conversation-channels-error"
                 tone="error"
-                title={t("contacts.loadError")}
+                title={t("contacts.channelsError")}
                 action={
                     <Button
                         testID="start-conversation-channels-retry"
@@ -560,12 +601,12 @@ export function StartConversationSheet({
                 )}
                 <View style={{ gap: spacing.sm }}>
                     <AppText variant="labelMd" tone="secondary">
-                        {t("contacts.channelLabel")}
+                        {t("contacts.chooseChannel")}
                     </AppText>
                     <View
                         accessibilityRole="radiogroup"
-                        accessibilityLabel={t("contacts.channelLabel")}
-                        style={{ gap: spacing.xs }}
+                        accessibilityLabel={t("contacts.chooseChannel")}
+                        style={{ gap: spacing.md, padding: spacing.xs }}
                     >
                         {channelsView.map(({ channel, action }) => (
                             <ChannelOption
@@ -583,17 +624,20 @@ export function StartConversationSheet({
                         ))}
                     </View>
                 </View>
-                <TextField
-                    testID="start-conversation-text"
-                    label={t("contacts.messageLabel")}
-                    placeholder={t("contacts.messagePlaceholder")}
-                    value={text}
-                    onChangeText={updateText}
-                    disabled={sending}
-                    multiline
-                    numberOfLines={3}
-                    accessibilityLabel={t("contacts.messageLabel")}
-                />
+                {effectiveAction === "send" || text !== "" ? (
+                    <TextField
+                        testID="start-conversation-text"
+                        style={{ marginHorizontal: spacing.xs }}
+                        label={t("contacts.messageLabel")}
+                        placeholder={t("contacts.messagePlaceholder")}
+                        value={text}
+                        onChangeText={updateText}
+                        disabled={sending || effectiveAction !== "send"}
+                        multiline
+                        numberOfLines={3}
+                        accessibilityLabel={t("contacts.messageLabel")}
+                    />
+                ) : null}
             </>
         );
     }
@@ -609,6 +653,8 @@ export function StartConversationSheet({
         footer = (
             <Button
                 testID="start-conversation-open"
+                fullWidth
+                style={{ width: "100%" }}
                 variant="primary"
                 icon={<IconMessage size={16} />}
                 onPress={() => openConversation(conversationId, selected.personal)}
@@ -620,6 +666,8 @@ export function StartConversationSheet({
         footer = (
             <Button
                 testID="start-conversation-send"
+                fullWidth
+                style={{ width: "100%" }}
                 variant="primary"
                 loading={sending}
                 disabled={sending || text.trim() === ""}
@@ -635,11 +683,13 @@ export function StartConversationSheet({
             visible={visible}
             onClose={requestClose}
             title={t("contacts.newConversation")}
-            description={hasText(contactName) ? contactName : undefined}
             closeLabel={t("contacts.closeDialog")}
             testID="contact-start-conversation"
             footer={footer}
         >
+            {hasText(contactName) ? (
+                <AppText variant="titleSm" tone="secondary" numberOfLines={2}>{contactName}</AppText>
+            ) : null}
             {body}
         </Sheet>
     );

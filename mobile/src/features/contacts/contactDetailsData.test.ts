@@ -126,9 +126,9 @@ describe("contact details data", () => {
     });
 
     it("maps statuses, limits recent conversations and trims the phone", () => {
-        expect(conversationStatusKey("open")).toBe("inbox.filterStatusOpen");
-        expect(conversationStatusKey("transferred")).toBe("inbox.filterStatusTransferred");
-        expect(conversationStatusKey("closed")).toBe("inbox.filterStatusClosed");
+        expect(conversationStatusKey("open")).toBe("contacts.conversationStatusOpen");
+        expect(conversationStatusKey("transferred")).toBe("contacts.conversationStatusTransferred");
+        expect(conversationStatusKey("closed")).toBe("contacts.conversationStatusClosed");
         expect(conversationStatusKey("unknown")).toBeNull();
         const many = Array.from({ length: 7 }, (_, index) => conversation(`c${index}`));
         expect(recentConversations(many).map((item) => item.id)).toEqual([

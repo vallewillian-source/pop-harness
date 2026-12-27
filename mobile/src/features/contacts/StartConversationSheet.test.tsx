@@ -240,7 +240,9 @@ describe("StartConversationSheet", () => {
         await fireEvent.press(screen.getByTestId("open-dialog"));
         const row = await screen.findByTestId("start-conversation-channel-int_shop");
         expect(row.props.accessibilityRole).toBe("radio");
-        expect(row.props.accessibilityLabel).toBe("Fictional Store");
+        expect(row.props.accessibilityLabel).toBe(
+            "WhatsApp, Fictional Store, Owner unavailable, Connected",
+        );
         expect(row.props.accessibilityState).toEqual({ checked: true, disabled: false });
         expect(selectedChannelId()).toBe("int_shop");
         expect(screen.getByTestId("contact-start-conversation").props.role).toBe("dialog");
@@ -249,7 +251,7 @@ describe("StartConversationSheet", () => {
             translate("contacts.newConversation"),
         );
         expect(screen.getByText("Alice Novak")).toBeTruthy();
-        expect(screen.getByText(translate("contacts.channelLabel"))).toBeTruthy();
+        expect(screen.getByText(translate("contacts.chooseChannel"))).toBeTruthy();
         expect(screen.getByTestId("start-conversation-send").props.accessibilityState).toMatchObject({
             disabled: true,
             busy: false,
@@ -258,6 +260,28 @@ describe("StartConversationSheet", () => {
         expect(server.callsFor("GET", CHANNELS_PATH)).toHaveLength(1);
         expect(positiveBorderWidths(row.props.style)).toEqual([]);
         expect(flattenedStyle(row.props.style).minHeight).toBeGreaterThanOrEqual(44);
+    });
+
+    it("identifies lines and owners without substituting private ids or contact numbers", async () => {
+        new FakeServer()
+            .respond("GET", CHANNELS_PATH, channelsResponse([
+                channel({ primary_identifier: "5511912345678", owner_kind: "agent", owner_display_name: "Sam" }),
+                channel({ integration_id: "line_b", owner_kind: "member", owner_display_name: "Alex", connection_state: "connecting" }),
+                channel({ integration_id: "line_c", kind: "future", label: "", owner_kind: "member", connection_state: "unknown" }),
+            ]))
+            .install();
+        await renderSheet();
+        const first = await screen.findByTestId("start-conversation-channel-int_shop");
+        expect(first.props.accessibilityLabel).toBe(
+            "WhatsApp, +55 (11) 91234-5678, Fictional Store, Assistant · Sam, Connected",
+        );
+        for (const label of ["+55 (11) 91234-5678", "Assistant · Sam", "Internal user · Alex", "Connecting…",
+            "Channel", "Identifier unavailable", "Internal user", "Connection status unavailable"]) {
+            expect(screen.getByText(label)).toBeTruthy();
+        }
+        expect(screen.getByTestId("start-conversation-channel-line_c").props.accessibilityLabel)
+            .not.toContain("line_c");
+        expect(screen.queryByTestId("start-conversation-text-input")).toBeNull();
     });
 
     it("leaves several channels unselected and shows send only after a channel is chosen", async () => {
@@ -518,7 +542,7 @@ describe("StartConversationSheet", () => {
         });
         await renderSheet();
         const loading = screen.getByTestId("start-conversation-loading");
-        expect(loading.props.accessibilityLabel).toBe(translate("contacts.loading"));
+        expect(loading.props.accessibilityLabel).toBe(translate("contacts.loadingChannels"));
         expect(loading.props.accessibilityState).toEqual({ busy: true });
         expect(screen.queryByTestId("start-conversation-send")).toBeNull();
         await act(async () => {
@@ -538,7 +562,7 @@ describe("StartConversationSheet", () => {
             .install();
         await renderSheet();
         expect(await screen.findByTestId("start-conversation-channels-error")).toBeTruthy();
-        expect(screen.getByText(translate("contacts.loadError"))).toBeTruthy();
+        expect(screen.getByText(translate("contacts.channelsError"))).toBeTruthy();
         await fireEvent.press(screen.getByTestId("start-conversation-channels-retry"));
         expect(await screen.findByTestId("start-conversation-channel-int_shop")).toBeTruthy();
         expect(attempts).toBe(2);
@@ -939,7 +963,7 @@ describe("StartConversationSheet", () => {
             .install();
         await renderSheet();
         expect(await screen.findByText(ptBRContacts.newConversation)).toBeTruthy();
-        expect(screen.getByText(ptBRContacts.channelLabel)).toBeTruthy();
+        expect(screen.getByText(ptBRContacts.chooseChannel)).toBeTruthy();
         expect(input().props.placeholder).toBe(ptBRContacts.messagePlaceholder);
         await typeMessage("Hello");
         expect(screen.getByTestId("start-conversation-send").props.accessibilityLabel).toBe(
