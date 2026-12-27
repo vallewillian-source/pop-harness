@@ -345,6 +345,34 @@ describe("ChannelContactsModal", () => {
         expect(rowElements().length).toBeLessThan(60);
     });
 
+    it("loads the last server page first for numbers and symbols before accented names", async () => {
+        const items = [
+            contact(1, "A", "Åsa Lind"),
+            ...Array.from({ length: 200 }, (_, index) => contact(index + 2, "M")),
+            contact(202, "#", "9 Studio"),
+            contact(203, "#", "! Studio"),
+        ];
+        const server = serve({ items });
+        renderModal();
+        await openDialog();
+        await screen.findByText("9 Studio");
+        expect(rowElements().slice(0, 3).map((row) => row.dataset.letter)).toEqual(["#", "#", "A"]);
+        expect(rowElements()[1]).toHaveTextContent("! Studio");
+        expect(rowElements()[2]).toHaveTextContent("Åsa Lind");
+        expect(screen.getByTestId("contacts-sticky-letter")).toHaveTextContent("#");
+        expect(server.callsFor("GET", `/admin/v1/orgs/${ORG}/contacts?`).some(
+            (call) => call.url.includes("offset=200"),
+        )).toBe(true);
+        const slider = screen.getByRole("slider");
+        expect(slider).toHaveAttribute("aria-valuetext", "Numbers and symbols, 2 contacts");
+        fireEvent.keyDown(slider, { key: "ArrowDown" });
+        expect(screen.getByTestId("contacts-sticky-letter")).toHaveTextContent("A");
+        fireEvent.keyDown(slider, { key: "Home" });
+        expect(screen.getByTestId("contacts-sticky-letter")).toHaveTextContent("#");
+        fireEvent.click(rowElements()[1] as HTMLElement);
+        expect(await screen.findByText("About ct_00203")).toBeVisible();
+    });
+
     it("jumps the index to a letter whose page has not been loaded yet", async () => {
         const items = [
             ...Array.from({ length: 150 }, (_, index) => contact(index, "A")),

@@ -20,6 +20,7 @@ import {
     type ContactChangeEventLike,
     type ContactListFetcher,
 } from "../../contacts/useContactList";
+import { useContactSections } from "../../contacts/useContactSections";
 import { useOrgEvents } from "../../hooks/useOrgEvents";
 import { useI18n } from "../../i18n";
 import { useMediaQuery } from "../inbox/responsive";
@@ -172,7 +173,8 @@ export function ChannelContactsModal({
         });
     }
 
-    const index = useMemo(() => buildContactIndex(list.letters, MODAL_METRICS), [list.letters]);
+    const { letters, items, ensureRange } = useContactSections(list);
+    const index = useMemo(() => buildContactIndex(letters, MODAL_METRICS), [letters]);
     const resolvedLetter = index.sections.some((section) => section.letter === currentLetter)
         ? currentLetter
         : (index.sections[0]?.letter ?? "");
@@ -311,11 +313,11 @@ export function ChannelContactsModal({
                 ref={listRef}
                 orgId={orgId}
                 index={index}
-                items={list.items}
+                items={items}
                 selectedId={selectedId}
                 onSelect={selectContact}
                 onCurrentLetterChange={setCurrentLetter}
-                ensureRange={list.ensureRange}
+                ensureRange={ensureRange}
             />
         );
     } else {
