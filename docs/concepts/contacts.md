@@ -58,6 +58,42 @@ Ordering is accent- and case-insensitive; letters `A`–`Z` come first and `#` (
 always last, with the contact id as tie-break. The list payload carries per-letter counts and offsets computed with
 the same visibility filter as the items, so the letter index never promises rows the reader cannot see.
 
+## Presentation and UX across Console and mobile
+
+The Console and the mobile app share the same integration presentation helper (`console/src/contacts/contactOrigin.ts`,
+imported by mobile through `@console/contacts/contactOrigin`) and localized contact labels:
+
+- **Grouped source picker and rich channel metadata.** Sources are grouped under **Organization** and **Channels**.
+  Each channel entry reads the additive API fields (`primary_identifier`, `owner_kind`, `owner_display_name`,
+  `connection_state`) and renders the integration icon and type, formatted line number for WhatsApp (falling back to
+  label or "Identifier unavailable", never inferring from contact phone or integration id), owner role and name
+  (`Assistant · {name}`, `Internal user · {name}`, role alone when unnamed, or "Owner unavailable"), and connection
+  state ("Connected", "Connecting…", "Disconnected", or "Connection status unavailable"). In the Console picker modal,
+  the selected entry shows a straight vertical indicator bar.
+- **Personal-channel privacy in labels.** When `personal` is `true`, both Console and mobile replace the raw channel
+  label with the localized personal label ("My WhatsApp" / "Meu WhatsApp") in the picker, header and origin rows so
+  private labels are not leaked.
+- **Origin presentation.** Origin rows show the primary integration icon and text (green WhatsApp glyph for
+  `whatsapp`, neutral channel glyph and translated "Channel" for unknown kinds, or "No known origin" when empty), a
+  `+N` count for extra origins, and an accessible label listing every visible origin.
+- **Letter-grouped sections and `#` rail.** The letter index rail puts `#` ("Numbers and symbols") first followed by
+  `A`–`Z`, dimming letters with zero contacts and supporting click, pointer drag, and keyboard navigation
+  (`ArrowDown`, `ArrowUp`, `Home`, `End`) on the Console. The Console table and channel directory also reorder the
+  rendered `#` section ahead of `A`–`Z` while preserving the server's offset-based paging contract. On mobile, the
+  rail keeps `#` first and switches to an `A–Z` full-target sheet when vertical height would clip the strip; the
+  scrollable list keeps the server's section order with a sticky pushing header.
+- **Details hierarchy and New conversation.** Contact details order information consistently across Console and
+  mobile: identity (avatar, name, formatted phone with copy button), actions (**New conversation**), **Origins**
+  (icon, label, name used, first/last contact dates), **Contact information** (note, email, safe `http(s)` websites,
+  description — omitted when empty), **Recent conversations** (up to five visible conversations), and the updated-at
+  footer. The start-conversation dialog and sheet show the same rich channel metadata, disable ineligible channels
+  with their translated reason, and show **Send** (**Open conversation** for an existing open thread) only after an
+  eligible channel is selected.
+- **States and search.** Both apps distinguish loading skeletons, org empty, channel empty (never-synced vs synced),
+  syncing, disconnected, many-unnamed hint (`>= 3` unnamed contacts on a WhatsApp channel), offline, list load error
+  with retry, sources load error with retry, and no-results search. The Console search field hides the native WebKit
+  cancel button so only one clear control is rendered.
+
 ## Synchronization
 
 A channel with the `contacts` capability keeps its list current through four triggers: first seen or reconnected, an
