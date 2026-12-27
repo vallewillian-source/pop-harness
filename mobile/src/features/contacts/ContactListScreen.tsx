@@ -133,6 +133,7 @@ function ContactRowItem({ orgId, contact, subtitle, onPress }: ContactRowItemPro
     });
     const { translate: t } = useI18n();
     const color = useOriginColor(subtitle.primary, hovered);
+    const textColor = useOriginColor(subtitle.primary, true);
     const name = isUnnamed(contact)
         ? formatContactPhone(contact.name.trim() || contact.phone) || t("contacts.unnamed")
         : contact.name;
@@ -177,7 +178,7 @@ function ContactRowItem({ orgId, contact, subtitle, onPress }: ContactRowItemPro
                     <AppText
                         testID={`contact-origin-${contact.id}`}
                         variant="bodySm"
-                        style={{ color, flexShrink: 1 }}
+                        style={{ color: textColor, flexShrink: 1 }}
                         numberOfLines={1}
                     >
                         {subtitle.primary?.text ?? t("contacts.noOrigins")}
@@ -478,7 +479,7 @@ export function ContactListScreen({ orgId }: ContactListScreenProps) {
             const subtitle = summarizeOrigins(visibleOrigins(item.contact, {
                 personalLabel,
                 selectedPersonal: selectedSource?.personal === true,
-                sources,
+                sources: sourceStatus === "ready" ? sources : undefined,
             }), t);
             return (
                 <ContactRowItem
@@ -489,7 +490,7 @@ export function ContactListScreen({ orgId }: ContactListScreenProps) {
                 />
             );
         },
-        [t, orgId, personalLabel, selectedSource?.personal, sources, openContact],
+        [t, orgId, personalLabel, selectedSource?.personal, sourceStatus, sources, openContact],
     );
 
     const getItemLayout = useCallback(
@@ -705,7 +706,14 @@ export function ContactListScreen({ orgId }: ContactListScreenProps) {
                         inputTestID="contacts-search-input"
                         hideLabel
                         label={t("contacts.searchLabel")}
-                        rightSlot={queryInput ? <IconButton label={t("contacts.clearSearchField")} icon={<IconClose />} size={44} onPress={() => setQueryInput("")} /> : undefined}
+                        rightSlot={queryInput ? (
+                            <IconButton
+                                label={t("contacts.clearSearchField")}
+                                icon={<IconClose />}
+                                size={44}
+                                onPress={() => setQueryInput("")}
+                            />
+                        ) : undefined}
                         placeholder={t("contacts.searchPlaceholder")}
                         value={queryInput}
                         onChangeText={setQueryInput}

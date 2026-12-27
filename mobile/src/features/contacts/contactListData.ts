@@ -40,7 +40,8 @@ export type ContactListLayout = {
 };
 
 export function buildContactListIndex(letters: readonly ContactLetter[]): ContactIndex {
-    return buildContactIndex(letters.map(entry => ({ ...entry, letter: initial(entry.letter) })), CONTACT_INDEX_METRICS);
+    const sections = letters.map(entry => ({ ...entry, letter: initial(entry.letter) }));
+    return buildContactIndex(sections, CONTACT_INDEX_METRICS);
 }
 
 export function buildContactListLayout(
@@ -153,7 +154,8 @@ export function visibleOrigins(
 ) {
     if (options.selectedPersonal) return [{ kind: "whatsapp", label: options.personalLabel }];
     return item.origins.map(({ kind, label, integration_id }) => {
-        const source = options.sources?.find(candidate => candidate.integration_id === integration_id);
+        if (!options.sources) return { kind };
+        const source = options.sources.find(candidate => candidate.integration_id === integration_id);
         return { kind, label: source?.personal ? options.personalLabel : label };
     });
 }

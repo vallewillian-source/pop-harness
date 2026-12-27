@@ -122,7 +122,7 @@ describe("contact list layout", () => {
     });
 
     it("folds accents and keeps the server offsets even when hash is last", () => {
-        const letters = [{ letter: "Á", count: 3, offset: 0 }, { letter: "#", count: 1, offset: 3 }];
+        const letters = [{ letter: "\u00C1", count: 3, offset: 0 }, { letter: "#", count: 1, offset: 3 }];
         expect(LETTER_INDEX_LETTERS.join("")).toBe("#ABCDEFGHIJKLMNOPQRSTUVWXYZ");
         const index = buildContactListIndex(letters);
         expect(contactLetterOffset(index, "A")).toBe(0);
@@ -165,6 +165,9 @@ describe("contact list layout", () => {
                 sources,
             }),
         ).toEqual([{ kind: "whatsapp", label: "My WhatsApp" }]);
+        expect(visibleOrigins(contact(1), { personalLabel: "My WhatsApp" })).toEqual([
+            { kind: "whatsapp" }, { kind: "whatsapp" },
+        ]);
         expect(visibleOrigins({ origins: [] }, { personalLabel: "My WhatsApp" })).toEqual([]);
     });
 
