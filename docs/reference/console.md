@@ -1111,31 +1111,42 @@ depend on colour.
 ## Contacts screen and the channel contacts modal
 
 The navigation item `contacts` (first section, after Channels) opens `/orgs/:orgId/contacts`: the org contact list
-by default, or one channel's list through the source select (the org first, then each visible channel with the
-`contacts` capability; the owner's personal line appears as "My WhatsApp"). The table shows picture, name and
-origin (the most recent channel, with `+N` for more) at 50 rows per page. Source, search, page and the open contact
-live in the URL (`integration_id`, `page`, `contact_id`); browser back closes the details modal. A direct link to an
-invisible contact shows "Contact not found".
+by default, or one channel's list through the grouped source picker modal (the **Organization** group first, then
+**Channels** for each visible channel with the `contacts` capability). Each channel option displays the integration
+icon and type, formatted WhatsApp number from `primary_identifier`, owner role and name from `owner_kind` and
+`owner_display_name`, and `connection_state`; the active option carries a straight vertical indicator bar, and a
+personal line replaces its label with "My WhatsApp" so private labels are not exposed. The directory groups rows into
+letter sections (`#` for numbers and symbols first, then `A`–`Z`) beside the `#` + `A`–`Z` letter index rail (click,
+drag, and `ArrowDown`/`ArrowUp`/`Home`/`End` keyboard navigation). The table shows picture, name and origin (green
+WhatsApp icon, neutral fallback for non-WhatsApp kinds, muted "No known origin" when empty, and `+N` for extra
+origins with a full accessible label) at 50 rows per page. Source, search, page and the open contact live in the URL
+(`integration_id`, `page`, `contact_id`); browser back closes the details modal. A direct link to an invisible
+contact shows "Contact not found". The search field suppresses the native WebKit cancel icon so only one clear button
+appears.
 
 Each channel card or row that appears in the contacts sources also gets a **Contacts** action opening the channel
-modal (`SofaModal` `xl`): a letter-grouped list on the left (sticky letter, draggable A–Z index with a bubble,
+modal (`SofaModal` `xl`): a letter-grouped list on the left (sticky letter, draggable `#` + A–Z index with a bubble,
 keyboard navigation, only visible rows in the DOM) and the details on the right; below 780 px one column at a time
-with Back. The modal header shows the sync state and, to who may write, **Sync**.
+with Back. The modal header shows the integration origin label, sync state and, to who may write, **Sync**.
 
-Details (the same in both places) show picture, name, phone with copy button, the stored **About** fields (note,
-email, website, description — empty fields omitted; only `http(s)` websites become links, in a new tab with
-`rel="noopener noreferrer"`), the name used in each visible channel with first/last contact, up to five recent
-visible conversations, and the updated-at footer. **New conversation** opens the start dialog (channel radio list
-with disconnected channels disabled and the reason shown, message text, **Send**; a single compatible channel comes
+Details (the same in both places) follow a fixed hierarchy: identity (picture, name, formatted phone with copy
+button), actions (**New conversation**), **Origins** (icon and label, name used in each visible channel, first/last
+contact dates), **Contact information** (note, email, website, description — empty fields omitted; only `http(s)`
+websites become links, in a new tab with `rel="noopener noreferrer"`), **Recent conversations** (up to five visible
+conversations), and the updated-at footer. **New conversation** opens the start dialog (rich channel radio list with
+formatted line identifier, owner and connection state; ineligible or disconnected channels disabled with the reason
+shown; message text; **Send** shown only after an eligible channel is selected; a single compatible channel comes
 pre-selected); an existing open conversation turns the action into **Open conversation** instead of sending. The
 dialog generates one `client_message_id` per opening, blocks double clicks, and keeps the typed text on error.
 
-States follow the stored sync: skeleton while loading, "Fetching contacts from WhatsApp…" during the first sync,
-the org/channel empty texts, a no-results state naming the search term, load error with retry, and the disconnected
-notice with the last update date. When many contacts have no saved name, the screen hints that reconnecting the
-channel with the QR code brings back the names saved on the phone. The rules behind the data are in
-[`contacts.md`](../concepts/contacts.md); the wire contract is in [`api.md`](api.md#contacts). The mobile app has the
-same list, details and start-conversation sheet, gated on the instance `contacts.available` capability.
+States follow the stored sync and request state: skeleton while loading, "Fetching contacts from WhatsApp…" during
+sync, org empty, channel empty (never-synced and synced variants), a no-results state naming the search term with a
+single clear control, offline state with retry, list load error with retry, sources error with retry, and the
+disconnected banner/empty state with the last update date. When three or more loaded contacts have no saved name, the
+screen hints that reconnecting the channel with the QR code brings back the names saved on the phone. The rules
+behind the data are in [`contacts.md`](../concepts/contacts.md); the wire contract is in [`api.md`](api.md#contacts).
+The mobile app provides the same grouped source sheet, origin presentation, `#` + A–Z rail, empty/error/syncing
+states, details hierarchy and rich start-conversation sheet, gated on the instance `contacts.available` capability.
 
 ## Inbox, internal chat and Web Push
 
