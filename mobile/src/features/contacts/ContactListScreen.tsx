@@ -4,6 +4,7 @@ import {
     FlatList,
     Pressable,
     RefreshControl,
+    ScrollView,
     View,
     type NativeScrollEvent,
     type NativeSyntheticEvent,
@@ -17,7 +18,8 @@ import {
     type ContactItem,
     type ContactSource,
 } from "@console/api/contacts";
-import { formatContactDateTime } from "@console/contacts/contactFormat";
+import { summarizeOrigins } from "@console/contacts/contactOrigin";
+import { formatContactDateTime, formatContactPhone } from "@console/contacts/contactFormat";
 import { useContactList } from "@console/contacts/useContactList";
 import { useAvatarSource } from "@console/hooks/useAvatarSource";
 import { useI18n } from "../../i18n";
@@ -25,16 +27,16 @@ import {
     IconAddressBook,
     IconAlertTriangle,
     IconChevronDown,
-    IconMessage,
+    IconClose,
     IconRefresh,
     IconSearch,
-    IconUser,
 } from "../../icons";
 import { useSession } from "../../session";
 import { useOrgEventsContext } from "../../shell/OrgEventsProvider";
 import { contactDetailsPath } from "../../shell/routes";
 import { controlBackground, radii, spacing, useTheme } from "../../theme";
-import { AppText, Avatar, Button, EmptyState, Skeleton, Surface, TextField } from "../../ui";
+import { AppText, Avatar, Button, EmptyState, IconButton, Skeleton, Surface, TextField } from "../../ui";
+import { ListOriginIcon, useOriginColor } from "./ListOriginIcon";
 import { LetterIndex } from "./LetterIndex";
 import { SourceSheet } from "./SourceSheet";
 import {
@@ -47,11 +49,11 @@ import {
     contactLetterOffset,
     contactRowHeight,
     contactStickyAt,
-    originSummary,
+    visibleOrigins,
+    isUnnamed,
     readContactsListSnapshot,
-    sourceLabel,
+    sourceChannel,
     writeContactsListSnapshot,
-    type ContactListLayout,
     type ContactListRow,
 } from "./contactListData";
 import type { StickyHeader } from "@console/contacts/contactIndex";
@@ -64,8 +66,10 @@ const INITIAL_RENDER_ROWS = 24;
 
 function ContactSectionHeader({ letter }: { letter: string }) {
     const { tokens, fontFamilies } = useTheme();
+    const { translate: t } = useI18n();
     return (
         <View
+            accessibilityLabel={letter === "#" ? t("contacts.otherCharacters") : letter}
             testID={`contact-section-${letter}`}
             accessibilityRole="header"
             style={{
@@ -115,7 +119,7 @@ function ContactPlaceholderRow({ itemOffset }: { itemOffset: number }) {
 type ContactRowItemProps = {
     orgId: string;
     contact: ContactItem;
-    subtitle: string;
+    subtitle: ReturnType<typeof summarizeOrigins>;
     onPress: (contact: ContactItem) => void;
 };
 
@@ -127,12 +131,16 @@ function ContactRowItem({ orgId, contact, subtitle, onPress }: ContactRowItemPro
         contactId: contact.id,
         version: contact.avatar_version ?? null,
     });
-    const name = contact.name.trim() === "" ? "—" : contact.name;
+    const { translate: t } = useI18n();
+    const color = useOriginColor(subtitle.primary, hovered);
+    const name = isUnnamed(contact)
+        ? formatContactPhone(contact.name.trim() || contact.phone) || t("contacts.unnamed")
+        : contact.name;
     return (
         <Pressable
             testID={`contact-row-${contact.id}`}
             accessibilityRole="button"
-            accessibilityLabel={subtitle === "" ? name : `${name}, ${subtitle}`}
+            accessibilityLabel={`${name}, ${subtitle.accessibilityLabel}`}
             onPress={() => onPress(contact)}
             onHoverIn={() => setHovered(true)}
             onHoverOut={() => setHovered(false)}
@@ -164,16 +172,18 @@ function ContactRowItem({ orgId, contact, subtitle, onPress }: ContactRowItemPro
                 >
                     {name}
                 </AppText>
-                {subtitle === "" ? null : (
+                <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs }}>
+                    {subtitle.primary && <ListOriginIcon origin={subtitle.primary} size={15} color={color} />}
                     <AppText
                         testID={`contact-origin-${contact.id}`}
                         variant="bodySm"
-                        tone="muted"
+                        style={{ color, flexShrink: 1 }}
                         numberOfLines={1}
                     >
-                        {subtitle}
+                        {subtitle.primary?.text ?? t("contacts.noOrigins")}
                     </AppText>
-                )}
+                    {subtitle.more !== "" && <AppText variant="labelMd" tone="secondary">{subtitle.more}</AppText>}
+                </View>
             </View>
         </Pressable>
     );
@@ -212,10 +222,15 @@ function ContactListSkeleton() {
 }
 
 function StickyLetter({ sticky }: { sticky: StickyHeader }) {
+    const { translate: t } = useI18n();
     const { tokens, fontFamilies } = useTheme();
     return (
         <View
             testID="contacts-sticky-header"
+            accessibilityRole="header"
+            accessibilityLabel={t("contacts.currentLetter", {
+                letter: sticky.letter === "#" ? t("contacts.otherCharacters") : sticky.letter,
+            })}
             pointerEvents="none"
             style={{
                 position: "absolute",
@@ -259,7 +274,9 @@ export function ContactListScreen({ orgId }: ContactListScreenProps) {
     const [queryInput, setQueryInput] = useState(snapshot?.query ?? "");
     const [sheetOpen, setSheetOpen] = useState(false);
     const [sources, setSources] = useState<ContactSource[]>([]);
-    const [sourcesLoaded, setSourcesLoaded] = useState(false);
+    const [sourceStatus, setSourceStatus] = useState<"loading" | "ready" | "error">("loading");
+    const [attempt, setAttempt] = useState(0);
+    const [height, setHeight] = useState(0);
     const [syncing, setSyncing] = useState(false);
     const [syncError, setSyncError] = useState(false);
     const [refreshing, setRefreshing] = useState(false);
@@ -276,29 +293,29 @@ export function ContactListScreen({ orgId }: ContactListScreenProps) {
     useEffect(() => {
         if (orgId === "") return;
         let alive = true;
-        setSourcesLoaded(false);
+        setSourceStatus("loading");
         listContactSources(orgId)
             .then((items) => {
                 if (!alive) return;
                 setSources(items);
-                setSourcesLoaded(true);
+                setSourceStatus("ready");
             })
             .catch(() => {
                 if (!alive) return;
                 setSources([]);
-                setSourcesLoaded(true);
+                setSourceStatus("error");
             });
         return () => {
             alive = false;
         };
-    }, [orgId]);
+    }, [orgId, attempt]);
 
     useEffect(() => {
-        if (!sourcesLoaded || integrationId === null) return;
+        if (sourceStatus !== "ready" || integrationId === null) return;
         if (!sources.some((source) => source.integration_id === integrationId)) {
             setIntegrationId(null);
         }
-    }, [sourcesLoaded, sources, integrationId]);
+    }, [sourceStatus, sources, integrationId]);
 
     const index = useMemo(() => buildContactListIndex(list.letters), [list.letters]);
     const layout = useMemo(() => buildContactListLayout(index, list.items), [index, list.items]);
@@ -307,16 +324,23 @@ export function ContactListScreen({ orgId }: ContactListScreenProps) {
             ? undefined
             : sources.find((source) => source.integration_id === integrationId);
     const personalLabel = t("contacts.personalOption");
-    const selectedSourceLabel =
-        integrationId === null
-            ? t("contacts.orgOption")
-            : selectedSource === undefined
-              ? t("contacts.orgOption")
-              : sourceLabel(selectedSource, personalLabel);
+    const origin = selectedSource ? sourceChannel(selectedSource, t) : null;
+    const headerColor = useOriginColor(origin, true);
+    const selectedSourceLabel = integrationId === null
+        ? t("contacts.orgOption")
+        : origin?.identifier ?? t("contacts.channelLabel");
     const channelDisconnected =
         selectedSource !== undefined &&
-        (selectedSource.connection_state !== "connected" || selectedSource.status !== "active");
+        (selectedSource.connection_state === "disconnected" || selectedSource.status !== "active");
     const sync = list.sync;
+    const manyUnnamed = useMemo(() => {
+        if (selectedSource?.kind !== "whatsapp") return false;
+        let count = 0;
+        for (const item of list.items) {
+            if (item && isUnnamed(item) && ++count === 3) return true;
+        }
+        return false;
+    }, [list.items, selectedSource]);
     const formatCount = (value: number) => new Intl.NumberFormat(locale).format(value);
     const lastSyncLabel =
         sync?.last_completed_at === null || sync?.last_completed_at === undefined
@@ -367,6 +391,7 @@ export function ContactListScreen({ orgId }: ContactListScreenProps) {
 
     const selectSource = useCallback(
         (nextIntegrationId: string | null) => {
+            if (nextIntegrationId === integrationId) return;
             setSyncError(false);
             scrollYRef.current = 0;
             setSticky(null);
@@ -377,7 +402,7 @@ export function ContactListScreen({ orgId }: ContactListScreenProps) {
                 scrollY: 0,
             });
         },
-        [orgId, queryInput],
+        [orgId, queryInput, integrationId],
     );
 
     const handleScroll = useCallback(
@@ -423,7 +448,7 @@ export function ContactListScreen({ orgId }: ContactListScreenProps) {
 
     const reload = list.reload;
     const requestSync = useCallback(async () => {
-        if (integrationId === null || syncing || !canWrite) return;
+        if (integrationId === null || syncing || !canWrite || !selectedSource) return;
         setSyncing(true);
         setSyncError(false);
         try {
@@ -434,7 +459,7 @@ export function ContactListScreen({ orgId }: ContactListScreenProps) {
         } finally {
             setSyncing(false);
         }
-    }, [integrationId, syncing, canWrite, orgId, reload]);
+    }, [integrationId, syncing, canWrite, orgId, reload, selectedSource]);
 
     const handleRefresh = useCallback(() => {
         setRefreshing(true);
@@ -450,11 +475,11 @@ export function ContactListScreen({ orgId }: ContactListScreenProps) {
             if (item.contact === null) {
                 return <ContactPlaceholderRow itemOffset={item.itemOffset} />;
             }
-            const subtitle = originSummary(item.contact, {
+            const subtitle = summarizeOrigins(visibleOrigins(item.contact, {
                 personalLabel,
                 selectedPersonal: selectedSource?.personal === true,
                 sources,
-            });
+            }), t);
             return (
                 <ContactRowItem
                     orgId={orgId}
@@ -464,7 +489,7 @@ export function ContactListScreen({ orgId }: ContactListScreenProps) {
                 />
             );
         },
-        [orgId, personalLabel, selectedSource?.personal, sources, openContact],
+        [t, orgId, personalLabel, selectedSource?.personal, sources, openContact],
     );
 
     const getItemLayout = useCallback(
@@ -485,13 +510,13 @@ export function ContactListScreen({ orgId }: ContactListScreenProps) {
                 testID="contacts-error"
                 tone="error"
                 icon={<IconAlertTriangle size={22} />}
-                title={offline ? t("contacts.offline") : t("contacts.loadError")}
-                description={offline ? t("contacts.loadError") : undefined}
+                title={offline ? t("contacts.offline") : t("contacts.loadErrorTitle")}
+                description={offline ? t("contacts.offlineHint") : t("contacts.loadError")}
                 action={
                     <Button
                         testID="contacts-retry"
                         variant="secondary"
-                        size="sm"
+                        size="md"
                         onPress={reload}
                     >
                         {t("contacts.retry")}
@@ -505,12 +530,13 @@ export function ContactListScreen({ orgId }: ContactListScreenProps) {
                 <EmptyState
                     testID="contacts-no-results"
                     icon={<IconSearch size={22} />}
-                    title={t("contacts.noResults", { query: list.query })}
+                    title={t("contacts.noResultsTitle")}
+                    description={t("contacts.searchHint")}
                     action={
                         <Button
                             testID="contacts-clear-search"
                             variant="secondary"
-                            size="sm"
+                            size="md"
                             onPress={() => setQueryInput("")}
                         >
                             {t("contacts.clearSearch")}
@@ -523,7 +549,8 @@ export function ContactListScreen({ orgId }: ContactListScreenProps) {
                 <EmptyState
                     testID="contacts-empty-org"
                     icon={<IconAddressBook size={22} />}
-                    title={t("contacts.emptyOrg")}
+                    title={t("contacts.emptyOrgTitle")}
+                    description={t("contacts.emptyOrg")}
                 />
             );
         } else if (sync?.state === "syncing" || syncing) {
@@ -531,7 +558,8 @@ export function ContactListScreen({ orgId }: ContactListScreenProps) {
                 <EmptyState
                     testID="contacts-syncing"
                     icon={<IconRefresh size={22} />}
-                    title={t("contacts.syncing")}
+                    title={t("contacts.syncingTitle")}
+                    description={t("contacts.syncingHint")}
                 />
             );
         } else {
@@ -539,13 +567,15 @@ export function ContactListScreen({ orgId }: ContactListScreenProps) {
                 <EmptyState
                     testID="contacts-empty-channel"
                     icon={<IconAddressBook size={22} />}
-                    title={t("contacts.emptyChannel")}
+                    title={channelDisconnected ? t("contacts.disconnectedTitle") : t("contacts.emptyChannelTitle")}
+                    description={channelDisconnected ? t("contacts.disconnectedHint") :
+                        sync?.last_completed_at != null ? t("contacts.emptySyncedChannel") : t("contacts.emptyChannel")}
                     action={
-                        canWrite ? (
+                        canWrite && selectedSource && !channelDisconnected && !syncError && sync?.state !== "error" ? (
                             <Button
                                 testID="contacts-sync"
                                 variant="primary"
-                                size="sm"
+                                size="md"
                                 icon={<IconRefresh size={16} />}
                                 loading={syncing}
                                 onPress={() => {
@@ -564,6 +594,7 @@ export function ContactListScreen({ orgId }: ContactListScreenProps) {
             <FlatList
                 ref={listRef}
                 testID="contacts-list"
+                accessibilityLabel={t("contacts.listLabel")}
                 data={layout.rows}
                 keyExtractor={(row) => row.key}
                 renderItem={renderItem}
@@ -576,7 +607,7 @@ export function ContactListScreen({ orgId }: ContactListScreenProps) {
                 scrollEventThrottle={16}
                 showsVerticalScrollIndicator={false}
                 keyboardShouldPersistTaps="handled"
-                contentContainerStyle={{ paddingBottom: spacing.xxl }}
+                contentContainerStyle={{ paddingBottom: Math.max(spacing.xxl, height - (index.sections.at(-1)?.height ?? 0)) }}
                 refreshControl={
                     <RefreshControl
                         refreshing={refreshing}
@@ -591,12 +622,10 @@ export function ContactListScreen({ orgId }: ContactListScreenProps) {
     }
 
     const headerIcon =
-        integrationId === null ? (
+        origin === null ? (
             <IconAddressBook size={16} color={tokens.popTextSecondary} />
-        ) : selectedSource?.personal === true ? (
-            <IconUser size={16} color={tokens.popTextSecondary} />
         ) : (
-            <IconMessage size={16} color={tokens.popTextSecondary} />
+            <ListOriginIcon origin={origin} size={18} color={headerColor} />
         );
 
     return (
@@ -645,7 +674,7 @@ export function ContactListScreen({ orgId }: ContactListScreenProps) {
                     <Pressable
                         testID="contacts-source-button"
                         accessibilityRole="button"
-                        accessibilityLabel={`${t("contacts.columnOrigin")}: ${selectedSourceLabel}`}
+                        accessibilityLabel={`${t("contacts.sourceLabel")}: ${selectedSourceLabel}`}
                         onPress={() => setSheetOpen(true)}
                         style={({ pressed }) => ({
                             minHeight: 44,
@@ -675,7 +704,8 @@ export function ContactListScreen({ orgId }: ContactListScreenProps) {
                         testID="contacts-search"
                         inputTestID="contacts-search-input"
                         hideLabel
-                        label={t("contacts.searchPlaceholder")}
+                        label={t("contacts.searchLabel")}
+                        rightSlot={queryInput ? <IconButton label={t("contacts.clearSearchField")} icon={<IconClose />} size={44} onPress={() => setQueryInput("")} /> : undefined}
                         placeholder={t("contacts.searchPlaceholder")}
                         value={queryInput}
                         onChangeText={setQueryInput}
@@ -683,6 +713,15 @@ export function ContactListScreen({ orgId }: ContactListScreenProps) {
                         returnKeyType="search"
                         autoCapitalize="none"
                     />
+                    {showList && list.error != null && (
+                        <View style={{ gap: spacing.sm }}>
+                            <AppText tone="danger">{offline ? t("contacts.offline") : t("contacts.loadError")}</AppText>
+                            <Button variant="secondary" onPress={reload}>{t("contacts.retry")}</Button>
+                        </View>
+                    )}
+                    {sync?.state === "paused" && !channelDisconnected && (
+                        <AppText variant="bodySm" tone="warning">{t("contacts.statePaused")}</AppText>
+                    )}
                     {channelDisconnected ? (
                         <Surface
                             testID="contacts-disconnected"
@@ -698,7 +737,7 @@ export function ContactListScreen({ orgId }: ContactListScreenProps) {
                                 <Button
                                     testID="contacts-reconnect"
                                     variant="secondary"
-                                    size="sm"
+                                    size="md"
                                     loading={syncing}
                                     onPress={() => {
                                         void requestSync();
@@ -724,7 +763,7 @@ export function ContactListScreen({ orgId }: ContactListScreenProps) {
                                 <Button
                                     testID="contacts-sync-retry"
                                     variant="secondary"
-                                    size="sm"
+                                    size="md"
                                     loading={syncing}
                                     onPress={() => {
                                         void requestSync();
@@ -735,6 +774,12 @@ export function ContactListScreen({ orgId }: ContactListScreenProps) {
                             ) : null}
                         </Surface>
                     ) : null}
+                    {manyUnnamed && !channelDisconnected && (
+                        <View testID="contacts-unnamed" style={{ gap: spacing.xs }}>
+                            <AppText variant="labelMd">{t("contacts.manyUnnamedTitle")}</AppText>
+                            <AppText variant="bodySm" tone="secondary">{t("contacts.manyUnnamed")}</AppText>
+                        </View>
+                    )}
                     {sync !== null && sync.hidden > 0 ? (
                         <AppText testID="contacts-hidden" variant="bodySm" tone="muted">
                             {t(sync.hidden === 1 ? "contacts.hiddenOne" : "contacts.hiddenMany", {
@@ -758,12 +803,18 @@ export function ContactListScreen({ orgId }: ContactListScreenProps) {
                         </View>
                     ) : null}
                 </View>
-                <View testID="contacts-body" style={{ flex: 1 }}>
-                    {body}
+                <View testID="contacts-body" style={{ flex: 1, overflow: "hidden" }}
+                    onLayout={event => setHeight(event.nativeEvent.layout.height)}>
+                    {isEmpty || errored ? (
+                        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ flexGrow: 1, justifyContent: "center" }}>
+                            {body}
+                        </ScrollView>
+                    ) : body}
                     {showList && sticky !== null ? <StickyLetter sticky={sticky} /> : null}
                     {showList ? (
                         <LetterIndex
                             letters={list.letters}
+                            currentLetter={sticky?.letter ?? index.sections[0]?.letter}
                             onSelectLetter={jumpToLetter}
                         />
                     ) : null}
@@ -771,6 +822,9 @@ export function ContactListScreen({ orgId }: ContactListScreenProps) {
                 <SourceSheet
                     visible={sheetOpen}
                     onClose={() => setSheetOpen(false)}
+                    loading={sourceStatus === "loading"}
+                    failed={sourceStatus === "error"}
+                    onRetry={() => setAttempt(value => value + 1)}
                     sources={sources}
                     selected={integrationId}
                     onSelect={selectSource}

@@ -11,10 +11,9 @@ import {
     contactRowHeight,
     contactStickyAt,
     letterCountMap,
-    originSummary,
+    visibleOrigins,
     readContactsListSnapshot,
     resetContactsListSnapshots,
-    sourceLabel,
     writeContactsListSnapshot,
 } from "./contactListData";
 
@@ -23,7 +22,7 @@ function fictionalLetters(total: number): ContactLetter[] {
     let rest = total - base * LETTER_INDEX_LETTERS.length;
     const letters: ContactLetter[] = [];
     let offset = 0;
-    for (const letter of LETTER_INDEX_LETTERS) {
+    for (const letter of "ABCDEFGHIJKLMNOPQRSTUVWXYZ#") {
         const count = base + (rest > 0 ? 1 : 0);
         if (rest > 0) rest -= 1;
         letters.push({ letter, count, offset });
@@ -122,7 +121,16 @@ describe("contact list layout", () => {
         expect(counts.get("B") ?? 0).toBe(0);
     });
 
-    it("summarizes the origin label with the extra channel count", () => {
+    it("folds accents and keeps the server offsets even when hash is last", () => {
+        const letters = [{ letter: "Á", count: 3, offset: 0 }, { letter: "#", count: 1, offset: 3 }];
+        expect(LETTER_INDEX_LETTERS.join("")).toBe("#ABCDEFGHIJKLMNOPQRSTUVWXYZ");
+        const index = buildContactListIndex(letters);
+        expect(contactLetterOffset(index, "A")).toBe(0);
+        expect(letterCountMap(letters).get("A")).toBe(3);
+        expect(contactItemOffsetAtY(index, contactLetterOffset(index, "#")!)).toBe(3);
+    });
+
+    it("keeps visible origins and masks personal labels", () => {
         const sources: ContactSource[] = [
             {
                 integration_id: "int_shop",
@@ -142,24 +150,22 @@ describe("contact list layout", () => {
             },
         ];
         expect(
-            originSummary(contact(1), { personalLabel: "My WhatsApp", sources }),
-        ).toBe("Shop +1");
+            visibleOrigins(contact(1), { personalLabel: "My WhatsApp", sources }),
+        ).toEqual([{ kind: "whatsapp", label: "Shop" }, { kind: "whatsapp", label: "Second" }]);
         expect(
-            originSummary(
+            visibleOrigins(
                 { origins: [{ integration_id: "int_personal", label: "Work", kind: "whatsapp" }] },
                 { personalLabel: "My WhatsApp", sources },
             ),
-        ).toBe("My WhatsApp");
+        ).toEqual([{ kind: "whatsapp", label: "My WhatsApp" }]);
         expect(
-            originSummary(contact(1), {
+            visibleOrigins(contact(1), {
                 personalLabel: "My WhatsApp",
                 selectedPersonal: true,
                 sources,
             }),
-        ).toBe("My WhatsApp");
-        expect(originSummary({ origins: [] }, { personalLabel: "My WhatsApp" })).toBe("");
-        expect(sourceLabel(sources[1]!, "My WhatsApp")).toBe("My WhatsApp");
-        expect(sourceLabel(sources[0]!, "My WhatsApp")).toBe("Shop");
+        ).toEqual([{ kind: "whatsapp", label: "My WhatsApp" }]);
+        expect(visibleOrigins({ origins: [] }, { personalLabel: "My WhatsApp" })).toEqual([]);
     });
 
     it("keeps the list snapshot per organization", () => {

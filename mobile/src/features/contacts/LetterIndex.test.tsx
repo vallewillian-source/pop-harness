@@ -47,8 +47,9 @@ describe("LetterIndex", () => {
         for (const letter of LETTER_INDEX_LETTERS) {
             expect(screen.getByTestId(`letter-index-${letter}`)).toBeTruthy();
         }
+        expect(screen.getByTestId("letter-index-#").props.accessibilityLabel).toBe("Jump to numbers and symbols, 1 contact");
         const a = screen.getByTestId("letter-index-A");
-        expect(a.props.accessibilityLabel).toBe("A, 2 contacts");
+        expect(a.props.accessibilityLabel).toBe("Jump to A, 2 contacts");
         expect(a.props.accessibilityState).toEqual({ disabled: false, selected: false });
         const b = screen.getByTestId("letter-index-B");
         expect(b.props.accessibilityState).toEqual({ disabled: true, selected: false });
@@ -66,6 +67,27 @@ describe("LetterIndex", () => {
         expect(onSelectLetter).toHaveBeenCalledTimes(1);
         expect(positiveBorderWidths(screen.getByTestId("letter-index").props.style)).toEqual([]);
         expect(positiveBorderWidths(bubble.props.style)).toEqual([]);
+    });
+
+    it("offers full-size targets when the strip would clip on a short screen", async () => {
+        const onSelectLetter = jest.fn();
+        await wrap(
+            <LetterIndex
+                currentLetter="A"
+                letters={[{ letter: "A", count: 1, offset: 0 }, { letter: "#", count: 1, offset: 1 }]}
+                onSelectLetter={onSelectLetter}
+            />,
+        );
+        await fireEvent(screen.getByTestId("letter-index"), "layout", {
+            nativeEvent: { layout: { height: 280 } },
+        });
+        expect(screen.queryByTestId("letter-index-strip")).toBeNull();
+        await fireEvent.press(screen.getByTestId("letter-index-open"));
+        expect(screen.getByTestId("letter-grid-A").props.accessibilityState.selected).toBe(true);
+        const hash = screen.getByTestId("letter-grid-#");
+        expect(hash.props.style).toMatchObject({ width: 44, height: 44 });
+        await fireEvent.press(hash);
+        expect(onSelectLetter).toHaveBeenCalledWith("#");
     });
 
     it("shows a 48 dp bubble with the selected letter", async () => {
@@ -92,10 +114,10 @@ describe("LetterIndex", () => {
             { letter: "A", count: 2, offset: 0 },
             { letter: "C", count: 4, offset: 2 },
         ]);
-        expect(letterIndexAtY(counts, 0, 16)).toEqual({ letter: "A", index: 0, count: 2 });
-        expect(letterIndexAtY(counts, 15, 16)).toEqual({ letter: "A", index: 0, count: 2 });
-        expect(letterIndexAtY(counts, 16, 16)).toBeNull();
-        expect(letterIndexAtY(counts, 32, 16)).toEqual({ letter: "C", index: 2, count: 4 });
+        expect(letterIndexAtY(counts, 0, 16)).toBeNull();
+        expect(letterIndexAtY(counts, 16, 16)).toEqual({ letter: "A", index: 1, count: 2 });
+        expect(letterIndexAtY(counts, 32, 16)).toBeNull();
+        expect(letterIndexAtY(counts, 48, 16)).toEqual({ letter: "C", index: 3, count: 4 });
         expect(letterIndexAtY(counts, -1, 16)).toBeNull();
         expect(letterIndexAtY(counts, 16 * 27, 16)).toBeNull();
         expect(letterIndexAtY(counts, 10, 0)).toBeNull();
