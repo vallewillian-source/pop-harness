@@ -15,6 +15,9 @@ const SOURCES: ContactSource[] = [
         label: "Fictional Shop",
         kind: "whatsapp",
         personal: false,
+        primary_identifier: "5511912345678",
+        owner_kind: "agent",
+        owner_display_name: "Sam",
         status: "active",
         connection_state: "connected",
     },
@@ -23,6 +26,7 @@ const SOURCES: ContactSource[] = [
         label: "Personal line",
         kind: "whatsapp",
         personal: true,
+        owner_kind: "member",
         status: "active",
         connection_state: "connected",
     },
@@ -53,15 +57,15 @@ describe("SourceSheet", () => {
                 onSelect={onSelect}
             />,
         );
-        expect(screen.getByText("Origin")).toBeTruthy();
+        expect(screen.getByText("Choose a contact source")).toBeTruthy();
         expect(screen.getByTestId("source-option-org").props.accessibilityLabel).toBe(
             "Organization contacts",
         );
         expect(screen.getByTestId("source-option-int_shop").props.accessibilityLabel).toBe(
-            "Fictional Shop",
+            "WhatsApp, +55 (11) 91234-5678, Fictional Shop, Assistant · Sam, Connected",
         );
         expect(screen.getByTestId("source-option-int_personal").props.accessibilityLabel).toBe(
-            "My WhatsApp",
+            "WhatsApp, My WhatsApp, Internal user, Connected",
         );
         expect(screen.getByTestId("source-option-int_shop").props.accessibilityState).toEqual({
             selected: true,
@@ -71,12 +75,32 @@ describe("SourceSheet", () => {
             selected: false,
             disabled: false,
         });
+        expect(screen.getByText("Organization")).toBeTruthy();
+        expect(screen.getByText("Channels")).toBeTruthy();
+        expect(screen.queryByText("Personal line")).toBeNull();
+        expect(screen.getByText("+55 (11) 91234-5678")).toBeTruthy();
         const tree = JSON.stringify(screen.toJSON());
         expect(tree.indexOf("source-option-org")).toBeLessThan(
             tree.indexOf("source-option-int_shop"),
         );
         expect(tree.indexOf("source-option-int_shop")).toBeLessThan(
             tree.indexOf("source-option-int_personal"),
+        );
+    });
+
+    it("uses translated fallbacks without exposing a channel id", async () => {
+        await wrap(
+            <SourceSheet
+                visible
+                onClose={jest.fn()}
+                sources={[{ ...SOURCES[0]!, kind: "future", label: "", primary_identifier: null,
+                    owner_kind: null, owner_display_name: null, connection_state: "unknown" }]}
+                selected={null}
+                onSelect={jest.fn()}
+            />,
+        );
+        expect(screen.getByTestId("source-option-int_shop").props.accessibilityLabel).toBe(
+            "Channel, Identifier unavailable, Owner unavailable, Connection status unavailable",
         );
     });
 

@@ -60,7 +60,7 @@ import { ThemeProvider } from "../../theme";
 import { flattenedStyle, positiveBorderWidths } from "../../ui/testStyles";
 import { renderWithTheme } from "../../ui/testUtils";
 import { ContactListScreen } from "./ContactListScreen";
-import { LETTER_INDEX_LETTERS, readContactsListSnapshot, resetContactsListSnapshots } from "./contactListData";
+import { readContactsListSnapshot, resetContactsListSnapshots } from "./contactListData";
 
 jest.mock(
     "vitest",
@@ -103,7 +103,7 @@ const PERSONAL = "int_personal";
 const EMPTY_CHANNEL = "int_empty";
 const OFFLINE_CHANNEL = "int_offline";
 
-const LETTER_ORDER = LETTER_INDEX_LETTERS;
+const LETTER_ORDER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ#".split("");
 
 function item(
     id: string,
@@ -337,6 +337,18 @@ afterEach(() => {
 });
 
 describe("ContactListScreen", () => {
+    it("retries a failed source request without losing the list", async () => {
+        serverState.sourcesFail = true;
+        installServer();
+        await renderWithTheme(<ContactListScreen orgId={ORG} />);
+        await fireEvent.press(screen.getByTestId("contacts-source-button"));
+        expect(await screen.findByText("Could not load contact sources.")).toBeTruthy();
+        serverState.sourcesFail = false;
+        await fireEvent.press(screen.getByText("Try again"));
+        expect(await screen.findByTestId(`source-option-${SHOP}`)).toBeTruthy();
+        expect(screen.getByTestId("contact-row-ct_1")).toBeTruthy();
+    });
+
     it("loads the organization contacts by default with origins on the second line", async () => {
         const server = installServer();
         await renderWithTheme(<ContactListScreen orgId={ORG} />);
@@ -347,11 +359,13 @@ describe("ContactListScreen", () => {
         );
         expect(screen.getByTestId("contact-name-ct_1").props.children).toBe("Alice Novak");
         expect(screen.getByTestId("contact-origin-ct_1").props.children).toBe(
-            "Fictional Shop +1",
+            "WhatsApp · Fictional Shop",
         );
         expect(screen.getByTestId("contact-origin-ct_2").props.children).toBe(
-            "Fictional Shop",
+            "WhatsApp · Fictional Shop",
         );
+        expect(screen.getByText("+1")).toBeTruthy();
+        expect(screen.getByTestId("contact-row-ct_1").props.accessibilityLabel).toContain("WhatsApp · Second Shop");
         expect(screen.getByTestId("contacts-total").props.children).toBe("8 contacts");
         const listCalls = server.callsFor("GET", `/admin/v1/orgs/${ORG}/contacts?`);
         expect(listCalls).toHaveLength(1);
@@ -379,7 +393,7 @@ describe("ContactListScreen", () => {
         expect(server.callsFor("GET", `/admin/v1/orgs/${ORG}/contacts?`)).toHaveLength(1);
         expect(screen.getByTestId("source-option-org")).toBeTruthy();
         expect(screen.getByTestId(`source-option-${SHOP}`)).toBeTruthy();
-        expect(screen.getByTestId(`source-option-${PERSONAL}`).props.accessibilityLabel).toBe(
+        expect(screen.getByTestId(`source-option-${PERSONAL}`).props.accessibilityLabel).toContain(
             "My WhatsApp",
         );
 
@@ -406,7 +420,7 @@ describe("ContactListScreen", () => {
             "My WhatsApp",
         );
         expect(screen.getByTestId("contact-origin-ct_personal_1").props.children).toBe(
-            "My WhatsApp",
+            "WhatsApp · My WhatsApp",
         );
         expect(
             server
@@ -445,7 +459,7 @@ describe("ContactListScreen", () => {
         await waitFor(() => expect(screen.getByTestId("contacts-no-results")).toBeTruthy(), {
             timeout: 2_000,
         });
-        expect(screen.getByText("No contacts found for “zzz”.")).toBeTruthy();
+        expect(screen.getByText("No matching contacts")).toBeTruthy();
         await fireEvent.press(screen.getByTestId("contacts-clear-search"));
         await waitFor(() => expect(screen.getByTestId("contact-row-ct_2")).toBeTruthy(), {
             timeout: 2_000,
@@ -728,5 +742,7 @@ describe("ContactListScreen", () => {
             });
         });
         expect(screen.getByTestId("contacts-sticky-letter").props.children).toBe("B");
+        expect(screen.getByTestId("letter-index-B").props.accessibilityState.selected).toBe(true);
+        expect(screen.getByTestId("letter-index-A").props.accessibilityState.selected).toBe(false);
     });
 });

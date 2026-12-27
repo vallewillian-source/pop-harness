@@ -4,16 +4,17 @@ import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
 import type { ContactLetterRef } from "@console/contacts/contactIndex";
 import { useI18n } from "../../i18n";
 import { radii, spacing, useTheme } from "../../theme";
-import { AppText } from "../../ui";
+import { AppText, Sheet } from "../../ui";
 import { LETTER_INDEX_LETTERS, letterCountMap } from "./contactListData";
 
 export const LETTER_INDEX_BUBBLE_SIZE = 48;
 export const LETTER_INDEX_MIN_SLOT = 12;
 export const LETTER_INDEX_MAX_SLOT = 22;
 export const LETTER_INDEX_DEFAULT_HEIGHT = 460;
-export const LETTER_INDEX_STRIP_WIDTH = 32;
+export const LETTER_INDEX_STRIP_WIDTH = 44;
 
 export type LetterIndexProps = {
+    currentLetter?: string;
     letters: readonly ContactLetterRef[];
     onSelectLetter: (letter: string) => void;
     testID?: string;
@@ -50,13 +51,15 @@ export function letterIndexAtY(
     return { letter, index, count };
 }
 
-export function LetterIndex({ letters, onSelectLetter, testID }: LetterIndexProps) {
+export function LetterIndex({ currentLetter, letters, onSelectLetter, testID }: LetterIndexProps) {
     const { translate: t } = useI18n();
     const { tokens, fontFamilies } = useTheme();
     const counts = useMemo(() => letterCountMap(letters), [letters]);
     const [containerHeight, setContainerHeight] = useState(0);
     const measuredHeight = containerHeight > 0 ? containerHeight : LETTER_INDEX_DEFAULT_HEIGHT;
-    const slot = letterSlotHeight(measuredHeight, LETTER_INDEX_LETTERS.length);
+    const [expanded, setExpanded] = useState(false);
+    const stripHeight = measuredHeight - LETTER_INDEX_STRIP_WIDTH;
+    const slot = letterSlotHeight(stripHeight, LETTER_INDEX_LETTERS.length);
     const totalHeight = slot * LETTER_INDEX_LETTERS.length;
     const [bubble, setBubble] = useState<{ letter: string; index: number } | null>(null);
     const lastDragLetter = useRef<string | null>(null);
@@ -110,10 +113,64 @@ export function LetterIndex({ letters, onSelectLetter, testID }: LetterIndexProp
 
     const bubbleTop = (() => {
         if (bubble === null) return 0;
-        const centered = (measuredHeight - totalHeight) / 2;
+        const centered = LETTER_INDEX_STRIP_WIDTH + (stripHeight - totalHeight) / 2;
         const raw = centered + bubble.index * slot + slot / 2 - LETTER_INDEX_BUBBLE_SIZE / 2;
         return Math.max(spacing.xs, Math.min(raw, measuredHeight - LETTER_INDEX_BUBBLE_SIZE - spacing.xs));
     })();
+
+    const buttons = (grid: boolean) => LETTER_INDEX_LETTERS.map((letter, index) => {
+        const count = counts.get(letter) ?? 0;
+        const enabled = count > 0;
+        const active = currentLetter === letter;
+        const jump = letter === "#" ? t("contacts.jumpToOther") : t("contacts.jumpToLetter", { letter });
+        return (
+            <Pressable
+                key={letter}
+                testID={`letter-${grid ? "grid" : "index"}-${letter}`}
+                accessibilityRole="button"
+                accessibilityHint={t("contacts.indexHint")}
+                accessibilityLabel={
+                    enabled
+                        ? `${jump}, ${t(
+                              count === 1
+                                  ? "contacts.letterCountOne"
+                                  : "contacts.letterCountMany",
+                              { count },
+                          )}`
+                        : letter === "#" ? t("contacts.otherCharacters") : letter
+                }
+                accessibilityState={{ disabled: !enabled, selected: active }}
+                disabled={!enabled}
+                onPress={() => {
+                    setExpanded(false);
+                    selectLetter(letter, index, true);
+                }}
+                style={{
+                    width: LETTER_INDEX_STRIP_WIDTH,
+                    height: grid ? LETTER_INDEX_STRIP_WIDTH : slot,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    backgroundColor: active ? tokens.popAccent : "transparent",
+                    borderRadius: radii.item,
+                    opacity: enabled ? 1 : 0.35,
+                }}
+            >
+                <AppText
+                    variant="labelMd"
+                    style={{
+                        fontFamily: fontFamilies.sansBold,
+                        fontSize: grid ? 15 : 11,
+                        lineHeight: grid ? 20 : slot,
+                        color: active ? tokens.popAccentText : enabled
+                            ? tokens.popTextSecondary
+                            : tokens.popTextMuted,
+                    }}
+                >
+                    {letter}
+                </AppText>
+            </Pressable>
+        );
+    });
 
     return (
         <View
@@ -126,13 +183,45 @@ export function LetterIndex({ letters, onSelectLetter, testID }: LetterIndexProp
                 right: 0,
                 bottom: 0,
                 width: 96,
+                zIndex: 3,
+                paddingTop: LETTER_INDEX_STRIP_WIDTH,
                 alignItems: "flex-end",
                 justifyContent: "center",
             }}
         >
-            <GestureDetector gesture={pan}>
+            <Pressable
+                testID="letter-index-open"
+                accessibilityRole="button"
+                accessibilityLabel={t("contacts.letterIndex")}
+                accessibilityHint={t("contacts.indexHint")}
+                onPress={() => setExpanded(true)}
+                style={{
+                    position: "absolute",
+                    top: 0,
+                    right: 0,
+                    height: LETTER_INDEX_STRIP_WIDTH,
+                    width: LETTER_INDEX_STRIP_WIDTH,
+                    justifyContent: "center",
+                    alignItems: "center",
+                }}
+            >
+                <AppText variant="labelMd" tone="accentInk">A–Z</AppText>
+            </Pressable>
+            <Sheet
+                visible={expanded}
+                title={t("contacts.letterIndex")}
+                description={t("contacts.indexHint")}
+                closeLabel={t("contacts.closeDialog")}
+                onClose={() => setExpanded(false)}
+            >
+                <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.xs }}>
+                    {buttons(true)}
+                </View>
+            </Sheet>
+            {stripHeight >= totalHeight && <GestureDetector gesture={pan}>
                 <View
                     testID="letter-index-strip"
+                    accessibilityLabel={t("contacts.letterIndex")}
                     style={{
                         width: LETTER_INDEX_STRIP_WIDTH,
                         height: totalHeight,
@@ -141,54 +230,9 @@ export function LetterIndex({ letters, onSelectLetter, testID }: LetterIndexProp
                         borderRadius: radii.item,
                     }}
                 >
-                    {LETTER_INDEX_LETTERS.map((letter, index) => {
-                        const count = counts.get(letter) ?? 0;
-                        const enabled = count > 0;
-                        const active = bubble?.letter === letter;
-                        return (
-                            <Pressable
-                                key={letter}
-                                testID={`letter-index-${letter}`}
-                                accessibilityRole="button"
-                                accessibilityLabel={
-                                    enabled
-                                        ? `${letter}, ${t(
-                                              count === 1
-                                                  ? "contacts.letterCountOne"
-                                                  : "contacts.letterCountMany",
-                                              { count },
-                                          )}`
-                                        : letter
-                                }
-                                accessibilityState={{ disabled: !enabled, selected: active }}
-                                disabled={!enabled}
-                                onPress={() => selectLetter(letter, index, true)}
-                                style={{
-                                    width: LETTER_INDEX_STRIP_WIDTH,
-                                    height: slot,
-                                    alignItems: "center",
-                                    justifyContent: "center",
-                                    opacity: enabled ? 1 : 0.35,
-                                }}
-                            >
-                                <AppText
-                                    variant="labelMd"
-                                    style={{
-                                        fontFamily: fontFamilies.sansBold,
-                                        fontSize: 10,
-                                        lineHeight: slot,
-                                        color: enabled
-                                            ? tokens.popTextSecondary
-                                            : tokens.popTextMuted,
-                                    }}
-                                >
-                                    {letter}
-                                </AppText>
-                            </Pressable>
-                        );
-                    })}
+                    {buttons(false)}
                 </View>
-            </GestureDetector>
+            </GestureDetector>}
             {bubble === null ? null : (
                 <View
                     testID="letter-index-bubble"
