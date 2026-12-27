@@ -18,8 +18,9 @@ use serde_json::{Value, json};
 use utoipa::ToSchema;
 
 use super::contacts::{
-    ContactVisibility, channel_label, channel_not_found, channel_visible, contact_not_found,
-    contact_visibility, list_org_channels, parse_integration_id,
+    ContactOwnerKind, ContactVisibility, channel_label, channel_not_found, channel_visible,
+    contact_not_found, contact_visibility, parse_integration_id, primary_identifier,
+    visible_channels,
 };
 use super::internal_chat::remember_own_name;
 use super::members::Authority;
@@ -70,6 +71,10 @@ pub struct ContactChannelJson {
     pub integration_id: String,
     pub label: String,
     pub kind: String,
+    pub primary_identifier: Option<String>,
+    #[schema(inline)]
+    pub owner_kind: Option<ContactOwnerKind>,
+    pub owner_display_name: Option<String>,
     pub personal: bool,
     pub status: String,
     pub connection_state: String,
@@ -277,13 +282,10 @@ pub async fn channels(
     else {
         return Err(contact_not_found(contact_id));
     };
-    let org_channels = list_org_channels(&state, org)?;
+    let (org_channels, owners) = visible_channels(&state, org, &visibility, &ident)?;
     let mut capabilities: HashMap<String, bool> = HashMap::new();
     let mut items = Vec::new();
     for channel in org_channels {
-        if !channel_visible(&state, org, &visibility, &channel)? {
-            continue;
-        }
         let supported = match capabilities.get(&channel.kind) {
             Some(value) => *value,
             None => {
@@ -324,10 +326,14 @@ pub async fn channels(
         } else {
             (true, None)
         };
+        let (owner_kind, owner_display_name) = owners.owner(&channel);
         items.push(ContactChannelJson {
             integration_id: channel.id.clone(),
             label: channel_label(&channel),
             kind: channel.kind.clone(),
+            primary_identifier: primary_identifier(&channel),
+            owner_kind,
+            owner_display_name,
             personal: channel.owner_actor_id.is_some(),
             status: channel.status.clone(),
             connection_state: channel.connection_state.clone(),

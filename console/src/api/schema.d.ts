@@ -2794,7 +2794,10 @@ export interface components {
             kind: string;
             label: string;
             open_conversation_id?: string | null;
+            owner_display_name?: string | null;
+            owner_kind?: ("agent" | "member") | null;
             personal: boolean;
+            primary_identifier?: string | null;
             reason?: string | null;
             status: string;
         };
@@ -2867,7 +2870,10 @@ export interface components {
             integration_id: string;
             kind: string;
             label: string;
+            owner_display_name?: string | null;
+            owner_kind?: ("agent" | "member") | null;
             personal: boolean;
+            primary_identifier?: string | null;
             status: string;
         };
         ContactSourcesJson: {

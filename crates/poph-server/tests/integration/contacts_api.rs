@@ -653,6 +653,116 @@ fn matrix_scenario(c: &Scenario) -> Matrix {
 }
 
 #[tokio::test]
+async fn contact_channel_identity_is_scoped_on_sources_and_conversation_choices() {
+    let c = Scenario::new("channel-identity");
+    let org = c.org("a", TENANT_A).id;
+    let other = c.org("b", TENANT_B).id;
+    let agent = c.agent(org, "support", None);
+    let company = c.channel(
+        org,
+        IntegrationOwner::Agent(agent.id),
+        "whatsapp",
+        json!({"phone": "+1 (202) 555-0111", "label": "Support", "api_key": "private-setting"}),
+    );
+    let personal = c.channel(
+        org,
+        IntegrationOwner::Member("user:alice".to_owned()),
+        "whatsapp",
+        json!({"phone": "12025550112", "label": "Direct"}),
+    );
+    let unassigned = c.channel(org, IntegrationOwner::None, "whatsapp", json!({}));
+    let restricted = c.department(org, "Restricted");
+    let hidden = c.agent(org, "hidden", Some(restricted));
+    c.channel(
+        org,
+        IntegrationOwner::Agent(hidden.id),
+        "whatsapp",
+        json!({"phone": "12025550113"}),
+    );
+    c.store
+        .actor_profiles()
+        .remember(other, "user:alice", "Other tenant")
+        .unwrap();
+    c.message_observe(org, company, "12025550110", "Customer", None, T0);
+    let contact = c.org_contact_id(org, company, "12025550110");
+    let paths = [
+        source_path(org),
+        format!("{}/channels", detail_path(org, &contact)),
+    ];
+    let alice = c.signer.token("alice", TENANT_A, &["operator"]);
+    let manager = c.signer.token("manager", TENANT_A, &["manager"]);
+    let outsider = c.signer.token("alice", TENANT_B, &["manager"]);
+    let (base, disable) = serve(c.state()).await;
+    for path in &paths {
+        let (status, body) = call(&base, Method::GET, path, &alice, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let member = body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|item| item["personal"] == true)
+            .unwrap();
+        assert_eq!(member["owner_kind"], "member");
+        assert!(member["owner_display_name"].is_null());
+        assert!(!body.to_string().contains("Other tenant"));
+    }
+    c.store
+        .actor_profiles()
+        .remember(org, "user:alice", "Alice Smith")
+        .unwrap();
+    for path in &paths {
+        let (status, body) = call(&base, Method::GET, path, &alice, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(
+            source_ids(&body),
+            BTreeSet::from([
+                company.to_string(),
+                personal.to_string(),
+                unassigned.to_string()
+            ])
+        );
+        let text = body.to_string();
+        for hidden in [
+            "private-setting",
+            "user:alice",
+            "12025550113",
+            "Agent hidden",
+            "configuration",
+            "config_json",
+        ] {
+            assert!(!text.contains(hidden), "{body}");
+        }
+        for item in body["items"].as_array().unwrap() {
+            if item["integration_id"] == company.to_string() {
+                assert_eq!(item["primary_identifier"], "12025550111");
+                assert_eq!(item["owner_kind"], "agent");
+                assert_eq!(item["owner_display_name"], "Agent support");
+            } else if item["integration_id"] == personal.to_string() {
+                assert_eq!(item["primary_identifier"], "12025550112");
+                assert_eq!(item["owner_kind"], "member");
+                assert_eq!(item["owner_display_name"], "Alice Smith");
+            } else {
+                for key in ["primary_identifier", "owner_kind", "owner_display_name"] {
+                    assert_eq!(item.get(key), Some(&Value::Null));
+                }
+            }
+            if path.ends_with("/channels") {
+                assert_eq!(item["available"], false);
+                assert_eq!(item["reason"], "channel_disconnected");
+            }
+        }
+        let (status, body) = call(&base, Method::GET, path, &manager, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(!source_ids(&body).contains(&personal.to_string()));
+        assert!(!body.to_string().contains("Alice Smith"));
+        assert!(!body.to_string().contains("12025550112"));
+        let (status, _) = call(&base, Method::GET, path, &outsider, None).await;
+        assert_eq!(status, StatusCode::FORBIDDEN);
+    }
+    drop(disable);
+}
+
+#[tokio::test]
 async fn role_matrix_controls_channel_org_detail_sources_and_sync() {
     let c = Scenario::new("matrix");
     let m = matrix_scenario(&c);

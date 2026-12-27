@@ -13,7 +13,7 @@ use poph_store::{
     ContactList, ContactListFilter, ContactListItem, ContactOrigin, ContactSyncState,
     DEFAULT_LIST_LIMIT, Page, StoreError,
 };
-use poph_types::{DomainError, IntegrationId, OrgId};
+use poph_types::{AgentId, DomainError, IntegrationId, OrgId};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use utoipa::ToSchema;
@@ -102,6 +102,10 @@ pub struct ContactSourceJson {
     pub integration_id: String,
     pub label: String,
     pub kind: String,
+    pub primary_identifier: Option<String>,
+    #[schema(inline)]
+    pub owner_kind: Option<ContactOwnerKind>,
+    pub owner_display_name: Option<String>,
     pub personal: bool,
     pub status: String,
     pub connection_state: String,
@@ -251,6 +255,52 @@ pub(super) async fn kind_has_contacts(state: &ServerState, kind: &str) -> bool {
     }
 }
 
+#[derive(Debug, Clone, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ContactOwnerKind {
+    Agent,
+    Member,
+}
+
+pub(super) fn primary_identifier(channel: &AdminIntegration) -> Option<String> {
+    if !channel.kind.eq_ignore_ascii_case("whatsapp") {
+        return None;
+    }
+    let phone = channel.configuration.get("phone")?.as_str()?.trim();
+    if !phone
+        .chars()
+        .all(|c| c.is_ascii_digit() || matches!(c, '+' | ' ' | '(' | ')' | '-'))
+    {
+        return None;
+    }
+    let digits: String = phone.chars().filter(char::is_ascii_digit).collect();
+    (!digits.is_empty()).then_some(digits)
+}
+
+pub(super) struct ChannelOwners {
+    agents: HashMap<AgentId, String>,
+    member: Option<String>,
+}
+
+impl ChannelOwners {
+    pub(super) fn owner(
+        &self,
+        channel: &AdminIntegration,
+    ) -> (Option<ContactOwnerKind>, Option<String>) {
+        let (kind, name) = if channel.owner_actor_id.is_some() {
+            (ContactOwnerKind::Member, self.member.as_ref())
+        } else if channel.has_assistant {
+            (ContactOwnerKind::Agent, self.agents.get(&channel.agent_id))
+        } else {
+            return (None, None);
+        };
+        (
+            Some(kind),
+            name.and_then(|name| clean_text(name, LIMIT_NAME)),
+        )
+    }
+}
+
 pub(super) fn channel_label(channel: &AdminIntegration) -> String {
     for key in ["label", "name", "evolution_instance_name"] {
         if let Some(value) = channel.configuration.get(key).and_then(Value::as_str)
@@ -318,10 +368,12 @@ async fn visible_channel(
     Ok(Some(channel))
 }
 
-pub(super) fn list_org_channels(
+pub(super) fn visible_channels(
     state: &ServerState,
     org: OrgId,
-) -> Result<Vec<AdminIntegration>, ApiError> {
+    visibility: &ContactVisibility,
+    identity: &Identity,
+) -> Result<(Vec<AdminIntegration>, ChannelOwners), ApiError> {
     let mut channels = Vec::new();
     let mut after = None;
     loop {
@@ -335,12 +387,37 @@ pub(super) fn list_org_channels(
             .last()
             .and_then(|channel| channel.id.parse::<IntegrationId>().ok())
             .map(|id| id.as_uuid());
-        channels.extend(batch);
+        for channel in batch {
+            if channel_visible(state, org, visibility, &channel)? {
+                channels.push(channel);
+            }
+        }
         if count < CHANNEL_LIST_PAGE as usize || after.is_none() {
             break;
         }
     }
-    Ok(channels)
+    let agent_ids: Vec<_> = channels
+        .iter()
+        .filter(|channel| channel.has_assistant)
+        .map(|channel| channel.agent_id)
+        .collect();
+    let agents = state.store.agents().names(org, &agent_ids)?;
+    let member = if channels
+        .iter()
+        .any(|channel| channel.owner_actor_id.is_some())
+    {
+        let actor = &visibility.actor.actor_id;
+        match identity {
+            Identity::External {
+                name: Some(name), ..
+            } if !name.trim().is_empty() => Some(name.clone()),
+            _ => super::internal_chat::display_names(state, org, std::slice::from_ref(actor))?
+                .remove(actor),
+        }
+    } else {
+        None
+    };
+    Ok((channels, ChannelOwners { agents, member }))
 }
 
 fn origin_json(origin: ContactOrigin) -> ContactOriginJson {
@@ -526,13 +603,10 @@ pub async fn sources(
     let org = parse_path_id::<OrgId>(&path.org_id)?;
     ident.require_org(org)?;
     let visibility = contact_visibility(&state, org, &ident)?;
-    let channels = list_org_channels(&state, org)?;
+    let (channels, owners) = visible_channels(&state, org, &visibility, &ident)?;
     let mut capabilities: HashMap<String, bool> = HashMap::new();
     let mut items = Vec::new();
     for channel in channels {
-        if !channel_visible(&state, org, &visibility, &channel)? {
-            continue;
-        }
         let supported = match capabilities.get(&channel.kind) {
             Some(value) => *value,
             None => {
@@ -544,10 +618,14 @@ pub async fn sources(
         if !supported {
             continue;
         }
+        let (owner_kind, owner_display_name) = owners.owner(&channel);
         items.push(ContactSourceJson {
             integration_id: channel.id.clone(),
             label: channel_label(&channel),
             kind: channel.kind.clone(),
+            primary_identifier: primary_identifier(&channel),
+            owner_kind,
+            owner_display_name,
             personal: channel.owner_actor_id.is_some(),
             status: channel.status.clone(),
             connection_state: channel.connection_state.clone(),
