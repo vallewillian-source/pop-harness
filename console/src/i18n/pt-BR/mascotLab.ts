@@ -61,6 +61,7 @@ export const mascotLab = {
         "idle.clock": "Confere o despertador",
         "idle.fly": "Segue a mosca",
         "listening.nod": "Acompanha com a cabeça",
+        "listening.tap": "Marca o ritmo das teclas",
         "listening.peek": "Espia o que você digita",
         "thinking.balance": "Equilibra a ideia",
         "thinking.idea": "Acende a lâmpada",

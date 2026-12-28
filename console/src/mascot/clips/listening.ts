@@ -78,6 +78,38 @@ const line = (at: number): [number, number, number, number][] => [
     [at + 700, 15, 14, 130],
 ];
 
+const TAPS = Array.from({ length: 12 }, (_, index) => 900 + index * 320);
+
+export const listeningTap = defineClip({
+    id: "listening.tap",
+    still: 1000,
+    state: "listening",
+    weight: "common",
+    duration: 6400,
+    faces: [
+        [60, "calm", 220],
+        [820, "serene", 200],
+        [2800, "wink", 180],
+        [3700, "serene", 180],
+        [4900, "bright", 200],
+        [5900, "hi", 260],
+    ],
+    gaze: [
+        [60, 10, 12, 200],
+        [820, 0, 4, 200],
+        [2800, 12, 11, 180],
+        [3700, 0, 4, 180],
+        [4900, 0, 0, 200],
+    ],
+    blinks: [5850],
+    autoBlink: false,
+    move: {
+        dy: [[860, 0], ...TAPS.flatMap((at, index): Key[] => [[at + 70, index % 4 === 3 ? 7 : 4, "enter"], [at + 280, 0, "soft"]])],
+        sy: [[860, 1], ...TAPS.flatMap((at, index): Key[] => [[at + 70, index % 4 === 3 ? 0.92 : 0.96, "enter"], [at + 280, 1.01, "soft"]]), [5200, 1, "soft"]],
+        rot: [[860, 0], ...TAPS.map((at, index): Key => [at + 280, Math.floor(index / 2) % 2 ? 5 : -5, "sway"]), [5300, 0, "sway"]],
+    },
+});
+
 export const listeningPeek = defineClip({
     id: "listening.peek",
     still: 1700,
@@ -125,4 +157,4 @@ export const listeningPeek = defineClip({
     },
 });
 
-export default [listeningNod, listeningPeek];
+export default [listeningNod, listeningPeek, listeningTap];
