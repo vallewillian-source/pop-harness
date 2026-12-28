@@ -1,5 +1,6 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import * as engine from "./engine";
 import { claimLive, releaseLive } from "./live";
 import { Mascot } from "./Mascot";
 import { MascotIcon } from "./MascotIcon";
@@ -70,6 +71,63 @@ describe("Mascot", () => {
         expect(container.querySelector("circle")).not.toBeNull();
         (report as unknown as (entries: { isIntersecting: boolean }[]) => void)([{ isIntersecting: true }]);
         await waitFor(() => expect(container.querySelector("circle")).toBeNull());
+    });
+});
+
+describe("Mascot in the panel", () => {
+    const handle = () => ({
+        request: vi.fn(),
+        topic: vi.fn(),
+        look: vi.fn(),
+        press: vi.fn(),
+        stir: vi.fn(),
+        run: vi.fn(),
+        destroy: vi.fn(),
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    it("hides the still figure while it waits to slide in", async () => {
+        const { container } = render(<Mascot size={64} greet />);
+        expect(container.querySelector("svg")).toHaveStyle({ visibility: "hidden" });
+        await waitFor(() => expect(container.querySelector("circle")).toBeNull());
+    });
+
+    it("shows the still figure when the live rig cannot load", async () => {
+        vi.spyOn(engine, "mountMascot").mockRejectedValue(new Error("offline"));
+        const { container } = render(<Mascot size={64} greet />);
+        await waitFor(() => expect(container.querySelector("svg")).not.toHaveStyle({ visibility: "hidden" }));
+        expect(container.querySelector("circle")).not.toBeNull();
+    });
+
+    it("plays each moment once, looks at the pointer and answers a poke", async () => {
+        const fake = handle();
+        vi.spyOn(engine, "mountMascot").mockResolvedValue(fake);
+        const { container, rerender } = render(<Mascot size={64} playful />);
+        await waitFor(() => expect(fake.run).toHaveBeenCalledWith(true));
+        rerender(<Mascot size={64} playful moment={{ state: "done", id: 1 }} />);
+        rerender(<Mascot size={64} playful moment={{ state: "done", id: 1 }} state="thinking" />);
+        expect(fake.request.mock.calls.filter(([state]) => state === "done")).toHaveLength(1);
+        const seat = container.querySelector(".mascot-seat") as HTMLElement;
+        fireEvent.pointerEnter(seat);
+        expect(fake.look).toHaveBeenCalled();
+        expect(fake.request).toHaveBeenLastCalledWith("noticed");
+        fireEvent.pointerDown(seat);
+        expect(fake.press).toHaveBeenCalledTimes(1);
+    });
+
+    it("notices use of the area around it", async () => {
+        const fake = handle();
+        vi.spyOn(engine, "mountMascot").mockResolvedValue(fake);
+        const { container } = render(
+            <div className="room">
+                <input />
+                <Mascot size={64} area=".room" />
+            </div>,
+        );
+        await waitFor(() => expect(container.querySelector("circle")).toBeNull());
+        fireEvent.keyDown(container.querySelector("input") as HTMLElement, { key: "a" });
+        fireEvent.keyDown(container.querySelector("input") as HTMLElement, { key: "b" });
+        expect(fake.stir).toHaveBeenCalledTimes(1);
     });
 });
 
