@@ -8,6 +8,7 @@ version = 2
 yanked = "deny"
 ignore = [
     { id = "RUSTSEC-2026-0628", reason = "no patched calamine release; legacy spreadsheet ingestion is tracked in issue #45" },
+    { id = "RUSTSEC-2026-0192", reason = "unmaintained ttf-parser is required transitively by lopdf/pdf-extract and directly for PDF font subsetting; no patched release or maintained drop-in exists in lopdf, font handling is tracked for replacement" },
 ]
 
 [licenses]
