@@ -3,6 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { routeIdForPath } from "./AssistantPanel";
 import {
     ACTIVITY_MS,
+    ERASED_MS,
+    LONG_DRAFT,
+    SPREE,
     TYPING_MS,
     WRITING_MS,
     mascotLabelFor,
@@ -164,6 +167,40 @@ describe("useAssistantMascot", () => {
         online.mockReturnValue(true);
         act(() => void window.dispatchEvent(new Event("online")));
         expect(result.current.state).toBe("idle");
+        expect(result.current.moment?.state).toBe("online");
+    });
+
+    it("tells an erased draft from a sent one", () => {
+        const erased = setup({ draft: "a question I will drop" });
+        erased.rerender({ draft: "" });
+        expect(erased.result.current.moment).toBeNull();
+        pass(ERASED_MS + 10);
+        expect(erased.result.current.moment?.state).toBe("erased");
+        const sent = setup({ draft: "a question I will send" });
+        sent.rerender({ draft: "", streaming: true });
+        pass(ERASED_MS + 10);
+        expect(sent.result.current.moment).toBeNull();
+        const short = setup({ draft: "oi" });
+        short.rerender({ draft: "" });
+        pass(ERASED_MS + 10);
+        expect(short.result.current.moment).toBeNull();
+    });
+
+    it("marks a long draft and a risky approval", () => {
+        const { result, rerender } = setup({ draft: "a" });
+        expect(result.current.cues).toEqual([]);
+        rerender({ draft: "a".repeat(LONG_DRAFT), risky: true });
+        expect(result.current.cues).toEqual(["long", "risk"]);
+    });
+
+    it("celebrates a spree once and starts counting again", () => {
+        const { result } = setup();
+        act(() => result.current.react("done", SPREE - 1));
+        expect(result.current.moment?.cue).toBeUndefined();
+        act(() => result.current.react("done", 1));
+        expect(result.current.moment?.cue).toBe("spree");
+        act(() => result.current.react("done", 1));
+        expect(result.current.moment?.cue).toBeUndefined();
     });
 
     it("enters the search only through the tool entry point", () => {

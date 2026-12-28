@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { TranslationKey } from "../../i18n/catalog";
-import type { MascotMoment, MascotState, MascotTopic } from "../../mascot";
+import type { Cue, MascotMoment, MascotState, MascotTopic } from "../../mascot";
 
 export type AssistantActivity = "reading" | "using";
 
@@ -19,6 +19,10 @@ export type AssistantSignals = {
 export const TYPING_MS = 2600;
 export const WRITING_MS = 1800;
 export const ACTIVITY_MS = 1600;
+export const ERASED_MS = 300;
+export const LONG_DRAFT = 280;
+export const ERASED_DRAFT = 12;
+export const SPREE = 6;
 
 export function mascotStateFor(signals: AssistantSignals): MascotState {
     if (signals.offline) return "offline";
@@ -113,6 +117,7 @@ export type AssistantMascotInput = {
     streaming: boolean;
     busy: boolean;
     awaitingApproval: boolean;
+    risky?: boolean;
     draft: string;
     routeId: string;
     tool?: string | null;
@@ -122,13 +127,14 @@ export type AssistantMascot = {
     state: MascotState;
     topic: MascotTopic | null;
     moment: MascotMoment | null;
+    cues: readonly Cue[];
     wrote: () => void;
     acted: (activity: AssistantActivity) => void;
-    react: (state: "done" | "error" | "declined") => void;
+    react: (state: "done" | "error" | "declined", applied?: number) => void;
 };
 
 export function useAssistantMascot(input: AssistantMascotInput): AssistantMascot {
-    const { disabled, streaming, busy, awaitingApproval, draft, routeId, tool = null } = input;
+    const { disabled, streaming, busy, awaitingApproval, risky = false, draft, routeId, tool = null } = input;
     const offline = useOffline();
     const [writing, wrote, wroteEnough] = usePulse(WRITING_MS);
     const [acting, act, settled] = usePulse(ACTIVITY_MS);
@@ -136,13 +142,39 @@ export function useAssistantMascot(input: AssistantMascotInput): AssistantMascot
     const [activity, setActivity] = useState<AssistantActivity>("reading");
     const [moment, setMoment] = useState<MascotMoment | null>(null);
     const drafted = useRef(draft);
+    const sending = useRef(streaming || busy);
+    const applied = useRef(0);
+    const wasOffline = useRef(offline);
+
+    const show = useCallback(
+        (state: MascotState, cue?: Cue) => setMoment((last) => ({ state, id: (last?.id ?? 0) + 1, cue })),
+        [],
+    );
+
+    useEffect(() => {
+        sending.current = streaming || busy;
+    }, [busy, streaming]);
 
     useEffect(() => {
         if (draft === drafted.current) return;
+        const erased = draft === "" && drafted.current.trim().length >= ERASED_DRAFT;
         drafted.current = draft;
-        if (draft === "") sent();
-        else typed();
-    }, [draft, sent, typed]);
+        if (draft !== "") {
+            typed();
+            return;
+        }
+        sent();
+        if (!erased) return;
+        const timer = window.setTimeout(() => {
+            if (!sending.current) show("erased");
+        }, ERASED_MS);
+        return () => window.clearTimeout(timer);
+    }, [draft, sent, show, typed]);
+
+    useEffect(() => {
+        if (wasOffline.current && !offline) show("online");
+        wasOffline.current = offline;
+    }, [offline, show]);
 
     useEffect(() => {
         if (streaming) return;
@@ -158,8 +190,13 @@ export function useAssistantMascot(input: AssistantMascotInput): AssistantMascot
         [act],
     );
     const react = useCallback(
-        (state: "done" | "error" | "declined") => setMoment((last) => ({ state, id: (last?.id ?? 0) + 1 })),
-        [],
+        (state: "done" | "error" | "declined", count = 0) => {
+            applied.current += count;
+            const spree = applied.current >= SPREE;
+            if (spree) applied.current = 0;
+            show(state, spree ? "spree" : undefined);
+        },
+        [show],
     );
     const state = mascotStateFor({
         offline,
@@ -173,5 +210,10 @@ export function useAssistantMascot(input: AssistantMascotInput): AssistantMascot
         typing,
     });
     const topic = mascotTopicFor(routeId);
-    return useMemo(() => ({ state, topic, moment, wrote, acted, react }), [acted, moment, react, state, topic, wrote]);
+    const long = draft.length >= LONG_DRAFT;
+    const cues = useMemo<readonly Cue[]>(() => [...(long ? (["long"] as const) : []), ...(risky ? (["risk"] as const) : [])], [long, risky]);
+    return useMemo(
+        () => ({ state, topic, moment, cues, wrote, acted, react }),
+        [acted, cues, moment, react, state, topic, wrote],
+    );
 }

@@ -180,6 +180,7 @@ function AssistantPanelView({
         streaming,
         busy: busy || reauth.busy,
         awaitingApproval: awaitingApproval || reauth.open,
+        risky: tray.some((item) => item.state === "pending" && item.destructive),
         draft,
         routeId,
     });
@@ -615,7 +616,7 @@ function AssistantPanelView({
                     ),
                 );
                 if (result.stale > 0) react("error");
-                else if (result.applied > 0) react("done");
+                else if (result.applied > 0) react("done", result.applied);
                 if (result.applied > 0) {
                     appendMessages(threadId, [
                         {
@@ -731,6 +732,7 @@ function AssistantPanelView({
         state: mascot.state,
         topic: mascot.topic,
         moment: mascot.moment,
+        cues: mascot.cues,
         label: mascotLabel === null ? undefined : t(mascotLabel),
     };
 
