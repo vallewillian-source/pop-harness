@@ -24,6 +24,7 @@ const SLOW_FRAME_MS = 1000 / 30;
 const FAST_PIXELS = 0.06;
 const CREEP_FRAME_MS = 1000 / 20;
 const CREEP_PIXELS = 0.012;
+const START_SLACK_MS = 4;
 
 const LOOK_REACH = { x: 17, y: 13 } as const;
 const LOOK_WEIGHT = 0.85;
@@ -98,6 +99,7 @@ export class Player {
     private blinkStart = -Infinity;
     private glanceAt = 2600;
     private glanceBack = Infinity;
+    private lastPace = 0;
     private glance = { x: 0, y: 0, fromX: 0, fromY: 0, start: -Infinity };
 
     constructor(
@@ -580,7 +582,9 @@ export class Player {
         const blinking =
             this.clock - this.blinkStart < BLINK_MS + 20 ||
             clip.blinks.some((at) => this.time >= at && this.time < at + BLINK_MS + 20);
-        const pace = this.pace();
+        const now = this.pace();
+        const pace = Math.max(now, this.lastPace);
+        this.lastPace = now;
         if (blinking) return pace > FAST_PIXELS || this.rig.pixels > 0.35 ? 0 : SLOW_FRAME_MS - 1;
         const live = pace > FAST_PIXELS ? 0 : pace > CREEP_PIXELS ? SLOW_FRAME_MS : CREEP_FRAME_MS;
         if (
@@ -627,13 +631,12 @@ export class Player {
     }
 
     private untilBurst(clip: Clip): number {
-        const near = clip.starts.some((from) => from > this.time && from < this.time + CREEP_FRAME_MS);
-        let soonest = near ? SLOW_FRAME_MS : CREEP_FRAME_MS;
-        for (const [from] of clip.motion) {
+        for (const from of clip.starts) {
             const ahead = from - this.time;
-            if (ahead > 0 && ahead < soonest) soonest = ahead;
+            if (ahead > CREEP_FRAME_MS) break;
+            if (ahead > -START_SLACK_MS) return Math.max(0, ahead);
         }
-        return soonest;
+        return CREEP_FRAME_MS;
     }
 
     private pace(): number {

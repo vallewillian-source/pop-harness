@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { mascotLab } from "../i18n/pt-BR/mascotLab";
 import { PROP_CHANNELS, STATES, TOPICS, sampleProp, type Clip } from "./clip";
+import { ClipLibrary } from "./clips";
 import { REST_BODY } from "./geometry";
 import { CLIPS } from "./lab/clips";
 import { Player } from "./player";
@@ -193,6 +194,30 @@ describe("Player", () => {
         expect(need).toBe(Infinity);
     });
 
+    it.each(["error.shrink", "reading.scroll", "done.jump", "thinking.kettle"])("shows the bursts of %s on time at the saving frame rate", (id) => {
+        const [full, saving] = [stage(40).player, stage(40).player];
+        for (const player of [full, saving]) {
+            player.play(clipOf(id));
+            player.finish();
+        }
+        const top = (player: Player) => (player.rig.matrix[3] * -80 + player.rig.matrix[5]) * player.rig.pixels;
+        let [due, held, paints, ticks, shown, late] = [0, 0, 0, 0, 0, 0];
+        for (let time = 0; time < clipOf(id).duration; time += FRAME) {
+            full.advance(FRAME);
+            held += FRAME;
+            ticks += 1;
+            if (time >= due - 5) {
+                due = time + Math.max(FRAME, saving.advance(held));
+                held = 0;
+                paints += 1;
+                shown = top(saving);
+            }
+            late = Math.max(late, Math.abs(top(full) - shown));
+        }
+        expect(late).toBeLessThan(3);
+        expect(paints / ticks).toBeLessThan(0.75);
+    });
+
     it("throws the old props away and removes them from the tree", () => {
         const { svg, player } = stage();
         player.play(clipOf("searching.magnifier"));
@@ -216,6 +241,17 @@ describe("Player", () => {
                 expect(a).toBeGreaterThan(0);
             }
         }
+    });
+});
+
+describe("clip library", () => {
+    it("reaches every clip of the lab and nothing else", async () => {
+        const library = new ClipLibrary();
+        await Promise.all(STATES.map((state) => library.load(state)));
+        await library.warm();
+        await library.dates();
+        const reached = STATES.flatMap((state) => library.get(state).map((clip) => clip.id));
+        expect(reached.sort()).toEqual(CLIPS.map((clip) => clip.id).sort());
     });
 });
 
