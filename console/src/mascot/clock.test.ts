@@ -19,7 +19,7 @@ async function mounted(reduced = false) {
         library,
         reduced,
         random: seeded(2),
-        seen: createSeenStore({ storage: memoryStorage(), today: () => "day" }),
+        seen: createSeenStore({ storage: memoryStorage(), now: () => new Date(2026, 0, 5, 12) }),
         onSwap: (clip) => swaps.push(clip.id),
     });
     await Promise.resolve();

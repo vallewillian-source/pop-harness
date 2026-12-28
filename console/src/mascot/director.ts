@@ -1,4 +1,5 @@
-import type { Clip, MascotState, MascotTopic } from "./clip";
+import { DATE_CUES, HOUR_CUES } from "./almanac";
+import type { Clip, Cue, MascotState, MascotTopic } from "./clip";
 import { VariantPicker } from "./picker";
 import type { SeenStore } from "./seen";
 
@@ -8,10 +9,17 @@ export const ACT_GAP_MS: readonly [number, number] = [8000, 20000];
 export const REMIND_GAP_MS: readonly [number, number] = [14000, 26000];
 export const PATIENCE_MS = 12000;
 export const SLEEP_AFTER_MS = 4 * 60 * 1000;
+export const SECOND_CALL_MS = 20000;
+export const DATE_GAP_MS = 3 * 60 * 1000;
+export const HOUR_GAP_MS = 12 * 60 * 1000;
+export const PODIUM_GAP_DAYS = 3;
+const GENERAL_TOPIC: MascotTopic = "settings";
+const AMBIENT_CHANCE = 0.4;
 const DWELL_MS: readonly [number, number] = [9000, 17000];
 const SEEN_AFTER_MS = 1200;
 
-export const MOMENTS: ReadonlySet<MascotState> = new Set(["done", "declined", "error", "hello", "noticed", "nudge", "waking"]);
+export const MOMENTS: ReadonlySet<MascotState> = new Set(["done", "declined", "error", "hello", "noticed", "nudge", "waking", "erased", "online", "dizzy", "sulk"]);
+const GENTLE: ReadonlySet<MascotState> = new Set(["noticed", "nudge", "dizzy", "sulk"]);
 const REMINDERS: ReadonlySet<MascotState> = new Set(["approval", "offline"]);
 const CALM: ReadonlySet<MascotState> = new Set(["idle", "listening", "asleep", "approval"]);
 const PATIENT: ReadonlySet<MascotState> = new Set(["thinking", "using"]);
@@ -29,6 +37,7 @@ export type DirectorOptions = {
     stage: Stage;
     clips: (state: MascotState) => readonly Clip[];
     seen: SeenStore;
+    cues?: () => readonly Cue[];
     random?: () => number;
     onSwap?: (clip: Clip, now: number) => void;
 };
@@ -37,7 +46,11 @@ export class Director {
     state: MascotState = "idle";
     topic: MascotTopic | null = null;
     private wanted: MascotState = "idle";
+    cues: readonly Cue[] = [];
     private moment: MascotState | null = null;
+    private momentCue: Cue | null = null;
+    private called = false;
+    private ambientAt: { [K in "date" | "hour"]: number } = { date: -Infinity, hour: -Infinity };
     private now = 0;
     private lastSwap = -Infinity;
     private since = 0;
@@ -45,6 +58,7 @@ export class Director {
     private nextAct = Infinity;
     private leaveAt = Infinity;
     private marked = false;
+    private last: string | null = null;
     private readonly random: () => number;
     private readonly picker: VariantPicker;
 
@@ -58,12 +72,16 @@ export class Director {
         return target === this.state ? null : target;
     }
 
-    request(state: MascotState): void {
+    request(state: MascotState, cue: Cue | null = null): void {
         this.stir();
         if (MOMENTS.has(state)) {
-            if ((state !== "nudge" && state !== "noticed") || this.wanted === "idle") this.moment = state;
+            const welcome = GENTLE.has(state) ? this.wanted === "idle" : state !== "erased" || CALM.has(this.wanted);
+            if (!welcome) return;
+            this.moment = state;
+            this.momentCue = cue;
             return;
         }
+        if (state !== "approval") this.called = false;
         this.wanted = state;
         if (!CALM.has(state)) this.moment = null;
     }
@@ -81,7 +99,8 @@ export class Director {
         }
         if (!this.marked && stage.time >= SEEN_AFTER_MS) {
             this.marked = true;
-            this.options.seen.mark(stage.clip.id);
+            const { id, weight, cue, state } = stage.clip;
+            this.options.seen.mark(id, weight, cue === null && this.plain(state).length > 1);
         }
         if (this.now - this.lastSwap < SWAP_HOLD_MS) return this.wait();
 
@@ -97,13 +116,13 @@ export class Director {
                 if (base !== null) this.begin(base);
                 return this.wait();
             }
-            this.begin(this.opening(this.state));
+            this.begin(this.favoured(this.state) ?? this.opening(this.state));
             return this.wait();
         }
         if (stage.clip.role === "base") {
             if (this.now >= this.nextAct) {
-                const acts = this.options.clips(this.state).filter((clip) => clip.role === "act");
-                if (acts.length > 0) this.begin(this.picker.pick(this.state, acts));
+                const act = this.act();
+                if (act !== null) this.begin(act);
                 else this.nextAct = Infinity;
             }
         } else if (stage.looping && this.now >= this.leaveAt) {
@@ -111,6 +130,58 @@ export class Director {
             stage.finish();
         }
         return this.wait();
+    }
+
+    private act(): Clip | null {
+        if (this.state === "approval" && this.waiting()) {
+            this.called = true;
+            const call = this.cued("approval", ["waiting"])[0];
+            if (call !== undefined) return this.picker.remember(call);
+        }
+        const ambient = this.state === "idle" ? this.ambient() : null;
+        if (ambient !== null) return this.picker.remember(ambient);
+        const favoured = this.favoured(this.state);
+        if (favoured !== null) return favoured;
+        const acts = this.plain(this.state).filter((clip) => clip.role === "act");
+        return acts.length === 0 ? null : this.picker.pick(this.state, acts);
+    }
+
+    private waiting(): boolean {
+        return !this.called && this.now - this.since >= SECOND_CALL_MS && this.cued("approval", ["waiting"]).length > 0;
+    }
+
+    private plain(state: MascotState): Clip[] {
+        return this.options.clips(state).filter((clip) => clip.cue === null);
+    }
+
+    private cued(state: MascotState, cues: readonly Cue[]): Clip[] {
+        return this.options.clips(state).filter((clip) => clip.cue !== null && cues.includes(clip.cue));
+    }
+
+    private ambient(): Clip | null {
+        const cues = this.options.cues?.() ?? [];
+        const kinds = [
+            ["date", DATE_CUES, DATE_GAP_MS],
+            ["hour", HOUR_CUES, HOUR_GAP_MS],
+        ] as const;
+        for (const [kind, set, gap] of kinds) {
+            const [clip] = this.cued(
+                "idle",
+                cues.filter((cue) => set.has(cue)),
+            );
+            if (clip === undefined || this.now - this.ambientAt[kind] < gap || this.random() >= AMBIENT_CHANCE) continue;
+            this.ambientAt[kind] = this.now;
+            return clip;
+        }
+        return null;
+    }
+
+    private favoured(state: MascotState): Clip | null {
+        const cues = state === "done" && this.momentCue !== null ? [this.momentCue] : this.cues;
+        const [clip] = this.cued(state, cues);
+        if (clip === undefined || clip.id === this.last) return null;
+        if (clip.weight === "rare" && !this.options.seen.rested(clip.id, PODIUM_GAP_DAYS)) return null;
+        return this.picker.remember(clip);
     }
 
     private target(): MascotState {
@@ -133,11 +204,15 @@ export class Director {
     }
 
     private enter(state: MascotState): void {
-        const clip = this.opening(state);
+        const clip = this.favoured(state) ?? this.opening(state);
         if (clip === null) return;
         this.state = state;
         this.since = this.now;
-        if (this.moment === state) this.moment = null;
+        this.last = null;
+        if (this.moment === state) {
+            this.moment = null;
+            this.momentCue = null;
+        }
         this.begin(clip);
     }
 
@@ -147,8 +222,9 @@ export class Director {
 
     private opening(state: MascotState): Clip | null {
         if (state === "idle") return this.base();
-        const fits = (clip: Clip) => clip.topic === null || clip.topic === this.topic;
-        const own = this.options.clips(state).filter(fits);
+        const topic = this.topic ?? GENERAL_TOPIC;
+        const fits = (clip: Clip) => clip.topic === null || clip.topic === topic;
+        const own = this.plain(state).filter(fits);
         if (PATIENT.has(state)) {
             const long = this.now - this.since >= PATIENCE_MS && this.state === state;
             const resting = this.options.stage.clip?.state === "patience";
@@ -164,10 +240,13 @@ export class Director {
     private begin(clip: Clip | null): void {
         if (clip === null) return;
         this.lastSwap = this.now;
+        if (clip.role !== "base") this.last = clip.id;
         this.marked = clip.role === "base";
         const span = (range: readonly [number, number]) => range[0] + this.random() * (range[1] - range[0]);
         const gap = REMINDERS.has(this.state) ? REMIND_GAP_MS : ACT_GAP_MS;
-        this.nextAct = clip.role === "base" ? this.now + span(gap) : Infinity;
+        const calls = this.state === "approval" && !this.called && this.cued("approval", ["waiting"]).length > 0;
+        const call = calls ? Math.max(this.now + SWAP_HOLD_MS, this.since + SECOND_CALL_MS) : Infinity;
+        this.nextAct = clip.role === "base" ? Math.min(call, this.now + span(gap)) : Infinity;
         const rotates = clip.loop !== null && clip.role !== "base" && this.rotates();
         this.leaveAt = rotates ? this.now + span(DWELL_MS) : Infinity;
         this.options.stage.play(clip);

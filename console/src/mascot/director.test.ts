@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { STATES, defineClip, type Clip, type MascotState } from "./clip";
-import { ACT_GAP_MS, Director, MIN_SWAP_MS, MOMENTS, PATIENCE_MS, SLEEP_AFTER_MS, type Stage } from "./director";
+import { STATES, defineClip, type Clip, type Cue, type MascotState } from "./clip";
+import { ACT_GAP_MS, Director, MIN_SWAP_MS, MOMENTS, PATIENCE_MS, SECOND_CALL_MS, SLEEP_AFTER_MS, type Stage } from "./director";
 import { createSeenStore, type SeenStore } from "./seen";
 import { memoryStorage, seeded } from "./testing";
 
@@ -17,7 +17,7 @@ const CLIPS: Clip[] = [
     ]),
 ];
 
-function setup(options: { seed?: number; clips?: Clip[]; seen?: SeenStore } = {}) {
+function setup(options: { seed?: number; clips?: Clip[]; seen?: SeenStore; cues?: () => Cue[] } = {}) {
     const clips = options.clips ?? CLIPS;
     const swaps: { id: string; at: number }[] = [];
     let time = 0;
@@ -43,7 +43,8 @@ function setup(options: { seed?: number; clips?: Clip[]; seen?: SeenStore } = {}
     const director = new Director({
         stage,
         clips: (state) => clips.filter((clip) => clip.state === state),
-        seen: options.seen ?? createSeenStore({ storage: memoryStorage(), today: () => "day" }),
+        seen: options.seen ?? createSeenStore({ storage: memoryStorage(), now: () => new Date(2026, 0, 5, 12) }),
+        cues: options.cues,
         random: seeded(options.seed ?? 11),
         onSwap: (clip) => swaps.push({ id: clip.id, at: time }),
     });
@@ -210,5 +211,52 @@ describe("Director", () => {
         themed.director.request("thinking");
         themed.run(120000, 40);
         expect(themed.swaps.map((swap) => swap.id)).toContain("using.channel");
+    });
+
+    it("shows a dated clip only on its day, only while waiting", () => {
+        const clips = [...CLIPS, make("date.day", "idle", { cue: "june", weight: "rare" })];
+        const other = setup({ clips, cues: () => [] });
+        other.run(200000, 40);
+        expect(other.swaps.map((swap) => swap.id)).not.toContain("date.day");
+        const day = setup({ clips, cues: () => ["june"] });
+        day.run(200000, 40);
+        const count = day.swaps.filter((swap) => swap.id === "date.day").length;
+        expect(count).toBeGreaterThan(0);
+        expect(count).toBeLessThan(3);
+        const busy = setup({ clips, cues: () => ["june"] });
+        for (const state of ["thinking", "approval", "error"] as const) {
+            busy.director.request(state);
+            busy.run(state === "error" ? 2500 : 60000, 40);
+        }
+        expect(busy.swaps.map((swap) => swap.id)).not.toContain("date.day");
+    });
+
+    it("wears the helmet only for a risky change and calls a second time only once", () => {
+        const clips = [...CLIPS, make("approval.risk", "approval", { cue: "risk" }), make("approval.call", "approval", { cue: "waiting" })];
+        const safe = setup({ clips });
+        safe.director.request("approval");
+        safe.run(150000, 40);
+        const calls = safe.swaps.filter((swap) => swap.id === "approval.call");
+        expect(calls).toHaveLength(1);
+        expect(calls[0]?.at).toBeGreaterThanOrEqual(SECOND_CALL_MS);
+        expect(safe.swaps.map((swap) => swap.id)).not.toContain("approval.risk");
+        const risky = setup({ clips });
+        risky.director.cues = ["risk"];
+        risky.director.request("approval");
+        risky.run(3000);
+        expect(risky.stage.clip?.id).toBe("approval.risk");
+    });
+
+    it("climbs the podium only when the moment says so", () => {
+        const clips = [...CLIPS, make("done.podium", "done", { cue: "spree", weight: "rare" })];
+        const { director, run, stage } = setup({ clips });
+        run(1200);
+        director.request("done");
+        run(1200);
+        expect(stage.clip?.id).not.toBe("done.podium");
+        run(3000);
+        director.request("done", "spree");
+        run(1200);
+        expect(stage.clip?.id).toBe("done.podium");
     });
 });

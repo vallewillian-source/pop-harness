@@ -1,4 +1,5 @@
-import type { Clip, MascotState, MascotTopic } from "./clip";
+import { cuesAt, DATE_CUES } from "./almanac";
+import type { Clip, Cue, MascotState, MascotTopic } from "./clip";
 import { createSheet, Painter } from "./canvas";
 import { MascotClock, type ClockClient } from "./clock";
 import { ClipLibrary } from "./clips";
@@ -8,7 +9,8 @@ import { Rig } from "./rig";
 import { createSeenStore, type SeenStore } from "./seen";
 
 export type MascotHandle = {
-    request: (state: MascotState) => void;
+    request: (state: MascotState, cue?: Cue | null) => void;
+    cues: (cues: readonly Cue[]) => void;
     topic: (topic: MascotTopic | null) => void;
     look: (target: { x: number; y: number } | null) => void;
     press: (side: number) => void;
@@ -26,9 +28,15 @@ export type MountOptions = {
     clock?: MascotClock;
     library?: ClipLibrary;
     seen?: SeenStore;
+    now?: () => Date;
+    locale?: string;
     random?: () => number;
     onSwap?: (clip: Clip) => void;
 };
+
+const POKE_GAP_MS = 1600;
+const DIZZY_POKES = 3;
+const SULK_POKES = 10;
 
 const sharedClock = new MascotClock();
 const sharedLibrary = new ClipLibrary();
@@ -48,10 +56,13 @@ export async function mountMascot(canvas: HTMLCanvasElement, options: MountOptio
         random: options.random,
         breathes: !reduced,
     });
+    const now = options.now ?? (() => new Date());
+    const calendar = () => cuesAt(now(), options.locale ?? document.documentElement.lang);
     const director = new Director({
         stage: player,
         clips: (state) => library.get(state),
         seen,
+        cues: calendar,
         random: options.random,
         onSwap: options.onSwap,
     });
@@ -60,6 +71,8 @@ export async function mountMascot(canvas: HTMLCanvasElement, options: MountOptio
     let shown: MascotState | null = null;
     let sinceStill = Infinity;
     let alive = true;
+    let pokes = 0;
+    let poked = -Infinity;
 
     const still: ClockClient = {
         advance: (elapsed) => {
@@ -90,10 +103,11 @@ export async function mountMascot(canvas: HTMLCanvasElement, options: MountOptio
     const wake = () => {
         if (alive) clock.wake(client);
     };
-    const request = (state: MascotState) => {
-        if (!MOMENTS.has(state) || !reduced) wanted = state;
-        director.request(state);
+    const request = (state: MascotState, cue: Cue | null = null) => {
+        if (!MOMENTS.has(state)) wanted = state;
+        director.request(state, cue);
         void library.load(state).then(wake);
+        if (state === "idle" && !reduced && calendar().some((entry) => DATE_CUES.has(entry))) void library.dates().then(wake);
     };
     const topic = (next: MascotTopic | null) => {
         director.topic = next;
@@ -109,6 +123,9 @@ export async function mountMascot(canvas: HTMLCanvasElement, options: MountOptio
 
     return {
         request,
+        cues: (cues) => {
+            director.cues = cues;
+        },
         topic,
         look: (target) => {
             if (reduced) return;
@@ -118,7 +135,12 @@ export async function mountMascot(canvas: HTMLCanvasElement, options: MountOptio
         press: (side) => {
             if (reduced) return;
             player.press(side);
-            request("nudge");
+            const time = performance.now();
+            pokes = time - poked < POKE_GAP_MS ? pokes + 1 : 1;
+            poked = time;
+            if (pokes < DIZZY_POKES) request("nudge");
+            else if (pokes === DIZZY_POKES) request("dizzy");
+            else if (pokes === SULK_POKES) request("sulk");
             wake();
         },
         stir: () => {

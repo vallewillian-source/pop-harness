@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type PointerEvent } from "react";
-import type { MascotState, MascotTopic } from "./clip";
+import type { Cue, MascotState, MascotTopic } from "./clip";
 import type { MascotHandle } from "./engine";
 import { featureScale, viewBoxFor } from "./figure";
 import { AMBER_BASE, AMBER_TOP, INK, REST_BODY } from "./geometry";
@@ -8,11 +8,12 @@ import { claimLive, releaseLive, type LiveSeat } from "./live";
 import { MascotIcon } from "./MascotIcon";
 import "./mascot.css";
 
-export type MascotMoment = { readonly state: MascotState; readonly id: number };
+export type MascotMoment = { readonly state: MascotState; readonly id: number; readonly cue?: Cue };
 
 export type MascotProps = {
     state?: MascotState;
     topic?: MascotTopic | null;
+    cues?: readonly Cue[];
     moment?: MascotMoment | null;
     greet?: boolean;
     playful?: boolean;
@@ -23,6 +24,7 @@ export type MascotProps = {
     area?: string;
 };
 
+const NO_CUES: readonly Cue[] = [];
 const FOLLOW_MS = 900;
 const STIR_GAP_MS = 1500;
 const STIRS = ["pointermove", "pointerdown", "keydown", "wheel"] as const;
@@ -79,6 +81,7 @@ function StageFigure({ size, hidden }: { size: number; hidden: boolean }) {
 function LiveMascot({
     state = "idle",
     topic = null,
+    cues = NO_CUES,
     moment = null,
     greet = false,
     playful = false,
@@ -89,7 +92,7 @@ function LiveMascot({
     const root = useRef<HTMLSpanElement | null>(null);
     const stage = useRef<HTMLCanvasElement | null>(null);
     const handle = useRef<MascotHandle | null>(null);
-    const latest = useRef({ state, topic });
+    const latest = useRef({ state, topic, cues });
     const played = useRef(moment?.id ?? null);
     const follow = useRef(0);
     const reduced = useReducedMotion();
@@ -126,15 +129,16 @@ function LiveMascot({
     }, [wants]);
 
     useEffect(() => {
-        latest.current = { state, topic };
+        latest.current = { state, topic, cues };
+        handle.current?.cues(cues);
         handle.current?.topic(topic);
         handle.current?.request(state);
-    }, [state, topic]);
+    }, [state, topic, cues]);
 
     useEffect(() => {
         if (moment === null || moment.id === played.current) return;
         played.current = moment.id;
-        handle.current?.request(moment.state);
+        handle.current?.request(moment.state, moment.cue);
     }, [moment]);
 
     useEffect(() => {
@@ -143,13 +147,20 @@ function LiveMascot({
         let dropped = false;
         void import("./engine")
             .then(async ({ mountMascot, warmMascot }) => {
-                const created = await mountMascot(canvas, { size, ...latest.current, greet: greeting.current, reduced });
+                const created = await mountMascot(canvas, {
+                    size,
+                    state: latest.current.state,
+                    topic: latest.current.topic,
+                    greet: greeting.current,
+                    reduced,
+                });
                 if (dropped) {
                     created.destroy();
                     return;
                 }
                 greeting.current = false;
                 handle.current = created;
+                created.cues(latest.current.cues);
                 created.topic(latest.current.topic);
                 created.request(latest.current.state);
                 created.run(true);

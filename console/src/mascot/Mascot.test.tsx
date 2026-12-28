@@ -79,6 +79,7 @@ describe("Mascot in the panel", () => {
     const handle = () => ({
         request: vi.fn(),
         topic: vi.fn(),
+        cues: vi.fn(),
         look: vi.fn(),
         press: vi.fn(),
         stir: vi.fn(),
