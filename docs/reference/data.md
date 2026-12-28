@@ -1453,9 +1453,10 @@ the effect kind `send_document`. Besides the three tables, it creates `ux_file_l
   it stops being used. The repository checks that the file belongs to the org when the snapshot is saved.
 - **Repositories.** `Store::document_templates()` saves a template with the expected version (`0` creates version 1;
   a stale version returns `VersionConflict` without writing), validates the JSON arrays and the `status`/`reason`
-  coherence, and answers `usage(org, file)` with the active published flows whose current revision freezes the file
-  (`{flow_id, name}`) and the count of running (`status = 'active'`) executions whose revision freezes it;
-  `DocumentUsage::in_use()` is true when either list is non-empty. `Store::flow_documents()` writes and reads the
+  coherence, and answers `usage(org, file)` with the distinct active published flows whose current revision freezes
+  the file, together with the flows of running (`status = 'active'`) executions whose revision freezes it
+  (`{flow_id, name}`), and the count of those running executions; `DocumentUsage::in_use()` is true when either list
+  is non-empty. `Store::flow_documents()` writes and reads the
   snapshot per `(org, revision, component)` and refuses a repeated component in the same revision.
   `Store::document_links()` creates a link for an attachment of the org, resolves by hash only while valid, revokes
   by org and purges expired rows per org.

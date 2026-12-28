@@ -258,7 +258,7 @@ impl DocumentTemplates<'_> {
             belongs(conn, "file_library", LIBRARY_ENTITY, &text_org, &text_file)?;
             let mut statement = conn
                 .prepare(
-                    "SELECT DISTINCT f.id, f.name
+                    "SELECT f.id, f.name
                        FROM flows f
                        JOIN flow_revisions r
                          ON r.org_id = f.org_id AND r.flow_id = f.id
@@ -266,7 +266,15 @@ impl DocumentTemplates<'_> {
                        JOIN flow_revision_documents d
                          ON d.org_id = r.org_id AND d.revision_id = r.id
                       WHERE f.org_id = ?1 AND f.status = 'active' AND d.file_id = ?2
-                      ORDER BY f.name, f.id",
+                     UNION
+                     SELECT f.id, f.name
+                       FROM flow_executions e
+                       JOIN flow_revision_documents d
+                         ON d.org_id = e.org_id AND d.revision_id = e.revision_id
+                       JOIN flows f
+                         ON f.org_id = e.org_id AND f.id = e.flow_id
+                      WHERE e.org_id = ?1 AND e.status = 'active' AND d.file_id = ?2
+                     ORDER BY 2, 1",
                 )
                 .map_err(StoreError::from)?;
             let rows = statement

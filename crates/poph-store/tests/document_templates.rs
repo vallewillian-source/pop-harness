@@ -1059,7 +1059,7 @@ fn revision_documents_are_kept_per_revision_component_and_org() {
                     fields_json: one_field(),
                 },
                 NewFlowRevisionDocument {
-                    component_id: "anexo".to_owned(),
+                    component_id: "attachment".to_owned(),
                     file_id: file,
                     sha256: DOCUMENT_SHA.to_owned(),
                     name: "proposal.pdf".to_owned(),
@@ -1074,7 +1074,7 @@ fn revision_documents_are_kept_per_revision_component_and_org() {
             .iter()
             .map(|entry| entry.component_id.as_str())
             .collect::<Vec<_>>(),
-        vec!["anexo", "send_proposal"]
+        vec!["attachment", "send_proposal"]
     );
     assert_eq!(saved[0].org_id, org);
     assert_eq!(saved[0].revision_id, revision);
@@ -1084,7 +1084,7 @@ fn revision_documents_are_kept_per_revision_component_and_org() {
     assert_eq!(saved[0].created_at, 5_000);
 
     let found = documents
-        .get(org, revision, "anexo")
+        .get(org, revision, "attachment")
         .expect("reads by revision and component");
     assert_eq!(found.fields_json, two_fields());
     assert_not_found(
@@ -1092,7 +1092,7 @@ fn revision_documents_are_kept_per_revision_component_and_org() {
         "flow revision document",
     );
     assert_not_found(
-        documents.get(org, other_revision, "anexo").map(|_| ()),
+        documents.get(org, other_revision, "attachment").map(|_| ()),
         "flow revision document",
     );
     assert!(documents.list(other, revision).expect("lists").is_empty());
@@ -1108,7 +1108,7 @@ fn revision_documents_are_kept_per_revision_component_and_org() {
             org,
             revision,
             vec![NewFlowRevisionDocument {
-                component_id: "anexo".to_owned(),
+                component_id: "attachment".to_owned(),
                 file_id: file,
                 sha256: DOCUMENT_SHA.to_owned(),
                 name: "proposal.pdf".to_owned(),
@@ -1168,7 +1168,7 @@ fn revision_documents_are_kept_per_revision_component_and_org() {
             org,
             second_revision,
             vec![NewFlowRevisionDocument {
-                component_id: "enviar".to_owned(),
+                component_id: "send".to_owned(),
                 file_id: file,
                 sha256: "abc".to_owned(),
                 name: "proposal.pdf".to_owned(),
@@ -1182,7 +1182,7 @@ fn revision_documents_are_kept_per_revision_component_and_org() {
             org,
             second_revision,
             vec![NewFlowRevisionDocument {
-                component_id: "enviar".to_owned(),
+                component_id: "send".to_owned(),
                 file_id: file,
                 sha256: DOCUMENT_SHA.to_owned(),
                 name: " ".to_owned(),
@@ -1196,7 +1196,7 @@ fn revision_documents_are_kept_per_revision_component_and_org() {
             org,
             second_revision,
             vec![NewFlowRevisionDocument {
-                component_id: "enviar".to_owned(),
+                component_id: "send".to_owned(),
                 file_id: file,
                 sha256: DOCUMENT_SHA.to_owned(),
                 name: "proposal.pdf".to_owned(),
@@ -1430,4 +1430,107 @@ fn links_store_only_the_code_hash_and_respect_expiry_and_org() {
         cross_org_insert.to_string().contains("FOREIGN KEY"),
         "{cross_org_insert}"
     );
+}
+
+#[test]
+fn usage_keeps_a_flow_visible_from_a_running_execution_until_it_ends() {
+    let scenario = Scenario::new("usage-revision", 1_000);
+    let store = scenario.store();
+    let org = scenario.org("usage-revision");
+    let agent = scenario.agent(org, "assistant");
+    let file = scenario.file(org, agent, "proposal.pdf", DOCUMENT_SHA);
+
+    let old = flow(&scenario, org, "old_revision", "Flow with old revision");
+    let revision_one = publish(&scenario, org, &old);
+    snapshot(
+        &scenario,
+        org,
+        revision_one,
+        "send_proposal",
+        file,
+        &one_field(),
+    );
+    store
+        .flows()
+        .release(org, agent, old.id)
+        .expect("releases the old flow");
+    let old_running = start_execution(&scenario, org, agent, &old, revision_one, "old-1");
+    let after_first = store.flows().get(org, old.id).expect("reads the flow");
+    let revision_two = publish(&scenario, org, &after_first);
+    assert_ne!(revision_one, revision_two);
+    assert!(
+        store
+            .flow_documents()
+            .list(org, revision_two)
+            .expect("lists")
+            .is_empty()
+    );
+
+    let current = flow(
+        &scenario,
+        org,
+        "current_revision",
+        "Flow on current revision",
+    );
+    let current_revision = publish(&scenario, org, &current);
+    snapshot(
+        &scenario,
+        org,
+        current_revision,
+        "send_proposal",
+        file,
+        &one_field(),
+    );
+    store
+        .flows()
+        .release(org, agent, current.id)
+        .expect("releases the current flow");
+    let _current_running = start_execution(
+        &scenario,
+        org,
+        agent,
+        &current,
+        current_revision,
+        "current-1",
+    );
+
+    let usage = store
+        .document_templates()
+        .usage(org, file)
+        .expect("reads usage");
+    assert!(usage.in_use());
+    assert_eq!(usage.active_executions, 2);
+    let mut ids: Vec<_> = usage.flows.iter().map(|entry| entry.flow_id).collect();
+    ids.sort();
+    let mut expected = vec![current.id, old.id];
+    expected.sort();
+    assert_eq!(ids, expected, "a flow used twice appears only once");
+    let names: Vec<&str> = usage
+        .flows
+        .iter()
+        .map(|entry| entry.name.as_str())
+        .collect();
+    assert_eq!(
+        names,
+        vec!["Flow on current revision", "Flow with old revision"]
+    );
+
+    scenario
+        .connection()
+        .execute(
+            "UPDATE flow_executions SET status = 'completed', completed_at = 1
+              WHERE org_id = ?1 AND id = ?2",
+            params![org.to_string(), old_running.execution.id.to_string()],
+        )
+        .expect("finishes the old execution");
+
+    let after = store
+        .document_templates()
+        .usage(org, file)
+        .expect("reads usage");
+    assert!(after.in_use());
+    assert_eq!(after.active_executions, 1);
+    assert_eq!(after.flows.len(), 1);
+    assert_eq!(after.flows[0].flow_id, current.id);
+    assert_eq!(after.flows[0].name, "Flow on current revision");
 }
