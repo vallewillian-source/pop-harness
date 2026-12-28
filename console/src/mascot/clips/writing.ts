@@ -176,12 +176,12 @@ const SHOVE = 900;
 const BREAK = 1040;
 const ROW = SHOVE * 3 + BREAK;
 const SHOVE_START = 760;
-const SHOVE_K = 0.62;
+const SHOVE_K = 0.76;
 const EDGE = -160;
-const HALF = 67;
+const HALF = 84;
 const LENGTHS = [
-    [48, 66, 34],
-    [70, 38, 40],
+    [34, 50, 28],
+    [50, 32, 30],
 ] as const;
 
 type Shove = { row: number; at: number; from: number; length: number; before: number; after: number };
@@ -360,7 +360,7 @@ export const writingTypewriter = defineClip({
     blinks: [1060, 3440, 5480],
     autoBlink: false,
     move: {
-        k: step(100, 1, 0.74, 5800),
+        k: step(100, 1, 0.78, 5800),
         x: [
             [100, 0],
             [560, -64, "soft"],
@@ -483,16 +483,16 @@ export const writingDictation = defineClip({
     blinks: [1990, 3160, 4370],
     autoBlink: false,
     move: {
-        k: step(100, 1, 0.76, 5350),
+        k: step(100, 1, 0.84, 5350),
         x: [
             [100, 0],
-            [560, -66, "soft"],
+            [560, -75, "soft"],
             ...SPEECH.flatMap(({ at }): Key[] => [
-                [at - 30, -66],
-                [at + 60, -58, "enter"],
-                [at + 330, -66, "soft"],
+                [at - 30, -75],
+                [at + 60, -66, "enter"],
+                [at + 330, -75, "soft"],
             ]),
-            [5350, -66],
+            [5350, -75],
             [5840, 0, "soft"],
         ],
         rot: [
@@ -515,7 +515,7 @@ export const writingDictation = defineClip({
         id: `said-${index}`,
         kind: "word",
         move: {
-            x: [[at, -42], [at + 170, 26, "soft"], [at + 400, x, "soft"], [at + 480, x + 5, "soft"], [at + 640, x, "soft"]],
+            x: [[at, -56], [at + 170, 24, "soft"], [at + 400, x, "soft"], [at + 480, x + 5, "soft"], [at + 640, x, "soft"]],
             y: [[at, 38], [at + 150, 26, "soft"], [at + 290, y - 30, "rise"], [at + 410, y, "fall"], [at + 500, y - 6, "rise"], [at + 600, y, "fall"], [HUSH + index * 45, y], [HUSH + 340 + index * 45, y + 66, "exit"]],
             rot: [[at, 0], [at + 200, -28, "soft"], [at + 410, 0, "soft"], [HUSH + index * 45, 0], [HUSH + 340 + index * 45, index % 2 ? 24 : -20, "soft"]],
             level: [[at, 6], [at + 170, 20, "soft"], [at + 460, length, "enter"]],

@@ -263,10 +263,11 @@ export const thinkingIdea = defineClip({
 });
 
 registerProp("cheek", {
-    layer: "back",
-    box: [-36, -36, 36, 36],
+    layer: "front",
+    box: [-25, -25, 25, 25],
     leave: "fade",
-    draw: () => `<circle r="36" fill="#f7ad2c"/>`,
+    draw: () => "",
+    under: () => `<circle r="25" fill="#ffca66"/>`,
 });
 
 const CHEWS = [700, 1300, 1900, 2500, 3100];
@@ -324,10 +325,9 @@ export const thinkingChew = defineClip({
             anchor: "head",
             follow: 0,
             move: {
-                x: [[300, -50], ...CHEWS.map((at, index): Key => [at, index % 2 === 0 ? -80 : 80, "sway"]), [3560, 0, "sway"]],
-                y: [[300, 94], [3560, 100]],
-                k: [[300, 0.2], [700, 1, "soft"], [3300, 1], [3560, 0.3, "soft"]],
-                show: [[290, 0], [300, 1, "hold"], [3560, 1], [3570, 0, "hold"]],
+                x: CHEWS.map((at, index): Key => [at + 330, index % 2 === 0 ? 58 : -58, "hold"]),
+                y: [[300, 100]],
+                k: [[380, 0], ...CHEWS.flatMap((at): Key[] => [[at, 1, "soft"], [at + 300, 0, "soft"]])],
             },
         },
     ],

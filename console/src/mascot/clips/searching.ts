@@ -189,7 +189,7 @@ export const searchingLamp = defineClip({
     blinks: [2080, 3560],
     autoBlink: false,
     move: {
-        k: step(100, 1, 0.74, 6250),
+        k: step(100, 1, 0.78, 6250),
         x: [
             [100, 0],
             [560, -58, "soft"],

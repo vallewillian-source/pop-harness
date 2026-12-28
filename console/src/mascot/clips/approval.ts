@@ -233,7 +233,7 @@ export const approvalCloche = defineClip({
     blinks: [1160, 3640, 5300, 6900],
     autoBlink: false,
     move: {
-        k: step(60, 1, 0.74, 7440),
+        k: step(60, 1, 0.78, 7440),
         x: step(60, 0, -58, 7440),
         y: [[LAUNCH - 330, 0], [LAUNCH - 160, -30, "rise"], [LAUNCH, 0, "fall"], [RETURN - 140, 0], [RETURN + 10, -26, "rise"], [RETURN + 160, 0, "fall"]],
         sy: [

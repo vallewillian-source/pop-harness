@@ -3,16 +3,16 @@ import { registerProp } from "../props";
 
 registerProp("nightcap", {
     layer: "front",
-    box: [-54, -62, 84, 16],
+    box: [-56, -56, 104, 62],
     draw: () =>
-        `<path class="mascot-sky" d="M-44 4C-42 -36 -14 -62 20 -58C50 -54 68 -34 74 -8C62 -14 48 -12 44 4Z"/><rect class="mascot-paper" x="-54" y="-8" width="108" height="24" rx="12"/><circle class="mascot-paper" cx="69" cy="-4" r="15"/>`,
+        `<path class="mascot-sky" d="M-54 15C-54 -24 -28 -54 8 -54C46 -54 72 -32 84 0C92 22 97 40 102 58Q104 63 98 60C82 51 68 38 58 20C54 12 51 11 47 14C16 2 -20 2 -54 15Z"/><path class="mascot-line-paper" stroke-width="10" d="M4 -46Q-6 -24 -6 -2M44 -42Q30 -22 28 0M75 -8Q68 0 66 14"/>`,
 });
 
 registerProp("snore", {
     layer: "front",
     leave: "fade",
-    box: [0, -52, 52, 0],
-    draw: () => `<circle class="mascot-drop" cx="26" cy="-26" r="26"/><path fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" d="M12 -32Q15 -41 24 -43"/>`,
+    box: [0, -18, 48, 32],
+    draw: () => `<path class="mascot-drop" d="M0 0L18 -10V22Z"/><circle class="mascot-drop" cx="25" cy="7" r="23"/><path fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" d="M13 1Q16 -7 24 -8"/>`,
 });
 
 registerProp("burst", {
@@ -27,7 +27,7 @@ const SLUMBER = 3400;
 const BREATH = 4400;
 const BREATHS = 4;
 const ASLEEP_MS = SLUMBER + BREATH * BREATHS + 200;
-const REST = { sy: 0.9, rot: 5, x: 0, snore: 0.62 } as const;
+const REST = { sy: 0.9, rot: 5, x: 0, snore: 0.45 } as const;
 const breaths = (low: number, high: number): Key[] =>
     Array.from({ length: BREATHS }, (_, index): Key[] => [
         [SLUMBER + index * BREATH + 1900, high, "sway"],
@@ -35,7 +35,7 @@ const breaths = (low: number, high: number): Key[] =>
     ]).flat();
 
 const CAP = { x: -6, y: 10, rot: -7 } as const;
-const SNORE = { x: 26, y: 44 } as const;
+const SNORE = { x: 13, y: 37 } as const;
 
 export const asleepNap = defineClip({
     id: "asleep.nap",
@@ -95,7 +95,7 @@ export const asleepNap = defineClip({
             move: {
                 x: [[SLUMBER, SNORE.x]],
                 y: [[SLUMBER, SNORE.y]],
-                k: [[SLUMBER, 0], ...breaths(REST.snore, 1.25).map(([at, value, ease], index): Key => [at, index % 2 === 0 ? value - 0.3 : value, ease])],
+                k: [[SLUMBER, 0], ...breaths(REST.snore, 0.95)],
             },
         },
     ],
@@ -166,7 +166,7 @@ export const wakingPop = defineClip({
             move: {
                 x: [[0, SNORE.x]],
                 y: [[0, SNORE.y]],
-                k: [[0, REST.snore], [POP - 30, 1.3, "soft"]],
+                k: [[0, REST.snore], [POP - 30, 1.15, "soft"]],
                 show: [[0, 1], [POP - 10, 1], [POP, 0, "hold"]],
             },
         },
@@ -176,8 +176,8 @@ export const wakingPop = defineClip({
             anchor: "face",
             follow: 0,
             move: {
-                x: [[0, SNORE.x + 32]],
-                y: [[0, SNORE.y - 32]],
+                x: [[0, SNORE.x + 25]],
+                y: [[0, SNORE.y + 7]],
                 k: [[POP - 10, 0.5], [POP + 150, 1.05, "enter"]],
                 show: [[POP - 10, 0], [POP, 1, "hold"], [POP + 190, 0, "hold"]],
             },

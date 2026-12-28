@@ -62,8 +62,8 @@ export const usingWrench = defineClip({
     blinks: [2450],
     autoBlink: false,
     move: {
-        k: step(100, 1, 0.74, 5900),
-        x: step(100, 0, -62, 5900),
+        k: step(100, 1, 0.78, 5900),
+        x: step(100, 0, -58, 5900),
         y: [...hop(TURNS[0] as number, 54, 0, 210), ...hop(TURNS[1] as number, 54, 0, 210), ...hop(TURNS[2] as number, 54, 0, 210)],
         sy: [
             [660, 1],
@@ -173,13 +173,13 @@ export const usingSwitches = defineClip({
     blinks: [1100, 2350],
     autoBlink: false,
     move: {
-        k: step(100, 1, 0.72, 5600),
+        k: step(100, 1, 0.77, 5600),
         x: [
             [100, 0],
             [560, -70, "soft"],
             ...FLIPS.flatMap((at): Key[] => [
                 [at - 260, -70],
-                [at - 90, -84, "soft"],
+                [at - 90, -77, "soft"],
                 [at + 60, -24, "exit"],
                 [at + 400, -70, "rise"],
             ]),
@@ -199,7 +199,7 @@ export const usingSwitches = defineClip({
         ]),
         sy: FLIPS.flatMap((at, index): Key[] => [
             [at - 420, 1],
-            [at - 170, index === 0 ? 0.94 : 0.8, "soft"],
+            [at - 170, index === 0 ? 0.94 : 0.84, "soft"],
             [at - 20, 1.08, "enter"],
             [at + 70, 1.12, "soft"],
             [at + 330, 1.02, "soft"],
@@ -280,7 +280,7 @@ export const usingBlocks = defineClip({
     blinks: [1350, 2700],
     autoBlink: false,
     move: {
-        k: step(100, 1, 0.72, 5900),
+        k: step(100, 1, 0.77, 5900),
         x: [
             [100, 0],
             [560, -66, "soft"],
@@ -377,17 +377,17 @@ export const usingPlug = defineClip({
     blinks: [1000, 2480],
     autoBlink: false,
     move: {
-        k: step(100, 1, 0.74, 5650),
+        k: step(100, 1, 0.78, 5650),
         x: [
             [100, 0],
             [560, -72, "soft"],
             [1200, -72],
-            [1420, -86, "soft"],
+            [1420, -82, "soft"],
             [1640, -42, "exit"],
-            [1820, -84, "enter"],
+            [1820, -80, "enter"],
             [2200, -72, "soft"],
             [2950, -72],
-            [3250, -88, "soft"],
+            [3250, -83, "soft"],
             [3460, -34, "exit"],
             ...Array.from({ length: 8 }, (_, index): Key => [3520 + index * 45, index % 2 ? -37 : -31, "soft"]),
             [4300, -62, "settle"],
@@ -502,8 +502,8 @@ export const usingCalendar = defineClip({
     blinks: [1150, 2350, 3500],
     autoBlink: false,
     move: {
-        k: step(100, 1, 0.74, 5650),
-        x: step(100, 0, -60, 5650),
+        k: step(100, 1, 0.81, 5650),
+        x: step(100, 0, -66, 5650),
         y: [...TEARS.flatMap((at) => hop(at - 330, 40, 0, 165)), ...hop(4400, 14, 0, 130)],
         sy: [
             ...TEARS.flatMap((at): Key[] => [
@@ -556,14 +556,14 @@ registerProp("bar", {
         const height = Math.max(6, value);
         part(node, "bar")?.setAttribute("y", (-height).toFixed(1));
         part(node, "bar")?.setAttribute("height", height.toFixed(1));
-        part(node, "bar")?.setAttribute("class", height > 108 ? "mascot-good" : "mascot-sky");
+        part(node, "bar")?.setAttribute("class", height > 80 ? "mascot-good" : "mascot-sky");
     },
 });
 
 const LIFTS = [
-    { at: 900, x: -88, height: 40 },
-    { at: 2100, x: 0, height: 80 },
-    { at: 3300, x: 85, height: 124 },
+    { at: 900, x: -82, height: 32 },
+    { at: 2100, x: -4, height: 64 },
+    { at: 3300, x: 78, height: 98 },
 ] as const;
 const SINK = 5100;
 
@@ -598,39 +598,39 @@ export const usingBars = defineClip({
     blinks: [1500, 2700, 4400],
     autoBlink: false,
     move: {
-        k: [[100, 1], [560, 0.62, "soft"], [5450, 0.62], [5950, 1, "soft"]],
+        k: [[100, 1], [560, 0.76, "soft"], [5450, 0.76], [5950, 1, "soft"]],
         x: [
             [100, 0],
-            [560, -88, "soft"],
-            [1760, -88],
-            [2080, 0, "sway"],
-            [2960, 0],
-            [3280, 85, "sway"],
-            [SINK + 260, 85],
+            [560, -82, "soft"],
+            [1760, -82],
+            [2080, -4, "sway"],
+            [2960, -4],
+            [3280, 78, "sway"],
+            [SINK + 260, 78],
             [5900, 0, "soft"],
         ],
         y: [
             [900, 0],
-            [1200, -48, "enter"],
-            [1420, -40, "soft"],
-            [1760, -40],
-            [1930, -72, "rise"],
+            [1200, -40, "enter"],
+            [1420, -32, "soft"],
+            [1760, -32],
+            [1930, -62, "rise"],
             [2090, -8, "fall"],
-            [2400, -90, "enter"],
-            [2620, -80, "soft"],
-            [2960, -80],
-            [3130, -108, "rise"],
+            [2400, -72, "enter"],
+            [2620, -64, "soft"],
+            [2960, -64],
+            [3130, -90, "rise"],
             [3290, -8, "fall"],
-            [3640, -134, "enter"],
-            [3860, -124, "soft"],
-            [SINK, -124],
+            [3640, -106, "enter"],
+            [3860, -98, "soft"],
+            [SINK, -98],
             [SINK + 330, 0, "exit"],
         ],
         rot: [[1760, 0], [1920, 8, "soft"], [2120, 0, "soft"], [2960, 0], [3120, 8, "soft"], [3320, 0, "soft"], [3900, -7, "sway"], [4300, 7, "sway"], [4700, -5, "sway"], [5000, 0, "sway"]],
         sy: [
             ...LIFTS.flatMap(({ at }): Key[] => [
                 [at, 1],
-                [at + 110, 0.8, "enter"],
+                [at + 110, 0.83, "enter"],
                 [at + 320, 1.12, "soft"],
                 [at + 640, 1, "settle"],
                 [at + 690, 1],
@@ -711,7 +711,7 @@ export const usingShelf = defineClip({
     blinks: [1950, 3100, 5500],
     autoBlink: false,
     move: {
-        k: step(100, 1, 0.7, 5750),
+        k: step(100, 1, 0.77, 5750),
         y: [
             [260, 0],
             [600, PERCH - 56, "enter"],
