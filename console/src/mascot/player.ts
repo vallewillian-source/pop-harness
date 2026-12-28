@@ -11,10 +11,10 @@ const INERTIA_MS = 720;
 const LEAVE_MS = 400;
 const FADE_MS = 170;
 const GRAVITY = 0.0019;
-const BREATH_MS = 5400;
+const BREATH_MS = 6600;
 const BREATH_SPAN = 2900;
 const BREATH_TRAVEL = 0.0035;
-const BREATH_PIXELS = 0.17;
+const BREATH_PIXELS = 0.2;
 const SLOW_FRAME_MS = 1000 / 30;
 const FAST_PIXELS = 0.06;
 
@@ -479,7 +479,7 @@ export class Player {
             moving ||
             this.sinceSwap < INERTIA_MS ||
             this.clock - this.glance.start < 190 ||
-            Math.abs(this.faceX.value - gazeX) + Math.abs(this.faceY.value - gazeY) > 0.25 ||
+            Math.abs(this.faceX.value - gazeX) + Math.abs(this.faceY.value - gazeY) > 0.5 ||
             Math.abs(this.tail.value - tailTarget) > 0.5 ||
             Math.abs(this.tail.speed) > 8 ||
             Math.abs(this.pull.value - 1) > 0.001
