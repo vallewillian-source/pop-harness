@@ -49,8 +49,10 @@ JSON, with whatever extension the operator wants (suggestion: `.json`). Structur
 | `agents`, `agent_instructions`, `agent_product_categories` | yes |
 | `knowledge_groups`, `knowledge_items`, `agent_knowledge_groups` | yes |
 | `file_library` (+ blob bytes) | yes |
+| `document_templates` (variable-data fields of a library PDF) | yes |
 | `integrations` (without the secret) | yes |
 | `flows`, `flow_revisions` (source and IR), `agent_flows` | yes |
+| `flow_revision_documents` (document frozen at publication) | yes |
 | `conversations`, `messages`, `attachments` (+ blob bytes), `turns`, `inbox`, `outbox`, `carts`, `cart_items` | only with `--with-conversations` |
 | `message_channel_refs`, `message_replies` | only with `--with-conversations` |
 | `cases`, `case_events`, `flow_executions`, `flow_execution_steps`, `flow_effects` | only with `--with-conversations` |
@@ -104,9 +106,22 @@ limits. A backup made before migration `0046` does not have the table; the impor
 messages without replies, and every imported message keeps its data. A file from a newer version that carries the
 table is accepted once the column names match the schema.
 
+**Variable documents (migration `0047`).** `document_templates` and `flow_revision_documents` always travel — even
+without `--with-conversations` — because the first carries the fields marked on a library PDF (version, pages, fields,
+author and dates) and the second is the copy frozen into each published revision (file, hash, name and fields), so a
+published flow keeps sending the same document after a restore. Both are keyed by their composite primary keys
+(`file_id`, and `revision_id` + `component_id`), and the revision rows import after `flow_revisions`. A backup made
+before migration `0047` does not have the tables; the import accepts the file and leaves the org without templates and
+without frozen revision documents, and every other row keeps its data. A file from a newer version that carries the
+tables is accepted once the column names match the schema. `document_links` never travels (see below).
+
 ### What does **not** go in
 
 - **`admin_tokens`**: credential. The token is created again with `poph token`.
+- **`document_links`**: public access links to a sent document. They are short-lived bearer codes (only the hash of
+  the code is stored), each valid for a few days, so restoring one would resurrect access that was about to expire.
+  After a restore the org simply issues new links; the documents themselves travel in `file_library`, `attachments`
+  and `flow_revision_documents`.
 - **`audit_log`**: infrastructure history, not part of the org's state.
 - **`integrations.secrets_enc`**: the encrypted secret. Neither in plain text nor encrypted (see below).
 - **`blob_path`**: internal path (`<org>/<sha256>`). The file keeps `sha256` and the bytes; the path is recalculated
