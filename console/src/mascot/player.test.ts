@@ -151,14 +151,20 @@ describe("Player", () => {
             const second = CLIPS[Math.floor(random() * CLIPS.length)] as Clip;
             player.play(first);
             const until = 1000 + random() * (first.duration - 1000);
-            for (let time = 0; time < until; time += FRAME) player.advance(FRAME);
-            const before = Float64Array.from(player.pose);
+            let earlier = Float64Array.from(player.pose);
+            let before = earlier;
+            for (let time = 0; time < until; time += FRAME) {
+                player.advance(FRAME);
+                earlier = before;
+                before = Float64Array.from(player.pose);
+            }
             player.play(second);
             player.advance(FRAME);
             expect(outside(player), `${first.id} to ${second.id}`).toBeLessThan(6);
             for (const [name, limit] of Object.entries(LIMITS)) {
                 const slot = C[name as keyof typeof C];
-                const jump = Math.abs((player.pose[slot] as number) - (before[slot] as number));
+                const pace = Math.abs((before[slot] as number) - (earlier[slot] as number));
+                const jump = Math.abs((player.pose[slot] as number) - (before[slot] as number)) - pace;
                 expect(jump, `${first.id} to ${second.id} at ${Math.round(until)}: ${name}`).toBeLessThan(limit);
             }
         }

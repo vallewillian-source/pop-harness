@@ -16,8 +16,9 @@ const BREATH_MS = 6600;
 const BREATH_SPAN = 2900;
 const BREATH_TRAVEL = 0.0035;
 const BREATH_PIXELS = 0.2;
+const SLACK_PIXELS = 0.12;
 const SLOW_FRAME_MS = 1000 / 30;
-const FAST_PIXELS = 0.06;
+const FAST_PIXELS = 0.075;
 
 const LOOK_REACH = { x: 17, y: 13 } as const;
 const LOOK_WEIGHT = 0.85;
@@ -64,6 +65,7 @@ export class Player {
     private readonly random: () => number;
     private readonly breathes: boolean;
     private readonly breathStep: number;
+    private readonly slack: number;
     private readonly raw: PoseBuffer = restPose();
     private readonly beforeRaw: PoseBuffer = restPose();
     private readonly speed = new Float64Array(COUNT);
@@ -99,6 +101,7 @@ export class Player {
     ) {
         this.random = options.random ?? Math.random;
         this.breathes = options.breathes ?? true;
+        this.slack = clamp(SLACK_PIXELS / rig.pixels, 0.5, 1.2);
         this.breathStep = clamp(BREATH_PIXELS / (BREATH_TRAVEL * rig.pixels), 50, 280);
         this.render(0);
     }
@@ -466,9 +469,9 @@ export class Player {
                     springStep(prop.anchorRot, ar, spec.follow, 0.45, dt);
                 }
                 if (
-                    Math.abs(prop.anchorX.value - ax) + Math.abs(prop.anchorY.value - ay) > 0.12 ||
-                    Math.abs(prop.anchorX.speed) + Math.abs(prop.anchorY.speed) > 2 ||
-                    Math.abs(prop.anchorRot.value - ar) > 0.15
+                    Math.abs(prop.anchorX.value - ax) + Math.abs(prop.anchorY.value - ay) > this.slack * 0.25 ||
+                    Math.abs(prop.anchorX.speed) + Math.abs(prop.anchorY.speed) > this.slack * 4 ||
+                    Math.abs(prop.anchorRot.value - ar) > this.slack * 0.3
                 ) {
                     moving = true;
                 }
@@ -573,10 +576,10 @@ export class Player {
             moving ||
             this.sinceSwap < INERTIA_MS ||
             this.clock - this.glance.start < 190 ||
-            Math.abs(this.faceX.value - gazeX) + Math.abs(this.faceY.value - gazeY) > 0.5 ||
-            Math.abs(this.tail.value - tailTarget) > 0.5 ||
-            Math.abs(this.tail.speed) > 8 ||
-            Math.abs(this.pull.value - 1) > 0.001
+            Math.abs(this.faceX.value - gazeX) + Math.abs(this.faceY.value - gazeY) > this.slack ||
+            Math.abs(this.tail.value - tailTarget) > this.slack ||
+            Math.abs(this.tail.speed) > this.slack * 16 ||
+            Math.abs(this.pull.value - 1) > this.slack * 0.002
         ) {
             return this.soon(live, clip);
         }

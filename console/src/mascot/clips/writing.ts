@@ -172,8 +172,8 @@ registerProp("brick", {
     level: (node, value) => part(node, "body")?.setAttribute("width", Math.max(0, value).toFixed(1)),
 });
 
-const SHOVE = 640;
-const BREAK = 860;
+const SHOVE = 900;
+const BREAK = 1040;
 const ROW = SHOVE * 3 + BREAK;
 const SHOVE_START = 760;
 const SHOVE_K = 0.62;
