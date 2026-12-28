@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState, type PointerEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import type { MascotState, MascotTopic } from "./clip";
 import type { MascotHandle } from "./engine";
 import { featureScale, viewBoxFor } from "./figure";
@@ -219,7 +219,7 @@ function LiveMascot({
         : {};
 
     return (
-        <span ref={root} className="mascot-seat" {...play}>
+        <span ref={root} className="mascot-seat" style={{ "--mascot-size": `${size}px` } as CSSProperties} {...play}>
             {!mounted && <StageFigure size={size} hidden={arriving} />}
             <svg ref={stage} width={size} height={size} focusable="false" style={mounted ? undefined : { display: "none" }} />
         </span>

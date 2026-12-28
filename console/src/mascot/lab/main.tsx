@@ -3,7 +3,7 @@ import type { MascotState } from "../clip";
 import "../mascot.css";
 import { checkBoxes } from "./boxes";
 import { clipById } from "./clips";
-import { Lab, SoloClip } from "./Lab";
+import { Lab, SoloClips } from "./Lab";
 import { Solo, type SoloState } from "./Solo";
 import { renderStrip } from "./strip";
 
@@ -24,10 +24,10 @@ window.mascotLength = (id) => clipById(id).duration;
 const root = document.getElementById("root");
 const size = Number(query.get("size") ?? 64);
 const solo = query.get("solo") as SoloState | null;
-const clip = query.get("clip");
+const clips = query.get("clips");
 
 function page() {
-    if (clip !== null) return <SoloClip clip={clipById(clip)} size={size} />;
+    if (clips !== null) return <SoloClips clips={clips.split(",").map(clipById)} size={size} />;
     return solo === null ? <Lab /> : <Solo state={solo} size={size} />;
 }
 

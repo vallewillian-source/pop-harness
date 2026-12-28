@@ -19,6 +19,8 @@ const BREATH_PIXELS = 0.2;
 const SLACK_PIXELS = 0.12;
 const SLOW_FRAME_MS = 1000 / 30;
 const FAST_PIXELS = 0.075;
+const CREEP_FRAME_MS = 1000 / 20;
+const CREEP_PIXELS = 0.012;
 
 const LOOK_REACH = { x: 17, y: 13 } as const;
 const LOOK_WEIGHT = 0.85;
@@ -570,8 +572,9 @@ export class Player {
         const blinking =
             this.clock - this.blinkStart < BLINK_MS + 20 ||
             clip.blinks.some((at) => this.time >= at && this.time < at + BLINK_MS + 20);
-        if (blinking) return this.pace() > FAST_PIXELS || this.rig.pixels > 0.35 ? 0 : SLOW_FRAME_MS - 1;
-        const live = this.pace() > FAST_PIXELS ? 0 : SLOW_FRAME_MS;
+        const pace = this.pace();
+        if (blinking) return pace > FAST_PIXELS || this.rig.pixels > 0.35 ? 0 : SLOW_FRAME_MS - 1;
+        const live = pace > FAST_PIXELS ? 0 : pace > CREEP_PIXELS ? SLOW_FRAME_MS : CREEP_FRAME_MS;
         if (
             moving ||
             this.sinceSwap < INERTIA_MS ||
@@ -614,7 +617,8 @@ export class Player {
     }
 
     private untilBurst(clip: Clip): number {
-        let soonest = SLOW_FRAME_MS;
+        const near = clip.starts.some((from) => from > this.time && from < this.time + CREEP_FRAME_MS);
+        let soonest = near ? SLOW_FRAME_MS : CREEP_FRAME_MS;
         for (const [from] of clip.motion) {
             const ahead = from - this.time;
             if (ahead > 0 && ahead < soonest) soonest = ahead;

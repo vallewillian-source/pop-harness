@@ -27,7 +27,10 @@
 }
 
 .mascot-seat {
-    display: inline-flex;
+    display: block;
+    width: var(--mascot-size);
+    height: var(--mascot-size);
+    contain: size layout style;
     touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
 }

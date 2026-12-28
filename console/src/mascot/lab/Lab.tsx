@@ -281,9 +281,15 @@ function ChatPanel({ theme, scene, size, children }: { theme: Theme; scene: Scen
 
 const NOOP: ClockClient = { advance: () => Infinity };
 
-export function SoloClip({ clip, size }: { clip: Clip; size: number }) {
+export function SoloClips({ clips, size }: { clips: readonly Clip[]; size: number }) {
     const clock = useMemo(() => new MascotClock(), []);
-    return <ClipView clip={clip} size={size} clock={clock} take={0} />;
+    return (
+        <div className="lab-solo">
+            {clips.map((clip) => (
+                <ClipView key={clip.id} clip={clip} size={size} clock={clock} take={0} />
+            ))}
+        </div>
+    );
 }
 
 export function Lab() {

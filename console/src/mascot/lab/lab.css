@@ -264,3 +264,11 @@ body {
     background: #f5a623;
     color: #16120a;
 }
+
+.lab-solo {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 100px;
+    padding: 80px;
+}

@@ -96,6 +96,7 @@ export type Clip = {
     blinks: readonly number[];
     sample: (time: number, pose: PoseBuffer) => void;
     motion: readonly (readonly [number, number])[];
+    starts: readonly number[];
 };
 
 export const BLINK_MS = 190;
@@ -217,6 +218,7 @@ export function defineClip(source: ClipSource): Clip {
         props,
         blinks: source.blinks ?? [],
         motion: mergeIntervals(motion),
+        starts: [...new Set(motion.map(([from]) => from))].sort((a, b) => a - b),
         sample: (time, pose) => {
             pose.set(base);
             for (const [slot, value] of hi) pose[slot] = value;
