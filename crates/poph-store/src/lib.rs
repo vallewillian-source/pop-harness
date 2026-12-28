@@ -331,6 +331,10 @@ impl Store {
         Revisions(self)
     }
 
+    pub fn flow_documents(&self) -> FlowDocuments<'_> {
+        FlowDocuments(self)
+    }
+
     pub fn flow_publications(&self) -> FlowPublications<'_> {
         FlowPublications(self)
     }
@@ -385,6 +389,14 @@ impl Store {
 
     pub fn library(&self) -> Library<'_> {
         Library(self)
+    }
+
+    pub fn document_templates(&self) -> DocumentTemplates<'_> {
+        DocumentTemplates(self)
+    }
+
+    pub fn document_links(&self) -> DocumentLinks<'_> {
+        DocumentLinks(self)
     }
 
     pub fn reactions(&self) -> Reactions<'_> {

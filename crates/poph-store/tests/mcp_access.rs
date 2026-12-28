@@ -76,18 +76,18 @@ fn migration_41_to_42_adds_mcp_access_and_matches_the_fresh_schema() {
     let fresh_report =
         migrate(&fresh, "harness.db", &fresh_path, HARNESS_MIGRATIONS, 1).expect("fresh migrate");
     assert_eq!(fresh_report.version_before, 0);
-    assert_eq!(fresh_report.version_after, 46);
-    assert_eq!(harness_target_version(), 46);
+    assert_eq!(fresh_report.version_after, 47);
+    assert_eq!(harness_target_version(), 47);
     assert_eq!(
         HARNESS_MIGRATIONS.last().map(|m| (m.version, m.name)),
-        Some((46, "0046_message_replies"))
+        Some((47, "0047_document_templates"))
     );
     assert_eq!(
         fresh_report
             .applied
             .last()
             .map(|m| (m.version, m.name.as_str())),
-        Some((46, "0046_message_replies"))
+        Some((47, "0047_document_templates"))
     );
     let fresh_schema = schema(&fresh);
     assert!(
@@ -121,10 +121,10 @@ fn migration_41_to_42_adds_mcp_access_and_matches_the_fresh_schema() {
     .expect("old token");
 
     let upgrade =
-        migrate(&old, "harness.db", &old_path, HARNESS_MIGRATIONS, 2).expect("migrates to 46");
+        migrate(&old, "harness.db", &old_path, HARNESS_MIGRATIONS, 2).expect("migrates to 47");
     assert_eq!(upgrade.version_before, 41);
-    assert_eq!(upgrade.version_after, 46);
-    assert_eq!(upgrade.applied.len(), 5);
+    assert_eq!(upgrade.version_after, 47);
+    assert_eq!(upgrade.applied.len(), 6);
     assert_eq!(upgrade.applied[0].version, 42);
     assert_eq!(upgrade.applied[0].name, "0042_mcp_access");
     assert_eq!(upgrade.applied[1].version, 43);
@@ -135,6 +135,8 @@ fn migration_41_to_42_adds_mcp_access_and_matches_the_fresh_schema() {
     assert_eq!(upgrade.applied[3].name, "0045_contacts");
     assert_eq!(upgrade.applied[4].version, 46);
     assert_eq!(upgrade.applied[4].name, "0046_message_replies");
+    assert_eq!(upgrade.applied[5].version, 47);
+    assert_eq!(upgrade.applied[5].name, "0047_document_templates");
 
     let row: (Option<String>, String) = old
         .query_row(

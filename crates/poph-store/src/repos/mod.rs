@@ -25,8 +25,11 @@ mod conversations;
 mod department_invites;
 mod department_memberships;
 mod departments;
+mod document_links;
+mod document_templates;
 mod effects;
 mod executions;
+mod flow_documents;
 mod flow_publications;
 mod flows;
 mod instructions;
@@ -107,8 +110,16 @@ pub use conversations::{
 pub use department_invites::{DepartmentInvite, DepartmentInvites};
 pub use department_memberships::{DepartmentMembers, DepartmentMemberships};
 pub use departments::Departments;
+pub use document_links::{DocumentLink, DocumentLinks, LENGTH_CODE_HASH, NewDocumentLink};
+pub use document_templates::{
+    DocumentFlowUsage, DocumentReason, DocumentStatus, DocumentTemplate, DocumentTemplateDraft,
+    DocumentTemplates, DocumentUsage, LIMIT_DOCUMENT_ACTOR, LIMIT_DOCUMENT_FIELDS,
+};
 pub use effects::Effects;
 pub use executions::{Executions, LIMIT_EXECUTIONS};
+pub use flow_documents::{
+    FlowDocuments, FlowRevisionDocument, LIMIT_COMPONENT_ID, NewFlowRevisionDocument,
+};
 pub use flow_publications::{FlowPublications, PublicationOutcome, actor_key};
 pub use flows::{CAP_FLOWS_BY_AGENT, Flows, REASON_EXCLUSION_FLOW};
 pub use instructions::InstructionsRepo;
