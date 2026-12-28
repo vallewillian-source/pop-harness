@@ -20,12 +20,35 @@ export const STATES = [
     "nudge",
     "asleep",
     "waking",
+    "erased",
+    "online",
+    "dizzy",
+    "sulk",
 ] as const;
 
 export type MascotState = (typeof STATES)[number];
 export const TOPICS = ["settings", "flow", "channel", "calendar", "numbers", "knowledge"] as const;
 
 export type MascotTopic = (typeof TOPICS)[number];
+
+export const CUES = [
+    "long",
+    "risk",
+    "waiting",
+    "spree",
+    "morning",
+    "night",
+    "new-year",
+    "carnival",
+    "easter",
+    "june",
+    "customer",
+    "children",
+    "halloween",
+    "christmas",
+] as const;
+
+export type Cue = (typeof CUES)[number];
 export type Weight = "common" | "uncommon" | "rare";
 
 export type Key = readonly [time: number, value: number, ease?: EaseName];
@@ -57,6 +80,7 @@ export type ClipSource = {
     glances?: boolean;
     breathes?: boolean;
     topic?: MascotTopic;
+    cue?: Cue;
     opens?: "rest" | "asleep" | "hidden";
     holds?: boolean;
     still?: number;
@@ -90,6 +114,7 @@ export type Clip = {
     weight: Weight;
     role: "base" | "act";
     topic: MascotTopic | null;
+    cue: Cue | null;
     duration: number;
     loop: readonly [number, number] | null;
     props: readonly CompiledProp[];
@@ -213,6 +238,7 @@ export function defineClip(source: ClipSource): Clip {
         weight: source.weight,
         role: source.role ?? "act",
         topic: source.topic ?? null,
+        cue: source.cue ?? null,
         duration: source.duration,
         loop: source.loop ?? null,
         props,

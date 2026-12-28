@@ -3,7 +3,7 @@ import type { Box } from "./props";
 
 const NS = "http://www.w3.org/2000/svg";
 const LOOKS = ["fill", "stroke", "stroke-width", "stroke-linecap", "stroke-linejoin", "fill-opacity"] as const;
-const FACTS = [...LOOKS, "d", "transform", "opacity", "visibility", "display", "class", "stroke-dasharray", "x", "y", "width", "height", "rx", "ry", "cx", "cy", "r"] as const;
+const FACTS = [...LOOKS, "d", "transform", "opacity", "visibility", "display", "class", "stroke-dasharray", "stroke-dashoffset", "x", "y", "width", "height", "rx", "ry", "cx", "cy", "r"] as const;
 const OUTLINES = new Set(["d", "x", "y", "width", "height", "rx", "ry", "cx", "cy", "r"]);
 const MARGIN = 2;
 
@@ -57,6 +57,7 @@ class Mark {
     matrix: Matrix | null = null;
     path: Path2D | null = null;
     dash: number[] = [];
+    dashShift = 0;
     looks: Look = {};
     private readonly leaf: boolean;
     private readonly changing: boolean;
@@ -85,6 +86,7 @@ class Mark {
             if (OUTLINES.has(name)) outline = true;
             if (name === "transform") this.matrix = value === undefined ? null : parseTransform(value);
             if (name === "class") this.looks = value === undefined ? {} : looks(value);
+            if (name === "stroke-dashoffset") this.dashShift = Number(value ?? 0);
             if (name === "stroke-dasharray") this.dash = value === undefined ? [] : value.trim().split(/[\s,]+/).map(Number);
         }
         if (this.leaf && outline) this.path = this.trace();
@@ -296,6 +298,7 @@ export class Painter {
         context.lineCap = ink.cap as CanvasLineCap;
         context.lineJoin = ink.join as CanvasLineJoin;
         context.setLineDash(mark.dash);
+        context.lineDashOffset = mark.dashShift;
         context.stroke(path);
     }
 

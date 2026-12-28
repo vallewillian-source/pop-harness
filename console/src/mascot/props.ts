@@ -15,6 +15,7 @@ export type PropShape = {
 const shapes = new Map<string, PropShape>();
 
 export function registerProp(kind: string, shape: PropShape): void {
+    if (shapes.has(kind)) throw new Error(`mascot: prop "${kind}" is registered twice`);
     shapes.set(kind, shape);
 }
 
