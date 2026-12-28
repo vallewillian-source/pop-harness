@@ -1,7 +1,7 @@
 import type { Clip, MascotState } from "./clip";
 import { MascotClock, type ClockClient } from "./clock";
 import { ClipLibrary } from "./clips";
-import { Director, MIN_SWAP_MS } from "./director";
+import { Director, SWAP_HOLD_MS } from "./director";
 import { Player } from "./player";
 import { Rig } from "./rig";
 import { createSeenStore, type SeenStore } from "./seen";
@@ -55,7 +55,7 @@ export async function mountMascot(svg: SVGSVGElement, options: MountOptions): Pr
         advance: (elapsed) => {
             sinceStill += elapsed;
             if (wanted === shown) return Infinity;
-            if (sinceStill < MIN_SWAP_MS) return MIN_SWAP_MS - sinceStill;
+            if (sinceStill < SWAP_HOLD_MS) return SWAP_HOLD_MS - sinceStill;
             const clip = library.get(wanted)[0];
             if (clip === undefined) return Infinity;
             shown = wanted;

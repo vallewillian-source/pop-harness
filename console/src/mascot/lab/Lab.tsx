@@ -154,7 +154,7 @@ function Meter({ meter }: { meter: SwapMeter }) {
             </div>
             <div>
                 <dt>Shortest gap</dt>
-                <dd>{meter.shortest === Infinity ? "none yet" : `${Math.round(meter.shortest)} ms`}</dd>
+                <dd>{meter.shortest === Infinity ? "none yet" : `${Math.floor(meter.shortest)} ms`}</dd>
             </div>
             <div>
                 <dt>Total swaps</dt>

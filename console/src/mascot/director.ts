@@ -3,6 +3,7 @@ import { VariantPicker } from "./picker";
 import type { SeenStore } from "./seen";
 
 export const MIN_SWAP_MS = 1000;
+export const SWAP_HOLD_MS = MIN_SWAP_MS + 20;
 export const ACT_GAP_MS: readonly [number, number] = [8000, 20000];
 const DWELL_MS: readonly [number, number] = [9000, 17000];
 const SEEN_AFTER_MS = 1200;
@@ -63,7 +64,7 @@ export class Director {
             this.marked = true;
             this.options.seen.mark(stage.clip.id);
         }
-        if (this.now - this.lastSwap < MIN_SWAP_MS) return this.wait();
+        if (this.now - this.lastSwap < SWAP_HOLD_MS) return this.wait();
 
         if (this.wanted !== this.state) {
             const clip = this.opening(this.wanted);
@@ -115,7 +116,7 @@ export class Director {
 
     private wait(): number {
         const { stage } = this.options;
-        const unlock = Math.max(0, this.lastSwap + MIN_SWAP_MS - this.now);
+        const unlock = Math.max(0, this.lastSwap + SWAP_HOLD_MS - this.now);
         if (this.wanted !== this.state && this.options.clips(this.wanted).length === 0) return Infinity;
         if (this.wanted !== this.state || stage.ended) return unlock;
         let need = Math.min(this.nextAct, stage.looping ? this.leaveAt : Infinity) - this.now;
