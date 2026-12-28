@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { mascotLab as TEXT } from "../../i18n/pt-BR/mascotLab";
 import { STATES, type Clip, type MascotState } from "../clip";
+import { createSheet, Painter } from "../canvas";
 import { MascotClock, type ClockClient } from "../clock";
 import { mountMascot, type MascotHandle } from "../engine";
 import { MascotIcon } from "../MascotIcon";
@@ -8,6 +9,7 @@ import { Player } from "../player";
 import { Rig } from "../rig";
 import { CLIPS } from "./clips";
 import { SwapMeter } from "./meter";
+import { Seat } from "./Seat";
 import { CONVERSATION, CONVERSATION_MS, type Line } from "./script";
 import "../mascot.css";
 import "./lab.css";
@@ -29,15 +31,17 @@ function useClient(clock: MascotClock, client: ClockClient): void {
 }
 
 function ClipView({ clip, size, clock, take }: { clip: Clip; size: number; clock: MascotClock; take: number }) {
-    const stage = useRef<SVGSVGElement | null>(null);
+    const stage = useRef<HTMLCanvasElement | null>(null);
     const replay = useRef<() => void>(() => undefined);
     useEffect(() => {
         if (take > 0) replay.current();
     }, [take]);
     useEffect(() => {
-        const svg = stage.current;
-        if (svg === null) return;
-        const player = new Player(new Rig(svg, size));
+        const canvas = stage.current;
+        if (canvas === null) return;
+        const sheet = createSheet();
+        const player = new Player(new Rig(sheet, size));
+        const painter = new Painter(canvas, sheet, size, () => painter.paint());
         let rest = 0;
         const start = () => {
             rest = 0;
@@ -49,6 +53,7 @@ function ClipView({ clip, size, clock, take }: { clip: Clip; size: number; clock
         const client: ClockClient = {
             advance: (elapsed) => {
                 const need = player.advance(elapsed);
+                painter.paint();
                 if (!player.ended) return need;
                 rest += elapsed;
                 if (rest < 900) return Math.min(need, 900 - rest);
@@ -61,7 +66,7 @@ function ClipView({ clip, size, clock, take }: { clip: Clip; size: number; clock
             if (shown) clock.add(client);
             else clock.remove(client);
         });
-        observer.observe(svg);
+        observer.observe(canvas);
         replay.current = () => {
             start();
             if (!shown) return;
@@ -73,13 +78,10 @@ function ClipView({ clip, size, clock, take }: { clip: Clip; size: number; clock
             observer.disconnect();
             clock.remove(client);
             player.destroy();
+            painter.destroy();
         };
     }, [clip, clock, size]);
-    return (
-        <span className="mascot">
-            <svg ref={stage} width={size} height={size} />
-        </span>
-    );
+    return <Seat stage={stage} size={size} />;
 }
 
 function ClipCard({ clip, size, clock, round }: { clip: Clip; size: number; clock: MascotClock; round: number }) {
@@ -111,7 +113,7 @@ function Directed({
     clock: MascotClock;
     onSwap?: (clip: Clip) => void;
 }) {
-    const stage = useRef<SVGSVGElement | null>(null);
+    const stage = useRef<HTMLCanvasElement | null>(null);
     const handle = useRef<MascotHandle | null>(null);
     const latest = useRef(state);
     const swap = useRef(onSwap);
@@ -121,10 +123,10 @@ function Directed({
         handle.current?.request(state);
     }, [state, take]);
     useEffect(() => {
-        const svg = stage.current;
-        if (svg === null) return;
+        const canvas = stage.current;
+        if (canvas === null) return;
         let dropped = false;
-        void mountMascot(svg, { size, state: latest.current, clock, onSwap: (clip) => swap.current?.(clip) }).then((made) => {
+        void mountMascot(canvas, { size, state: latest.current, clock, onSwap: (clip) => swap.current?.(clip) }).then((made) => {
             if (dropped) {
                 made.destroy();
                 return;
@@ -139,11 +141,7 @@ function Directed({
             handle.current = null;
         };
     }, [clock, size]);
-    return (
-        <span className="mascot">
-            <svg ref={stage} width={size} height={size} />
-        </span>
-    );
+    return <Seat stage={stage} size={size} />;
 }
 
 function Choice<T extends string | number>({

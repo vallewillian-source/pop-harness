@@ -18,6 +18,14 @@ export function scribblePath(): string {
     return path;
 }
 
+export function scribbleLength(): number {
+    const points = Array.from({ length: 61 }, (_, index) => scribblePoint(index / 60));
+    return points.slice(1).reduce((sum, point, index) => {
+        const before = points[index] as { x: number; y: number };
+        return sum + Math.hypot(point.x - before.x, point.y - before.y);
+    }, 0);
+}
+
 export function bake(from: number, to: number, step: number, at: (time: number) => number): Key[] {
     const count = Math.max(1, Math.round((to - from) / step));
     return Array.from({ length: count + 1 }, (_, index) => {

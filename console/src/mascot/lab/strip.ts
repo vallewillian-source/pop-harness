@@ -1,3 +1,4 @@
+import { Painter } from "../canvas";
 import { frameFor, viewBoxFor } from "../figure";
 import { Player } from "../player";
 import { Rig } from "../rig";
@@ -15,6 +16,7 @@ export type StripRequest = {
     labels?: boolean;
     finishAt?: number;
     title?: string;
+    vector?: boolean;
 };
 
 export type StripReport = { spill: number; prop: string };
@@ -49,16 +51,29 @@ export function renderStrip(request: StripRequest): StripReport {
         const frame = document.createElement("div");
         frame.className = "mascot";
         frame.style.cssText = `position:relative;display:block;width:${width}px;height:${height}px;overflow:hidden;background:${theme === "dark" ? "#151719" : "#e4e9ed"}`;
-        const copy = stage.cloneNode(true) as SVGSVGElement;
-        copy.style.cssText = `position:absolute;left:${(viewLeft - left) * unit}px;top:${(viewTop - top) * unit}px`;
-        frame.appendChild(copy);
+        const place = `position:absolute;width:${size}px;height:${size}px;left:${(viewLeft - left) * unit}px;top:${(viewTop - top) * unit}px`;
+        page.appendChild(frame);
+        if (request.vector === true) {
+            const copy = stage.cloneNode(true) as SVGSVGElement;
+            copy.style.cssText = place;
+            frame.appendChild(copy);
+        } else {
+            const seat = document.createElement("span");
+            const canvas = document.createElement("canvas");
+            seat.style.cssText = place;
+            canvas.className = "mascot-stage";
+            seat.appendChild(canvas);
+            frame.appendChild(seat);
+            const painter = new Painter(canvas, stage, size);
+            painter.paint();
+            painter.destroy();
+        }
         if (labels) {
             const label = document.createElement("span");
             label.textContent = String(Math.round(now));
             label.style.cssText = "position:absolute;left:3px;top:2px;font:9px/10px monospace;color:#8b97a1";
             frame.appendChild(label);
         }
-        page.appendChild(frame);
     }
     return { spill: Math.round(player.spill.amount), prop: `${player.spill.prop} at ${player.spill.at}` };
 }

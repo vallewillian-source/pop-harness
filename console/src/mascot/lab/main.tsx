@@ -3,7 +3,7 @@ import { mascotLab } from "../../i18n/pt-BR/mascotLab";
 import type { MascotState } from "../clip";
 import "../mascot.css";
 import { checkBoxes } from "./boxes";
-import { clipById } from "./clips";
+import { CLIPS, clipById } from "./clips";
 import { Lab, SoloClips } from "./Lab";
 import { Solo, type SoloState } from "./Solo";
 import { renderStrip } from "./strip";
@@ -12,6 +12,7 @@ declare global {
     interface Window {
         mascotStrip: typeof renderStrip;
         mascotBoxes: typeof checkBoxes;
+        mascotIds: readonly string[];
         mascotLength: (id: string) => number;
         mascotState: (state: MascotState) => void;
     }
@@ -20,6 +21,7 @@ declare global {
 const query = new URLSearchParams(window.location.search);
 window.mascotStrip = renderStrip;
 window.mascotBoxes = checkBoxes;
+window.mascotIds = CLIPS.map((clip) => clip.id);
 window.mascotLength = (id) => clipById(id).duration;
 
 document.title = mascotLab.title;

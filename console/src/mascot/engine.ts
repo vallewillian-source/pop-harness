@@ -1,4 +1,5 @@
 import type { Clip, MascotState, MascotTopic } from "./clip";
+import { createSheet, Painter } from "./canvas";
 import { MascotClock, type ClockClient } from "./clock";
 import { ClipLibrary } from "./clips";
 import { Director, MOMENTS, SWAP_HOLD_MS } from "./director";
@@ -33,7 +34,7 @@ const sharedClock = new MascotClock();
 const sharedLibrary = new ClipLibrary();
 let sharedSeen: SeenStore | null = null;
 
-export async function mountMascot(svg: SVGSVGElement, options: MountOptions): Promise<MascotHandle> {
+export async function mountMascot(canvas: HTMLCanvasElement, options: MountOptions): Promise<MascotHandle> {
     const clock = options.clock ?? sharedClock;
     const library = options.library ?? sharedLibrary;
     const seen = options.seen ?? (sharedSeen ??= createSeenStore());
@@ -41,8 +42,9 @@ export async function mountMascot(svg: SVGSVGElement, options: MountOptions): Pr
     const greets = options.greet === true && !reduced;
     await Promise.all([library.load("idle"), ...(greets ? [library.load("hello")] : [])]);
 
-    svg.replaceChildren();
-    const player = new Player(new Rig(svg, options.size), {
+    const sheet = createSheet();
+    const painter = new Painter(canvas, sheet, options.size, () => painter.paint());
+    const player = new Player(new Rig(sheet, options.size), {
         random: options.random,
         breathes: !reduced,
     });
@@ -69,6 +71,7 @@ export async function mountMascot(svg: SVGSVGElement, options: MountOptions): Pr
             shown = wanted;
             sinceStill = 0;
             player.rest(clip, clip.source.still ?? 0);
+            painter.paint();
             options.onSwap?.(clip);
             return Infinity;
         },
@@ -76,6 +79,7 @@ export async function mountMascot(svg: SVGSVGElement, options: MountOptions): Pr
     const live: ClockClient = {
         advance: (elapsed) => {
             const need = player.advance(elapsed);
+            painter.paint();
             const before = player.clip;
             const decision = director.advance(elapsed);
             return player.clip === before ? Math.min(need, decision) : 0;
@@ -101,6 +105,7 @@ export async function mountMascot(svg: SVGSVGElement, options: MountOptions): Pr
         player.hide();
         director.request("hello");
     }
+    painter.paint();
 
     return {
         request,
@@ -128,6 +133,7 @@ export async function mountMascot(svg: SVGSVGElement, options: MountOptions): Pr
             alive = false;
             clock.remove(client);
             player.destroy();
+            painter.destroy();
         },
     };
 }

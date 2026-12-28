@@ -124,10 +124,10 @@ export class Rig {
         make("stop", { offset: "0", "stop-color": AMBER_TOP }, paint);
         make("stop", { offset: "1", "stop-color": AMBER_BASE }, paint);
         const ground = make("ellipse", { class: "mascot-ground", cy: "92", rx: "78", ry: "6", opacity: "0" }, svg);
-        const back = make("g", {}, svg);
+        const back = make("g", { "data-layer": "back" }, svg);
         const body = make("g", {}, svg);
         const shape = make("path", { d: REST_BODY, fill: `url(#${gradient})` }, body);
-        const under = make("g", {}, svg);
+        const under = make("g", { "data-layer": "under" }, svg);
         const face = make(
             "g",
             { fill: "none", stroke: INK, "stroke-linecap": "round", "stroke-linejoin": "round" },
@@ -139,7 +139,7 @@ export class Rig {
             return { place: new Cell(eye, "transform"), path: new Cell(path, "d"), width: new Cell(path, "stroke-width") };
         });
         const mouth = make("path", { fill: INK, "stroke-width": String(r2(10 * this.features)) }, face);
-        const front = make("g", {}, svg);
+        const front = make("g", { "data-layer": "front" }, svg);
         this.layers = { back, under, front };
         this.nodes = [defs, ground, back, body, under, face, front];
         this.body = new Cell(body, "transform");

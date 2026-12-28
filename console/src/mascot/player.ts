@@ -12,13 +12,16 @@ const INERTIA_MS = 720;
 const LEAVE_MS = 400;
 const FADE_MS = 170;
 const GRAVITY = 0.0019;
-const BREATH_MS = 6600;
+const BREATH_MS = 3700;
 const BREATH_SPAN = 2900;
+const BREATHS = 2;
+const BREATH_REST_MS = 7000;
+const BREATH_ROUND = BREATHS * BREATH_MS + BREATH_REST_MS;
 const BREATH_TRAVEL = 0.0035;
 const BREATH_PIXELS = 0.2;
 const SLACK_PIXELS = 0.12;
 const SLOW_FRAME_MS = 1000 / 30;
-const FAST_PIXELS = 0.075;
+const FAST_PIXELS = 0.06;
 const CREEP_FRAME_MS = 1000 / 20;
 const CREEP_PIXELS = 0.012;
 
@@ -382,7 +385,7 @@ export class Player {
         this.lead.x = clamp((gazeX - this.faceX.value) * 0.55, -7, 7);
         this.lead.y = clamp((gazeY - this.faceY.value) * 0.55, -6, 6);
         pose[C.tail] = this.tail.value;
-        const phase = (this.clock % BREATH_MS) / BREATH_SPAN;
+        const phase = this.breathing() / BREATH_SPAN;
         const breath = this.breathes && clip?.source.breathes !== false && phase < 1 ? 0.019 * Math.sin(phase * Math.PI) ** 2 : 0;
         pose[C.sy] = (raw[C.sy] as number) * this.pull.value * (1 + breath) * (1 + this.dent.value);
         pose[C.rot] = (raw[C.rot] as number) - this.dent.value * this.dentSide * 46;
@@ -399,6 +402,11 @@ export class Player {
             (this.lookGoal !== null &&
                 Math.abs(this.lookGoal.x - this.lookX.value) + Math.abs(this.lookGoal.y - this.lookY.value) > 0.4);
         return this.nextNeed(clip, moving || reacting, gazeX, gazeY, tailTarget);
+    }
+
+    private breathing(): number {
+        const spent = this.clock % BREATH_ROUND;
+        return spent < BREATHS * BREATH_MS ? spent % BREATH_MS : spent;
     }
 
     private snap(spring: Spring, target: number): void {
@@ -604,8 +612,10 @@ export class Player {
             need = Math.min(need, Math.min(this.glanceAt < this.clock ? Infinity : this.glanceAt, this.glanceBack) - this.clock);
         }
         if (this.breathes && clip.source.breathes !== false) {
-            const phase = this.clock % BREATH_MS;
-            need = Math.min(need, phase < BREATH_SPAN + this.breathStep ? this.breathStep : BREATH_MS - phase);
+            const phase = this.breathing();
+            const spent = this.clock % BREATH_ROUND;
+            const next = spent < (BREATHS - 1) * BREATH_MS ? BREATH_MS - phase : BREATH_ROUND - spent;
+            need = Math.min(need, phase < BREATH_SPAN + this.breathStep ? this.breathStep : next);
         }
         return Math.max(0, need);
     }

@@ -11,8 +11,8 @@ async function mounted(reduced = false) {
     const swaps: string[] = [];
     const library = new ClipLibrary();
     await Promise.all((["idle", "thinking", "writing", "done"] as const).map((state) => library.load(state)));
-    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    const handle = await mountMascot(svg, {
+    const canvas = document.createElement("canvas");
+    const handle = await mountMascot(canvas, {
         size: 64,
         state: "idle",
         clock,
@@ -24,12 +24,12 @@ async function mounted(reduced = false) {
     });
     await Promise.resolve();
     handle.run(true);
-    return { host, clock, handle, swaps, svg };
+    return { host, clock, handle, swaps };
 }
 
 describe("MascotClock", () => {
     it("schedules nothing while the tab is hidden and resumes without skipping ahead", async () => {
-        const { host, clock, handle, svg } = await mounted();
+        const { host, clock, handle } = await mounted();
         handle.request("writing");
         await Promise.resolve();
         host.run(1500);
@@ -37,13 +37,11 @@ describe("MascotClock", () => {
         host.conceal(true);
         expect(host.waiting).toBe(0);
         const scheduled = host.scheduled;
-        const frozen = svg.innerHTML;
         const frames = clock.frames;
         host.run(60000, 500);
         expect(host.waiting).toBe(0);
         expect(host.scheduled).toBe(scheduled);
         expect(clock.frames).toBe(frames);
-        expect(svg.innerHTML).toBe(frozen);
         host.conceal(false);
         host.run(100);
         expect(clock.frames).toBeGreaterThan(frames);

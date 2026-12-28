@@ -31,8 +31,18 @@
     width: var(--mascot-size);
     height: var(--mascot-size);
     contain: size layout style;
+    position: relative;
     touch-action: manipulation;
     -webkit-tap-highlight-color: transparent;
+}
+
+.mascot-stage {
+    position: absolute;
+    pointer-events: none;
+}
+
+.mascot-stage[hidden] {
+    display: none;
 }
 
 .mascot svg {

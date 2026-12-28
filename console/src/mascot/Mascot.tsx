@@ -87,7 +87,7 @@ function LiveMascot({
     area,
 }: MascotProps) {
     const root = useRef<HTMLSpanElement | null>(null);
-    const stage = useRef<SVGSVGElement | null>(null);
+    const stage = useRef<HTMLCanvasElement | null>(null);
     const handle = useRef<MascotHandle | null>(null);
     const latest = useRef({ state, topic });
     const played = useRef(moment?.id ?? null);
@@ -138,12 +138,12 @@ function LiveMascot({
     }, [moment]);
 
     useEffect(() => {
-        const svg = stage.current;
-        if (!live || svg === null) return;
+        const canvas = stage.current;
+        if (!live || canvas === null) return;
         let dropped = false;
         void import("./engine")
             .then(async ({ mountMascot, warmMascot }) => {
-                const created = await mountMascot(svg, { size, ...latest.current, greet: greeting.current, reduced });
+                const created = await mountMascot(canvas, { size, ...latest.current, greet: greeting.current, reduced });
                 if (dropped) {
                     created.destroy();
                     return;
@@ -221,7 +221,7 @@ function LiveMascot({
     return (
         <span ref={root} className="mascot-seat" style={{ "--mascot-size": `${size}px` } as CSSProperties} {...play}>
             {!mounted && <StageFigure size={size} hidden={arriving} />}
-            <svg ref={stage} width={size} height={size} focusable="false" style={mounted ? undefined : { display: "none" }} />
+            <canvas ref={stage} className="mascot-stage" hidden={!mounted} />
         </span>
     );
 }

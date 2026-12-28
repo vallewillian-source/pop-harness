@@ -453,13 +453,13 @@ registerProp("calendar", {
     layer: "front",
     box: [-46, -126, 46, 0],
     draw: () =>
-        `<rect class="mascot-shade" x="-46" y="-110" width="92" height="110" rx="14"/><rect class="mascot-paper" x="-38" y="-96" width="76" height="88" rx="8"/><path class="mascot-warm" d="M-46 -84V-98Q-46 -114 -30 -114H30Q46 -114 46 -98V-84Z"/><path class="mascot-line-ink" stroke-width="9" d="M-20 -120V-106M20 -120V-106"/>${DIGITS.map((d, index) => `<path data-part="day-${index}" class="mascot-line-ink" stroke-width="9" d="${d}" transform="translate(0 -45)"/>`).join("")}<circle data-part="ring" class="mascot-line-good" stroke-width="8" cy="-45" r="31" pathLength="100" stroke-dasharray="0 200" transform="rotate(-90 0 -45)"/>`,
+        `<rect class="mascot-shade" x="-46" y="-110" width="92" height="110" rx="14"/><rect class="mascot-paper" x="-38" y="-96" width="76" height="88" rx="8"/><path class="mascot-warm" d="M-46 -84V-98Q-46 -114 -30 -114H30Q46 -114 46 -98V-84Z"/><path class="mascot-line-ink" stroke-width="9" d="M-20 -120V-106M20 -120V-106"/>${DIGITS.map((d, index) => `<path data-part="day-${index}" class="mascot-line-ink" stroke-width="9" d="${d}" transform="translate(0 -45)"/>`).join("")}<circle data-part="ring" class="mascot-line-good" stroke-width="8" cy="-45" r="31" stroke-dasharray="0 999" transform="rotate(-90 0 -45)"/>`,
     level: (node, value) => {
         const day = Math.min(2, Math.floor(value + 0.001));
         DIGITS.forEach((_, index) => part(node, `day-${index}`)?.setAttribute("visibility", index === day ? "visible" : "hidden"));
-        const ring = clamp(value - 2) * 100;
-        part(node, "ring")?.setAttribute("stroke-dasharray", `${ring.toFixed(1)} 200`);
-        part(node, "ring")?.setAttribute("visibility", ring < 0.6 ? "hidden" : "visible");
+        const ring = clamp(value - 2) * 2 * Math.PI * 31;
+        part(node, "ring")?.setAttribute("stroke-dasharray", `${ring.toFixed(1)} 999`);
+        part(node, "ring")?.setAttribute("visibility", ring < 1.2 ? "hidden" : "visible");
     },
 });
 

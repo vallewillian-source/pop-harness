@@ -39,7 +39,8 @@ describe("Mascot", () => {
         const { container } = render(<Mascot size={64} label="Mascot" />);
         expect(container.querySelector("circle")).not.toBeNull();
         await waitFor(() => expect(container.querySelector("circle")).toBeNull());
-        expect(container.querySelectorAll("svg")).toHaveLength(1);
+        expect(container.querySelector("svg")).toBeNull();
+        expect(container.querySelector("canvas")).toBeVisible();
         expect(screen.getByRole("img", { name: "Mascot" })).toBeInTheDocument();
     });
 

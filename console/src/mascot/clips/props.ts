@@ -1,6 +1,6 @@
 import { clamp } from "../ease";
 import { registerProp } from "../props";
-import { scribblePath } from "./shapes";
+import { scribbleLength, scribblePath } from "./shapes";
 
 const part = (node: SVGGElement, name: string) => node.querySelector<SVGElement>(`[data-part="${name}"]`);
 
@@ -46,17 +46,19 @@ registerProp("pencil", {
         `<g${detailed ? "" : ` transform="scale(1.4 1.08)"`}><path fill="#f0d3a4" d="M0 0L-11 -25H11Z"/><path class="mascot-dark" d="M0 0L-4.6 -10.5H4.6Z"/><path class="mascot-shade" d="M-11 -25L-5.5 -29L0 -25L5.5 -29L11 -25V-86H-11Z"/>${detailed ? `<path class="mascot-main" d="M-3.8 -26.4L0 -25L3.8 -26.4V-86H-3.8Z"/>` : ""}<rect class="mascot-paper" x="-11.5" y="-93" width="23" height="9"/><path fill="#e98a7a" d="M-11 -92V-99Q-11 -107 -3 -107H3Q11 -107 11 -99V-92Z"/></g>`,
 });
 
+const SCRIBBLE_LENGTH = scribbleLength();
+
 registerProp("scribble", {
     layer: "front",
     box: [-4, -14, 132, 14],
     leave: "fade",
     draw: () =>
-        `<path data-part="stroke" class="mascot-line-main" stroke-width="7" pathLength="100" stroke-dasharray="0 200" d="${scribblePath()}"/>`,
+        `<path data-part="stroke" class="mascot-line-main" stroke-width="7" stroke-dasharray="0 999" d="${scribblePath()}"/>`,
     level: (node, value) => {
         const stroke = part(node, "stroke");
-        const length = clamp(value) * 100;
-        stroke?.setAttribute("stroke-dasharray", `${length.toFixed(1)} 200`);
-        stroke?.setAttribute("visibility", length < 0.6 ? "hidden" : "visible");
+        const length = clamp(value) * SCRIBBLE_LENGTH;
+        stroke?.setAttribute("stroke-dasharray", `${length.toFixed(1)} 999`);
+        stroke?.setAttribute("visibility", length < 1.5 ? "hidden" : "visible");
     },
 });
 

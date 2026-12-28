@@ -4,11 +4,12 @@ import { ClipLibrary } from "../clips";
 import { idleAlive } from "../clips/idle";
 import { mountMascot } from "../engine";
 import { Mascot } from "../Mascot";
+import { Seat } from "./Seat";
 
 export type SoloState = MascotState | "none" | "calm";
 
 function Calm({ size }: { size: number }) {
-    const stage = useRef<SVGSVGElement | null>(null);
+    const stage = useRef<HTMLCanvasElement | null>(null);
     useEffect(() => {
         const only = () => Promise.resolve({ default: [idleAlive] });
         const library = new ClipLibrary(
@@ -18,11 +19,7 @@ function Calm({ size }: { size: number }) {
             void mountMascot(stage.current, { size, state: "idle", library }).then((handle) => handle.run(true));
         }
     }, [size]);
-    return (
-        <span className="mascot">
-            <svg ref={stage} width={size} height={size} />
-        </span>
-    );
+    return <Seat stage={stage} size={size} />;
 }
 
 export function Solo({ size, state }: { size: number; state: SoloState }) {
