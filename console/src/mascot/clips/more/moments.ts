@@ -7,7 +7,7 @@ import { hop, part, shown, step, swell, wave } from "../kit";
 
 const PAUSES = [1300, 2500, 3700] as const;
 
-export const listeningLong = defineClip({
+const listeningLong = defineClip({
     id: "listening.long",
     still: 3900,
     state: "listening",
@@ -42,7 +42,7 @@ export const listeningLong = defineClip({
     },
 });
 
-export const erasedGulp = defineClip({
+const erasedGulp = defineClip({
     id: "erased.gulp",
     still: 1500,
     state: "erased",
@@ -73,7 +73,7 @@ registerProp("hard-hat", {
         `<path class="mascot-sky" d="M-66 4C-66 -40 -38 -62 0 -62C38 -62 66 -40 66 4Z"/><path class="mascot-paper" d="M-13 -66H13Q17 -66 17 -60V2H-17V-60Q-17 -66 -13 -66Z"/><path class="mascot-sky" d="M-90 6Q-90 -4 -74 -4Q0 6 74 -4Q90 -4 90 6Q90 14 0 14Q-90 14 -90 6Z"/>`,
 });
 
-export const approvalHardHat = defineClip({
+const approvalHardHat = defineClip({
     id: "approval.hard-hat",
     still: 2400,
     state: "approval",
@@ -112,7 +112,7 @@ export const approvalHardHat = defineClip({
 
 const COUGHS = [700, 1150] as const;
 
-export const approvalAhem = defineClip({
+const approvalAhem = defineClip({
     id: "approval.ahem",
     still: 2600,
     state: "approval",
@@ -146,7 +146,7 @@ registerProp("medal", {
 
 const CLASP = 640;
 
-export const doneMedal = defineClip({
+const doneMedal = defineClip({
     id: "done.medal",
     still: 3400,
     state: "done",
@@ -201,7 +201,7 @@ registerProp("blower", {
 });
 const TOOTS = [900, 1900] as const;
 
-export const doneBlower = defineClip({
+const doneBlower = defineClip({
     id: "done.blower",
     still: 1150,
     state: "done",
@@ -281,7 +281,7 @@ export const confetti = (at: number, from: { x: number; y: number }, reach = 1):
 const SECOND = 1500;
 const FIRST = 2500;
 
-export const donePodium = defineClip({
+const donePodium = defineClip({
     id: "done.podium",
     still: 3900,
     state: "done",
@@ -346,7 +346,7 @@ registerProp("plaster", {
 
 const PAT = 1500;
 
-export const errorBandage = defineClip({
+const errorBandage = defineClip({
     id: "error.bandage",
     still: 2600,
     state: "error",
@@ -388,7 +388,7 @@ export const errorBandage = defineClip({
 
 const LINK = 1000;
 
-export const onlineBack = defineClip({
+const onlineBack = defineClip({
     id: "online.back",
     still: 2500,
     state: "online",
@@ -439,7 +439,7 @@ registerProp("whirl", {
     draw: () => `<path class="mascot-sky" d="M0 -13Q3 -3 13 0Q3 3 0 13Q-3 3 -13 0Q-3 -3 0 -13Z"/>`,
 });
 
-export const dizzySwirl = defineClip({
+const dizzySwirl = defineClip({
     id: "dizzy.swirl",
     still: 2000,
     state: "dizzy",
@@ -494,7 +494,7 @@ const AWAY = about(450, true);
 const PEEK = glance(2400, 700);
 const BACK = about(5000, false);
 
-export const sulkBack = defineClip({
+const sulkBack = defineClip({
     id: "sulk.back",
     still: 200,
     state: "sulk",

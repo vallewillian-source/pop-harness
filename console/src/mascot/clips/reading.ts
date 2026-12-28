@@ -35,7 +35,7 @@ for (const { at } of rows) {
 }
 counter.push([END + 60, -7], [END + 260, 0, "soft"]);
 
-export const readingGlasses = defineClip({
+const readingGlasses = defineClip({
     id: "reading.glasses",
     still: 2080,
     state: "reading",
@@ -167,7 +167,7 @@ registerProp("puff", {
 
 const PAGES = [2300, 4300];
 
-export const readingBook = defineClip({
+const readingBook = defineClip({
     id: "reading.book",
     still: 1500,
     state: "reading",
@@ -275,7 +275,7 @@ registerProp("scroll", {
 
 const SNAP = 5000;
 
-export const readingScroll = defineClip({
+const readingScroll = defineClip({
     id: "reading.scroll",
     still: 2600,
     state: "reading",

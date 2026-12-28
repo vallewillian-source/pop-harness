@@ -12,11 +12,11 @@ export type ClockClient = {
     advance: (elapsed: number) => number;
 };
 
-export const FRAME_MS = 1000 / 60;
+const FRAME_MS = 1000 / 60;
 const TIMER_FLOOR = 22;
 const LONGEST_STEP = 120;
 
-export const browserHost: FrameHost = {
+const browserHost: FrameHost = {
     now: () => performance.now(),
     frame: (run) => window.requestAnimationFrame(run),
     dropFrame: (handle) => window.cancelAnimationFrame(handle),

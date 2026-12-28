@@ -4,8 +4,8 @@ import type { SeenStore } from "./seen";
 const SHARE: { [K in Weight]: number } = { common: 6, uncommon: 1, rare: 1 };
 const MEMORY = 3;
 const TRAIL = 24;
-export const RARE_CHANCE = 0.06;
-export const NOVELTY_CHANCE = 0.25;
+const RARE_CHANCE = 0.06;
+const NOVELTY_CHANCE = 0.25;
 
 export class VariantPicker {
     constructor(

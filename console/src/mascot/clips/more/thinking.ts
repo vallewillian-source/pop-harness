@@ -20,7 +20,7 @@ registerProp("jigsaw-right", {
 const TRY = 1700;
 const LOCK = 4350;
 
-export const thinkingJigsaw = defineClip({
+const thinkingJigsaw = defineClip({
     id: "thinking.jigsaw",
     still: 5200,
     state: "thinking",
@@ -88,7 +88,7 @@ registerProp("thread", {
 const PULLS = [1500, 2500, 3500] as const;
 const YARN_X = [-70, -20, 30, 84] as const;
 
-export const thinkingYarn = defineClip({
+const thinkingYarn = defineClip({
     id: "thinking.yarn",
     still: 3300,
     state: "thinking",
@@ -157,7 +157,7 @@ const MOVE = 1500;
 const REGRET = 3000;
 const FINAL = 4600;
 
-export const thinkingChess = defineClip({
+const thinkingChess = defineClip({
     id: "thinking.chess",
     still: 2600,
     state: "thinking",
@@ -216,7 +216,7 @@ registerProp("steam", {
 const WHISTLE = 2700;
 const PUFFS = Array.from({ length: 7 }, (_, index) => WHISTLE + index * 190);
 
-export const thinkingKettle = defineClip({
+const thinkingKettle = defineClip({
     id: "thinking.kettle",
     still: 3400,
     state: "thinking",
@@ -286,7 +286,7 @@ const sign = (kind: string, id: string, at: number, x: number, out: number, lift
     },
 });
 
-export const thinkingSums = defineClip({
+const thinkingSums = defineClip({
     id: "thinking.sums",
     still: 2000,
     state: "thinking",

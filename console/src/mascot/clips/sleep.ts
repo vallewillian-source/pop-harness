@@ -37,7 +37,7 @@ const breaths = (low: number, high: number): Key[] =>
 const CAP = { x: -6, y: 10, rot: -7 } as const;
 const SNORE = { x: 13, y: 37 } as const;
 
-export const asleepNap = defineClip({
+const asleepNap = defineClip({
     id: "asleep.nap",
     still: ASLEEP_MS,
     state: "asleep",
@@ -103,7 +103,7 @@ export const asleepNap = defineClip({
 
 const POP = 330;
 
-export const wakingPop = defineClip({
+const wakingPop = defineClip({
     id: "waking.pop",
     still: 2100,
     state: "waking",

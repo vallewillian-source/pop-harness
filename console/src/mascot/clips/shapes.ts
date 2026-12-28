@@ -1,6 +1,6 @@
 import type { Key } from "../clip";
 
-export const SCRIBBLE = { width: 128, waves: 5, height: 10 } as const;
+const SCRIBBLE = { width: 128, waves: 5, height: 10 } as const;
 
 export function scribblePoint(progress: number): { x: number; y: number } {
     return {

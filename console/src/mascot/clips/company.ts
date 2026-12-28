@@ -1,7 +1,7 @@
 import { defineClip, type Key } from "../clip";
 import { hop } from "./kit";
 
-export const noticedPerk = defineClip({
+const noticedPerk = defineClip({
     id: "noticed.perk",
     still: 500,
     state: "noticed",
@@ -21,7 +21,7 @@ export const noticedPerk = defineClip({
 
 const GIGGLES = Array.from({ length: 7 }, (_, index) => 330 + index * 125);
 
-export const nudgeGiggle = defineClip({
+const nudgeGiggle = defineClip({
     id: "nudge.giggle",
     still: 600,
     state: "nudge",
@@ -49,7 +49,7 @@ export const nudgeGiggle = defineClip({
     },
 });
 
-export const helloSlide = defineClip({
+const helloSlide = defineClip({
     id: "hello.slide",
     still: 1900,
     state: "hello",

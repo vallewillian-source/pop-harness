@@ -80,7 +80,7 @@ const juggled = (id: string, seat: number, delay: number): PropUse => {
     };
 };
 
-export const thinkingBalance = defineClip({
+const thinkingBalance = defineClip({
     id: "thinking.balance",
     still: 1700,
     state: "thinking",
@@ -158,7 +158,7 @@ export const thinkingBalance = defineClip({
     props: [juggled("left", -36, 0), juggled("middle", 0, 130), juggled("right", 36, 260)],
 });
 
-export const thinkingIdea = defineClip({
+const thinkingIdea = defineClip({
     id: "thinking.idea",
     still: 4000,
     state: "thinking",
@@ -272,7 +272,7 @@ registerProp("cheek", {
 
 const CHEWS = [700, 1300, 1900, 2500, 3100];
 
-export const thinkingChew = defineClip({
+const thinkingChew = defineClip({
     id: "thinking.chew",
     state: "thinking",
     weight: "common",
@@ -361,7 +361,7 @@ registerProp("cube", {
 const TOSSES = [1500, 2700, 3900];
 const CUBE_REST = -30;
 
-export const thinkingCube = defineClip({
+const thinkingCube = defineClip({
     id: "thinking.cube",
     still: 2500,
     state: "thinking",
@@ -485,7 +485,7 @@ const FREE = 4300;
 const jamKeys = (stuck: number, swing: number): Key[] =>
     Array.from({ length: 8 }, (_, index): Key => [JAM + 90 + index * 80, stuck + (index % 2 ? -swing : swing), "sway"]);
 
-export const thinkingGears = defineClip({
+const thinkingGears = defineClip({
     id: "thinking.gears",
     still: 1800,
     state: "thinking",

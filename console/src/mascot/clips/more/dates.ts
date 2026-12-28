@@ -35,7 +35,7 @@ registerProp("bottle", {
 });
 registerProp("cork", { layer: "front", box: [-10, -14, 10, 8], draw: () => `<path class="mascot-tan" d="M-10 -8Q-10 -14 0 -14Q10 -14 10 -8L6 -4V8H-6V-4Z"/>` });
 
-export const dateNewYear = defineClip({
+const dateNewYear = defineClip({
     id: "date.new-year",
     state: "idle",
     cue: "new-year",
@@ -90,7 +90,7 @@ const SAMBA = 1300;
 const STEP = 230;
 const SAMBA_END = SAMBA + STEP * 16;
 
-export const dateCarnival = defineClip({
+const dateCarnival = defineClip({
     id: "date.carnival",
     state: "idle",
     cue: "carnival",
@@ -143,7 +143,7 @@ const KNOCKS = [1300, 1900, 2500] as const;
 const HATCH = 3050;
 const EGG_X = 0;
 
-export const dateEaster = defineClip({
+const dateEaster = defineClip({
     id: "date.easter",
     state: "idle",
     cue: "easter",
@@ -224,7 +224,7 @@ const REEL_END = REEL + REEL_TURN * 3;
 const reel = (time: number) => ((time - REEL) / REEL_TURN) * 2 * Math.PI;
 const easeIn = (time: number) => Math.min(1, (time - REEL) / 400) * Math.min(1, (REEL_END - time) / 400);
 
-export const dateJune = defineClip({
+const dateJune = defineClip({
     id: "date.june",
     state: "idle",
     cue: "june",
@@ -262,7 +262,7 @@ registerProp("thanks", {
     level: (node, value) => part(node, "heart")?.setAttribute("transform", `scale(${(1 + value * 0.22).toFixed(3)})`),
 });
 
-export const dateCustomer = defineClip({
+const dateCustomer = defineClip({
     id: "date.customer",
     state: "idle",
     cue: "customer",
@@ -329,7 +329,7 @@ const facing = (): Key[] => {
     return keys;
 };
 
-export const dateChildren = defineClip({
+const dateChildren = defineClip({
     id: "date.children",
     state: "idle",
     cue: "children",
@@ -381,7 +381,7 @@ registerProp("ghost", {
 
 const BOO = 3500;
 
-export const dateHalloween = defineClip({
+const dateHalloween = defineClip({
     id: "date.halloween",
     state: "idle",
     cue: "halloween",
@@ -436,7 +436,7 @@ registerProp("nose", { layer: "front", box: [-14, -14, 14, 14], draw: () => `<ci
 
 const NOSE = 3100;
 
-export const dateChristmas = defineClip({
+const dateChristmas = defineClip({
     id: "date.christmas",
     state: "idle",
     cue: "christmas",

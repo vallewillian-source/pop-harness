@@ -31,7 +31,7 @@ export const TOPICS = ["settings", "flow", "channel", "calendar", "numbers", "kn
 
 export type MascotTopic = (typeof TOPICS)[number];
 
-export const CUES = [
+const CUES = [
     "long",
     "risk",
     "waiting",
@@ -125,7 +125,7 @@ export type Clip = {
 };
 
 export const BLINK_MS = 190;
-export const PROP_REST = [0, 0, 0, 1, 1, 1, 0] as const;
+const PROP_REST = [0, 0, 0, 1, 1, 1, 0] as const;
 
 const MULTIPLIED = new Set<Channel>(["open", "size"]);
 const NEUTRAL: Partial<Record<Channel, number>> = { k: 1, sy: 1, sizeL: 1, sizeR: 1, open: 1, size: 1, wide: 1, veil: 1 };
@@ -145,7 +145,7 @@ function compileTrack(keys: readonly Key[], label: string): Track {
     return { times, values, eases, cursor: 1 };
 }
 
-export function sampleTrack(track: Track, time: number): number {
+function sampleTrack(track: Track, time: number): number {
     const { times, values, eases } = track;
     const last = times.length - 1;
     if (time <= (times[0] as number)) return values[0] as number;

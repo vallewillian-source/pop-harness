@@ -5,7 +5,7 @@ import { registerProp } from "../props";
 import { part, step } from "./kit";
 import { bake } from "./shapes";
 
-export const doneJump = defineClip({
+const doneJump = defineClip({
     id: "done.jump",
     still: 2200,
     state: "done",
@@ -80,7 +80,7 @@ registerProp("receipt", {
 
 const STAMP = 1130;
 
-export const doneStamp = defineClip({
+const doneStamp = defineClip({
     id: "done.stamp",
     still: 1900,
     state: "done",
@@ -140,7 +140,7 @@ const unveil = (): Key[] => {
     return keys;
 };
 
-export const doneSpin = defineClip({
+const doneSpin = defineClip({
     id: "done.spin",
     still: 2300,
     state: "done",

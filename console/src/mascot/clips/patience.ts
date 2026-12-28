@@ -21,7 +21,7 @@ registerProp("hourglass", {
 
 const PUSH = 4700;
 
-export const patienceHourglass = defineClip({
+const patienceHourglass = defineClip({
     id: "patience.hourglass",
     still: 2600,
     state: "patience",

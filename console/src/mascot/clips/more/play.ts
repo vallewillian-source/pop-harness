@@ -29,7 +29,7 @@ const CHOMPS = [2050, 3300] as const;
 const chew = (at: number, count: number): Key[] =>
     Array.from({ length: count }, (_, index): Key => [at + index * 130, index % 2 ? 0 : 5, "sway"]);
 
-export const idleCookie = defineClip({
+const idleCookie = defineClip({
     id: "idle.cookie",
     state: "idle",
     weight: "rare",
@@ -107,7 +107,7 @@ const LEAP = 4750;
 const HIDDEN = 0;
 const LOW = 0.52;
 
-export const idleHide = defineClip({
+const idleHide = defineClip({
     id: "idle.hide",
     state: "idle",
     weight: "rare",
@@ -197,7 +197,7 @@ const drop = THROWS.flatMap(([at, reach, hold]): Key[] => [
 ]);
 const YOYO_END = 5240;
 
-export const idleYoyo = defineClip({
+const idleYoyo = defineClip({
     id: "idle.yoyo",
     state: "idle",
     weight: "rare",
@@ -266,7 +266,7 @@ const hoop = {
     show: shown(300, HOOP_TO + 1550),
 } satisfies Record<string, Key[]>;
 
-export const idleHoop = defineClip({
+const idleHoop = defineClip({
     id: "idle.hoop",
     state: "idle",
     weight: "rare",
@@ -301,7 +301,7 @@ registerProp("mirror", {
         `<rect class="mascot-dark" x="-7" y="40" width="14" height="52" rx="7"/><ellipse class="mascot-shade" rx="44" ry="50"/><ellipse class="mascot-paper" rx="34" ry="40"/><path class="mascot-line-main" stroke-width="7" d="M-18 -4L-4 -22M-6 10L16 -18"/>`,
 });
 
-export const idleMirror = defineClip({
+const idleMirror = defineClip({
     id: "idle.mirror",
     state: "idle",
     weight: "rare",
@@ -350,7 +350,7 @@ registerProp("sun", {
     level: (node, value) => part(node, "rays")?.setAttribute("transform", `rotate(${value.toFixed(1)})`),
 });
 
-export const idleMorning = defineClip({
+const idleMorning = defineClip({
     id: "idle.morning",
     state: "idle",
     weight: "uncommon",
@@ -401,7 +401,7 @@ registerProp("star", {
 
 const ROCK = wave(1400, 6, 760, 5);
 
-export const idleMoon = defineClip({
+const idleMoon = defineClip({
     id: "idle.moon",
     state: "idle",
     weight: "uncommon",

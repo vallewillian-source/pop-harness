@@ -19,7 +19,7 @@ registerProp("wisp", {
 
 const SIPS = [1700, 4300] as const;
 
-export const patienceCoffee = defineClip({
+const patienceCoffee = defineClip({
     id: "patience.coffee",
     still: 1000,
     state: "patience",
@@ -95,7 +95,7 @@ const STITCH = 780;
 const STITCHES = Array.from({ length: STRIPES }, (_, index) => 700 + index * STITCH);
 const NECK = 26;
 
-export const patienceKnit = defineClip({
+const patienceKnit = defineClip({
     id: "patience.knit",
     still: 6800,
     state: "patience",
@@ -160,7 +160,7 @@ const SPIDER_TOP = -176;
 const SPIDER_K = 0.84;
 const dangle: readonly Key[] = [[500, 0], [1500, 62, "soft"], [1700, 56, "soft"], [2500, 56], [3000, 74, "soft"], [5200, 74], [5320, 78, "soft"], [6000, 0, "exit"]];
 
-export const patienceSpider = defineClip({
+const patienceSpider = defineClip({
     id: "patience.spider",
     still: 3300,
     state: "patience",
@@ -215,7 +215,7 @@ registerProp("mark", {
     draw: () => `<path class="mascot-line-ink" stroke-width="12" d="M-20 0H20"/>`,
 });
 
-export const writingStamps = defineClip({
+const writingStamps = defineClip({
     id: "writing.stamps",
     still: 3400,
     state: "writing",
@@ -275,7 +275,7 @@ const RUB = 2800;
 const REDO = 4100;
 const LINE_Y = 78;
 
-export const writingFix = defineClip({
+const writingFix = defineClip({
     id: "writing.fix",
     still: 2200,
     state: "writing",
@@ -335,7 +335,7 @@ const progress = (time: number) => {
     return u < 0.5 ? 2 * u * u : 1 - 2 * (1 - u) * (1 - u);
 };
 
-export const writingQuill = defineClip({
+const writingQuill = defineClip({
     id: "writing.quill",
     still: 3700,
     state: "writing",
@@ -392,7 +392,7 @@ const SQUEEZE = 1900;
 const FLING = 3000;
 const rows = (at: number): Key[] => [0, 1, 2, 3].flatMap((index): Key[] => [[at + index * 170, index], [at + index * 170 + 1, index + 1, "hold"]]);
 
-export const writingCrumple = defineClip({
+const writingCrumple = defineClip({
     id: "writing.crumple",
     still: 5600,
     state: "writing",

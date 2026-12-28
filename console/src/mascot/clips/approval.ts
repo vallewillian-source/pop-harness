@@ -3,7 +3,7 @@ import { defineClip, type Key } from "../clip";
 import { registerProp } from "../props";
 import { hop, step } from "./kit";
 
-export const approvalExpectant = defineClip({
+const approvalExpectant = defineClip({
     id: "approval.expectant",
     still: 1400,
     state: "approval",
@@ -74,7 +74,7 @@ registerProp("sign", {
         `<rect class="mascot-tan" x="-7" y="-92" width="14" height="92" rx="6"/><rect class="mascot-sky" x="-46" y="-170" width="92" height="92" rx="20"/><path class="mascot-line-paper" stroke-width="14" d="M-15 -138A15.5 15.5 0 1 1 5 -125Q0 -122 0 -115"/><circle class="mascot-paper" cy="-95" r="8"/>`,
 });
 
-export const approvalSign = defineClip({
+const approvalSign = defineClip({
     id: "approval.sign",
     still: 1900,
     state: "approval",
@@ -199,7 +199,7 @@ const rattle = (at: number): Key[] => [
     [at + 350, 0, "soft"],
 ];
 
-export const approvalCloche = defineClip({
+const approvalCloche = defineClip({
     id: "approval.cloche",
     still: 5200,
     state: "approval",

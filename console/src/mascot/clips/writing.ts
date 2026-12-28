@@ -77,7 +77,7 @@ const PENCIL_GAZE = lines.flatMap((line) => {
     ] as [number, number, number, number][];
 });
 
-export const writingPencil = defineClip({
+const writingPencil = defineClip({
     id: "writing.pencil",
     still: 1600,
     state: "writing",
@@ -217,7 +217,7 @@ const bricks = SHOVES.map(({ row, at, from, length }, index): PropUse => {
     };
 });
 
-export const writingShove = defineClip({
+const writingShove = defineClip({
     id: "writing.shove",
     still: 2500,
     state: "writing",
@@ -330,7 +330,7 @@ const LINES = [1100, 3500];
 const taps = LINES.flatMap((line) => TYPED.map((at) => line + at));
 const DESK = 90;
 
-export const writingTypewriter = defineClip({
+const writingTypewriter = defineClip({
     id: "writing.typewriter",
     still: 2000,
     state: "writing",
@@ -458,7 +458,7 @@ const SPEECH = [
 ];
 const HUSH = 5000;
 
-export const writingDictation = defineClip({
+const writingDictation = defineClip({
     id: "writing.dictation",
     still: 3000,
     state: "writing",

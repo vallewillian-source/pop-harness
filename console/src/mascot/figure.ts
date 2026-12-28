@@ -5,7 +5,7 @@ import type { Box } from "./props";
 const COMPACT: Box = [-116, -122, 116, 110];
 const ROOMY: Box = [-130, -146, 130, 114];
 
-export const BLEED = { top: 0.25, side: 0.25, end: 0.2, bottom: 0.2 } as const;
+const BLEED = { top: 0.25, side: 0.25, end: 0.2, bottom: 0.2 } as const;
 
 const viewOf = (size: number) => (size <= COMPACT_LIMIT ? COMPACT : ROOMY);
 

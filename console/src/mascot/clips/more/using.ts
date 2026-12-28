@@ -37,7 +37,7 @@ const tossed = (kind: string, at: number, side: number, peak: number): PropUse =
     },
 });
 
-export const usingToolbox = defineClip({
+const usingToolbox = defineClip({
     id: "using.toolbox",
     still: 4400,
     state: "using",
@@ -122,7 +122,7 @@ const trainX = (time: number) => {
     return -76 + 188 * (u * u * (3 - 2 * u));
 };
 
-export const usingTrain = defineClip({
+const usingTrain = defineClip({
     id: "using.train",
     still: 3300,
     state: "using",
@@ -195,7 +195,7 @@ const pulse = (at: number, inward: boolean, id: string): PropUse => ({
     },
 });
 
-export const usingCans = defineClip({
+const usingCans = defineClip({
     id: "using.cans",
     still: 2100,
     state: "using",
@@ -252,7 +252,7 @@ const seatsOf = (dial: number): { at: number; seat: number }[] => {
     return trace;
 };
 
-export const usingClocks = defineClip({
+const usingClocks = defineClip({
     id: "using.clocks",
     still: 4200,
     state: "using",
@@ -320,7 +320,7 @@ const MOVES = [
 ] as const;
 const FRAME_Y = -112;
 
-export const usingAbacus = defineClip({
+const usingAbacus = defineClip({
     id: "using.abacus",
     still: 2700,
     state: "using",

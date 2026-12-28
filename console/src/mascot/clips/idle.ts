@@ -15,7 +15,7 @@ export const idleAlive = defineClip({
     glances: true,
 });
 
-export const idleLookAround = defineClip({
+const idleLookAround = defineClip({
     id: "idle.look-around",
     state: "idle",
     weight: "common",
@@ -53,7 +53,7 @@ export const idleLookAround = defineClip({
     },
 });
 
-export const idleWhistle = defineClip({
+const idleWhistle = defineClip({
     id: "idle.whistle",
     state: "idle",
     weight: "uncommon",
@@ -158,7 +158,7 @@ export const idleWhistle = defineClip({
     ],
 });
 
-export const idleStretch = defineClip({
+const idleStretch = defineClip({
     id: "idle.stretch",
     state: "idle",
     weight: "common",
@@ -205,7 +205,7 @@ export const idleStretch = defineClip({
     },
 });
 
-export const idleSway = defineClip({
+const idleSway = defineClip({
     id: "idle.sway",
     state: "idle",
     weight: "common",
@@ -277,7 +277,7 @@ registerProp("clock", {
 const RING = 3300;
 const shake = Array.from({ length: 9 }, (_, index) => index);
 
-export const idleClock = defineClip({
+const idleClock = defineClip({
     id: "idle.clock",
     state: "idle",
     weight: "common",
@@ -401,7 +401,7 @@ const FLIGHT: readonly (readonly [number, number, number])[] = [
     [4200, -10, -118],
 ];
 
-export const idleFly = defineClip({
+const idleFly = defineClip({
     id: "idle.fly",
     state: "idle",
     weight: "common",

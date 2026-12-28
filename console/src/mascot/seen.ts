@@ -2,10 +2,10 @@ import type { Weight } from "./clip";
 
 export const SEEN_KEY = "poph-console.mascot-seen";
 export const NOVELTIES_PER_DAY = 3;
-export const UNCOMMON_PER_DAY = 1;
+const UNCOMMON_PER_DAY = 1;
 export const NOVELTIES_FIRST_DAY = 8;
 export const RARE_GAP_DAYS = 3;
-export const RARE_REPEAT_DAYS = 21;
+const RARE_REPEAT_DAYS = 21;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 

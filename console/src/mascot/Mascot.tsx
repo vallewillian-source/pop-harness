@@ -165,7 +165,7 @@ function LiveMascot({
                 created.request(latest.current.state);
                 created.run(true);
                 setMounted(true);
-                void warmMascot();
+                if (!reduced) void warmMascot();
             })
             .catch(() => undefined)
             .finally(() => {

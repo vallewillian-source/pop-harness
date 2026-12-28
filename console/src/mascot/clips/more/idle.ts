@@ -21,7 +21,7 @@ registerProp("spatter", {
 
 const POP = 4300;
 
-export const idleBubble = defineClip({
+const idleBubble = defineClip({
     id: "idle.bubble",
     state: "idle",
     weight: "uncommon",
@@ -94,7 +94,7 @@ const HICS = [
     [4150, 40],
 ] as const;
 
-export const idleHiccup = defineClip({
+const idleHiccup = defineClip({
     id: "idle.hiccup",
     state: "idle",
     weight: "uncommon",
@@ -146,7 +146,7 @@ registerProp("plane-behind", { layer: "back", box: [-38, -22, 42, 24], draw: () 
 registerProp("plane", { layer: "front", box: [-38, -22, 42, 24], draw: () => PLANE });
 registerProp("plane-back", { layer: "front", box: [-42, -22, 38, 24], draw: () => `<g transform="scale(-1 1)">${PLANE}</g>` });
 
-export const idlePlane = defineClip({
+const idlePlane = defineClip({
     id: "idle.plane",
     state: "idle",
     weight: "uncommon",
@@ -241,7 +241,7 @@ const TAPS = [1000, 1760, 2520] as const;
 const HEAD_K = 0.88;
 const RIDGE = 80 - 160 * HEAD_K - 21;
 
-export const idleHeader = defineClip({
+const idleHeader = defineClip({
     id: "idle.header",
     state: "idle",
     weight: "uncommon",
@@ -309,7 +309,7 @@ const AWAY = 5300;
 const flaps = (from: number, to: number, half: number): Key[] =>
     Array.from({ length: Math.floor((to - from) / half) }, (_, index): Key => [from + index * half, index % 2 ? 0.3 : 1, "sway"]);
 
-export const idleButterfly = defineClip({
+const idleButterfly = defineClip({
     id: "idle.butterfly",
     state: "idle",
     weight: "uncommon",
@@ -363,7 +363,7 @@ export const idleButterfly = defineClip({
 const DROOP = { open: 0.42, arcL: 0, arcR: 0, size: 1, sizeL: 1, sizeR: 1, mw: 17, m1: 8, m2: 8, mx: 0, my: 20 } as const;
 const JOLT = 4300;
 
-export const idleNodOff = defineClip({
+const idleNodOff = defineClip({
     id: "idle.nod-off",
     state: "idle",
     weight: "uncommon",

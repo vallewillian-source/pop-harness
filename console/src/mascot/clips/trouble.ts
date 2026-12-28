@@ -4,7 +4,7 @@ import { clamp, mix } from "../ease";
 import { registerProp } from "../props";
 import { hop, part, step } from "./kit";
 
-export const errorStumble = defineClip({
+const errorStumble = defineClip({
     id: "error.stumble",
     still: 2300,
     state: "error",
@@ -108,7 +108,7 @@ registerProp("spark", {
 
 const JOIN = 3060;
 
-export const errorCord = defineClip({
+const errorCord = defineClip({
     id: "error.cord",
     still: 1800,
     state: "error",
@@ -175,7 +175,7 @@ export const errorCord = defineClip({
     ],
 });
 
-export const errorShrink = defineClip({
+const errorShrink = defineClip({
     id: "error.shrink",
     still: 1500,
     state: "error",
@@ -248,7 +248,7 @@ registerProp("plan", {
 
 const CRUSH = 2200;
 
-export const declinedPlan = defineClip({
+const declinedPlan = defineClip({
     id: "declined.plan",
     still: 1050,
     state: "declined",
@@ -370,7 +370,7 @@ const LEAN: readonly Key[] = [
     [7500, 0, "sway"],
 ];
 
-export const offlineAntenna = defineClip({
+const offlineAntenna = defineClip({
     id: "offline.antenna",
     still: 2400,
     state: "offline",

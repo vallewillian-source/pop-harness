@@ -3,7 +3,7 @@ import { defineClip, type Key, type PropUse } from "../clip";
 import { registerProp } from "../props";
 import { step } from "./kit";
 
-export const searchingMagnifier = defineClip({
+const searchingMagnifier = defineClip({
     id: "searching.magnifier",
     still: 1600,
     state: "searching",
@@ -160,7 +160,7 @@ const SWEEP: readonly Key[] = [
     [4700, 20],
 ];
 
-export const searchingLamp = defineClip({
+const searchingLamp = defineClip({
     id: "searching.lamp",
     still: 1700,
     state: "searching",
@@ -331,7 +331,7 @@ const cards: PropUse[] = CARDS.map(({ tone, x }, index) => {
     };
 });
 
-export const searchingFiles = defineClip({
+const searchingFiles = defineClip({
     id: "searching.files",
     still: 1500,
     state: "searching",

@@ -7,7 +7,7 @@ const nod = (at: number, depth: number): Key[] => [
     [at + 420, 0, "settle"],
 ];
 
-export const listeningNod = defineClip({
+const listeningNod = defineClip({
     id: "listening.nod",
     still: 1500,
     state: "listening",
@@ -80,7 +80,7 @@ const line = (at: number): [number, number, number, number][] => [
 
 const TAPS = Array.from({ length: 12 }, (_, index) => 900 + index * 320);
 
-export const listeningTap = defineClip({
+const listeningTap = defineClip({
     id: "listening.tap",
     still: 1000,
     state: "listening",
@@ -110,7 +110,7 @@ export const listeningTap = defineClip({
     },
 });
 
-export const listeningPeek = defineClip({
+const listeningPeek = defineClip({
     id: "listening.peek",
     still: 1700,
     state: "listening",

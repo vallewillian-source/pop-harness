@@ -29,7 +29,7 @@ registerProp("wrench", {
 const TURNS = [1750, 2900, 4050];
 const TURN = 25;
 
-export const usingWrench = defineClip({
+const usingWrench = defineClip({
     id: "using.wrench",
     still: 1700,
     state: "using",
@@ -142,7 +142,7 @@ registerProp("switches", {
 const FLIPS = [1500, 2700, 3900];
 const FLIP_HEIGHT = [0, -44, -88];
 
-export const usingSwitches = defineClip({
+const usingSwitches = defineClip({
     id: "using.switches",
     still: 3400,
     state: "using",
@@ -245,7 +245,7 @@ registerProp("flow", {
     },
 });
 
-export const usingBlocks = defineClip({
+const usingBlocks = defineClip({
     id: "using.blocks",
     still: 3100,
     state: "using",
@@ -343,7 +343,7 @@ registerProp("cable-plug", {
         `<path class="mascot-line-ink" style="stroke:#59656f" stroke-width="11" d="M-32 0C-70 0 -72 56 -144 56"/><path class="mascot-line-paper" stroke="#cfd6db" style="stroke:#a9b5be" stroke-width="10" d="M0 -12H26M0 12H26"/><rect class="mascot-warm" x="-36" y="-26" width="42" height="52" rx="13"/>`,
 });
 
-export const usingPlug = defineClip({
+const usingPlug = defineClip({
     id: "using.plug",
     still: 1500,
     state: "using",
@@ -468,7 +468,7 @@ registerProp("calendar", {
 
 const TEARS = [1650, 2850];
 
-export const usingCalendar = defineClip({
+const usingCalendar = defineClip({
     id: "using.calendar",
     still: 4700,
     state: "using",
@@ -562,7 +562,7 @@ const LIFTS = [
 ] as const;
 const SINK = 5100;
 
-export const usingBars = defineClip({
+const usingBars = defineClip({
     id: "using.bars",
     still: 4500,
     state: "using",
@@ -678,7 +678,7 @@ const STOMPS = [
 ] as const;
 const PERCH = -28;
 
-export const usingShelf = defineClip({
+const usingShelf = defineClip({
     id: "using.shelf",
     still: 1700,
     state: "using",

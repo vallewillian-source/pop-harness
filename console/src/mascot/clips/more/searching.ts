@@ -13,7 +13,7 @@ registerProp("binoculars", {
 
 const FOUND = 4300;
 
-export const searchingBinoculars = defineClip({
+const searchingBinoculars = defineClip({
     id: "searching.binoculars",
     still: 1400,
     state: "searching",
@@ -71,7 +71,7 @@ registerProp("beep", {
 
 const BEEPS = [4300, 4700] as const;
 
-export const searchingRadar = defineClip({
+const searchingRadar = defineClip({
     id: "searching.radar",
     still: 4500,
     state: "searching",
@@ -143,7 +143,7 @@ registerProp("paw", {
 const PAWS = Array.from({ length: 6 }, (_, index) => ({ at: 1500 + index * 330, x: -124 + index * 48, y: index % 2 ? 94 : 82 }));
 const LIFT = 5000;
 
-export const searchingDetective = defineClip({
+const searchingDetective = defineClip({
     id: "searching.detective",
     still: 2900,
     state: "searching",
@@ -226,7 +226,7 @@ registerProp("marker", {
 
 const STROKE = 2300;
 
-export const readingMarker = defineClip({
+const readingMarker = defineClip({
     id: "reading.marker",
     still: 3300,
     state: "reading",
