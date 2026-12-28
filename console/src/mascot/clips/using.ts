@@ -1,14 +1,9 @@
 import { defineClip, type Key, type PropUse } from "../clip";
 import { clamp } from "../ease";
 import { registerProp } from "../props";
-import { fall, hop, part, step } from "./kit";
+import { fall, hop, part, step, swell } from "./kit";
 
 const FLOOR = 88;
-
-const swell = (at: number, out: number, size = 1): PropUse["move"] => ({
-    k: [[at, 0], [at + 280, size, "enter"], [out, size], [out + 280, 0, "exit"]],
-    stretch: [[at + 160, 1.16], [at + 320, 0.9, "soft"], [at + 620, 1, "settle"]],
-});
 
 registerProp("machine", {
     layer: "back",
@@ -563,7 +558,7 @@ registerProp("bar", {
 const LIFTS = [
     { at: 900, x: -82, height: 32 },
     { at: 2100, x: -4, height: 64 },
-    { at: 3300, x: 78, height: 98 },
+    { at: 3300, x: 74, height: 98 },
 ] as const;
 const SINK = 5100;
 
@@ -605,8 +600,8 @@ export const usingBars = defineClip({
             [1760, -82],
             [2080, -4, "sway"],
             [2960, -4],
-            [3280, 78, "sway"],
-            [SINK + 260, 78],
+            [3280, 73, "sway"],
+            [SINK + 260, 73],
             [5900, 0, "soft"],
         ],
         y: [

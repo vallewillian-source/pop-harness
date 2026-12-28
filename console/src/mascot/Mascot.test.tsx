@@ -126,8 +126,12 @@ describe("Mascot in the panel", () => {
             </div>,
         );
         await waitFor(() => expect(container.querySelector("circle")).toBeNull());
-        fireEvent.keyDown(container.querySelector("input") as HTMLElement, { key: "a" });
-        fireEvent.keyDown(container.querySelector("input") as HTMLElement, { key: "b" });
+        const type = (key: string) => fireEvent.keyDown(container.querySelector("input") as HTMLElement, { key });
+        await waitFor(() => {
+            type("a");
+            expect(fake.stir).toHaveBeenCalled();
+        });
+        type("b");
         expect(fake.stir).toHaveBeenCalledTimes(1);
     });
 });
