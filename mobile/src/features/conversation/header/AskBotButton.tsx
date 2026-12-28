@@ -5,7 +5,7 @@ import { createThread } from "@console/api/assistant";
 import { lastThreadByOrg } from "@console/components/assistant/threadMemory";
 import type { InboxConversation } from "@console/api/inbox";
 import { useI18n } from "../../../i18n";
-import { IconBot } from "../../../icons";
+import { MascotIcon } from "../../../icons";
 import { useSession } from "../../../session";
 import { radii, spacing, useTheme } from "../../../theme";
 import { AppText, IconButton, Toast } from "../../../ui";
@@ -75,7 +75,7 @@ export function AskBotButton({ orgId, conversation, variant = "icon" }: AskBotBu
                         opacity: busy ? 0.6 : 1,
                     })}
                 >
-                    <IconBot size={18} color={tokens.popTextSecondary} />
+                    <MascotIcon size={20} />
                     <AppText
                         variant="labelMd"
                         tone="primary"
@@ -103,7 +103,7 @@ export function AskBotButton({ orgId, conversation, variant = "icon" }: AskBotBu
                         void ask();
                     }}
                 >
-                    <IconBot size={18} />
+                    <MascotIcon size={20} />
                 </IconButton>
             )}
             {failed ? (

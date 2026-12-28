@@ -51,3 +51,33 @@ export function bodyPath(bend: number): string {
 }
 
 export const REST_BODY = bodyPath(0);
+
+export type Features = { eye: number; eyeY: number; mouth: string; stroke: number };
+
+const REGULAR: Features = {
+    eye: 9.5,
+    eyeY: -14,
+    mouth: "M-30 16C-18 40 18 40 30 16C18 40 -18 40 -30 16Z",
+    stroke: 10,
+};
+
+const SMALL: Features = {
+    eye: 12.5,
+    eyeY: -15,
+    mouth: "M-31 15C-19 41 19 41 31 15C19 41 -19 41 -31 15Z",
+    stroke: 13.5,
+};
+
+const TINY: Features = {
+    eye: 15.5,
+    eyeY: -16,
+    mouth: "M-32 15C-20 43 20 43 32 15C20 43 -20 43 -32 15Z",
+    stroke: 17,
+};
+
+export const ICON_VIEW_BOX = "-105.5 -99.5 212 212";
+
+export function iconFeatures(size: number): Features {
+    if (size <= 20) return TINY;
+    return size <= 28 ? SMALL : REGULAR;
+}

@@ -1,5 +1,5 @@
 import { useId } from "react";
-import { AMBER_BASE, AMBER_TOP, INK, REST_BODY } from "./geometry";
+import { AMBER_BASE, AMBER_TOP, ICON_VIEW_BOX, INK, REST_BODY, iconFeatures } from "./geometry";
 
 export type MascotIconProps = {
     size?: number;
@@ -7,43 +7,15 @@ export type MascotIconProps = {
     className?: string;
 };
 
-type Features = { eye: number; eyeY: number; mouth: string; stroke: number };
-
-const REGULAR: Features = {
-    eye: 9.5,
-    eyeY: -14,
-    mouth: "M-30 16C-18 40 18 40 30 16C18 40 -18 40 -30 16Z",
-    stroke: 10,
-};
-
-const SMALL: Features = {
-    eye: 12.5,
-    eyeY: -15,
-    mouth: "M-31 15C-19 41 19 41 31 15C19 41 -19 41 -31 15Z",
-    stroke: 13.5,
-};
-
-const TINY: Features = {
-    eye: 15.5,
-    eyeY: -16,
-    mouth: "M-32 15C-20 43 20 43 32 15C20 43 -20 43 -32 15Z",
-    stroke: 17,
-};
-
-function featuresFor(size: number): Features {
-    if (size <= 20) return TINY;
-    return size <= 28 ? SMALL : REGULAR;
-}
-
 export function MascotIcon({ size = 24, label, className }: MascotIconProps) {
     const paint = useId();
-    const { eye, eyeY, mouth, stroke } = featuresFor(size);
+    const { eye, eyeY, mouth, stroke } = iconFeatures(size);
     return (
         <svg
             className={className}
             width={size}
             height={size}
-            viewBox="-105.5 -99.5 212 212"
+            viewBox={ICON_VIEW_BOX}
             focusable="false"
             {...(label === undefined ? { "aria-hidden": true } : { role: "img", "aria-label": label })}
         >
