@@ -5,6 +5,7 @@ export type PropShape = {
     draw: (detailed: boolean) => string;
     under?: (detailed: boolean) => string;
     level?: (node: SVGGElement, value: number) => void;
+    leave?: "toss" | "fade";
     lens?: { radius: number; zoom: number };
 };
 

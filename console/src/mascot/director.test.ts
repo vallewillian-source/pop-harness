@@ -1,0 +1,149 @@
+import { describe, expect, it } from "vitest";
+import { STATES, defineClip, type Clip, type MascotState } from "./clip";
+import { ACT_GAP_MS, Director, MIN_SWAP_MS, type Stage } from "./director";
+import { createSeenStore, type SeenStore } from "./seen";
+import { memoryStorage, seeded } from "./testing";
+
+const make = (id: string, state: MascotState, extra: Partial<Parameters<typeof defineClip>[0]> = {}): Clip =>
+    defineClip({ id, state, weight: "common", duration: 3000, ...extra });
+
+const CLIPS: Clip[] = [
+    make("idle.base", "idle", { role: "base", loop: [0, 3000] }),
+    make("idle.a", "idle"),
+    make("idle.b", "idle"),
+    ...STATES.filter((state) => state !== "idle").flatMap((state) => [
+        make(`${state}.a`, state, state === "done" || state === "error" ? {} : { loop: [500, 2500] }),
+        make(`${state}.b`, state, state === "done" || state === "error" ? {} : { loop: [500, 2500] }),
+    ]),
+];
+
+function setup(options: { seed?: number; clips?: Clip[]; seen?: SeenStore } = {}) {
+    const clips = options.clips ?? CLIPS;
+    const swaps: { id: string; at: number }[] = [];
+    let time = 0;
+    let finishing = false;
+    const stage: Stage & { clip: Clip | null; time: number } = {
+        clip: null,
+        time: 0,
+        get ended() {
+            return this.clip !== null && this.time >= this.clip.duration;
+        },
+        get looping() {
+            return this.clip?.loop != null && !finishing;
+        },
+        play(clip) {
+            this.clip = clip;
+            this.time = 0;
+            finishing = false;
+        },
+        finish() {
+            finishing = true;
+        },
+    };
+    const director = new Director({
+        stage,
+        clips: (state) => clips.filter((clip) => clip.state === state),
+        seen: options.seen ?? createSeenStore({ storage: memoryStorage(), today: () => "day" }),
+        random: seeded(options.seed ?? 11),
+        onSwap: (clip) => swaps.push({ id: clip.id, at: time }),
+    });
+    const run = (ms: number, step = 1000 / 60) => {
+        for (let left = ms; left > 0; left -= step) {
+            time += step;
+            stage.time += step;
+            const loop = stage.clip?.loop;
+            if (loop != null && !finishing && stage.time >= loop[1]) stage.time -= loop[1] - loop[0];
+            director.advance(step);
+        }
+    };
+    const shortest = () =>
+        swaps.slice(1).reduce((low, swap, index) => Math.min(low, swap.at - (swaps[index]?.at ?? 0)), Infinity);
+    return { director, stage, swaps, run, shortest };
+}
+
+describe("Director", () => {
+    it("never swaps clips twice within a second, even under a storm of states", () => {
+        const { director, run, shortest, swaps } = setup();
+        const random = seeded(3);
+        for (let round = 0; round < 1500; round += 1) {
+            director.request(STATES[Math.floor(random() * STATES.length)] as MascotState);
+            run(20 + random() * 420);
+        }
+        expect(swaps.length).toBeGreaterThan(100);
+        expect(shortest()).toBeGreaterThanOrEqual(MIN_SWAP_MS);
+    });
+
+    it("keeps only the latest state that arrives inside the interval", () => {
+        const { director, run, swaps } = setup();
+        run(1200);
+        director.request("thinking");
+        run(100);
+        director.request("searching");
+        run(100);
+        director.request("reading");
+        run(300);
+        director.request("writing");
+        run(1500);
+        expect(swaps.map((swap) => swap.id.split(".")[0])).toEqual(["idle", "thinking", "writing"]);
+    });
+
+    it("ignores a state that appears and disappears inside the interval", () => {
+        const { director, run, swaps } = setup();
+        run(1200);
+        director.request("thinking");
+        run(50);
+        director.request("searching");
+        run(200);
+        director.request("thinking");
+        run(2500);
+        expect(swaps.map((swap) => swap.id.split(".")[0])).toEqual(["idle", "thinking"]);
+    });
+
+    it("plays a finished moment to the end before going back to idle", () => {
+        const { director, run, swaps, stage } = setup();
+        run(1200);
+        director.request("done");
+        director.request("idle");
+        run(200);
+        expect(stage.clip?.state).toBe("done");
+        run(3200);
+        expect(swaps[swaps.length - 1]?.id).toBe("idle.base");
+        expect(director.state).toBe("idle");
+    });
+
+    it("spaces idle actions between 8 and 20 seconds with irregular gaps", () => {
+        const { run, swaps } = setup();
+        run(240000, 40);
+        const gaps = swaps
+            .map((swap, index) => ({ swap, before: swaps[index - 1] }))
+            .filter(({ swap, before }) => before?.id === "idle.base" && swap.id !== "idle.base")
+            .map(({ swap, before }) => swap.at - (before?.at ?? 0));
+        expect(gaps.length).toBeGreaterThan(8);
+        for (const gap of gaps) {
+            expect(gap).toBeGreaterThanOrEqual(ACT_GAP_MS[0]);
+            expect(gap).toBeLessThanOrEqual(ACT_GAP_MS[1] + 50);
+        }
+        expect(new Set(gaps.map((gap) => Math.round(gap / 250))).size).toBeGreaterThan(5);
+    });
+
+    it("changes variant when a working state lasts", () => {
+        const { director, run, swaps } = setup();
+        director.request("thinking");
+        run(45000, 30);
+        const played = swaps.map((swap) => swap.id).filter((id) => id.startsWith("thinking"));
+        expect(played.length).toBeGreaterThan(2);
+        for (let index = 1; index < played.length; index += 1) expect(played[index]).not.toBe(played[index - 1]);
+    });
+
+    it("waits for the clips of a state to load and keeps the current one meanwhile", () => {
+        const clips = CLIPS.filter((clip) => clip.state !== "searching");
+        const { director, run, swaps } = setup({ clips });
+        run(1200);
+        director.request("searching");
+        run(3000);
+        expect(swaps.every((swap) => swap.id.startsWith("idle"))).toBe(true);
+        clips.push(make("searching.late", "searching"));
+        run(100);
+        expect(swaps[swaps.length - 1]?.id).toBe("searching.late");
+    });
+});

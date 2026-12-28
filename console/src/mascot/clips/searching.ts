@@ -11,7 +11,7 @@ export const searchingMagnifier = defineClip({
     faces: [
         [60, "calm", 200],
         [700, "think", 240],
-        [1500, "serious", 220],
+        [1460, "serious", 220],
         [4300, "doubt", 240],
         [5600, "notice", 200],
         [6250, "calm", 240],

@@ -8,9 +8,15 @@ const COUNT = CHANNELS.length;
 const PROP_COUNT = PROP_CHANNELS.length;
 const SUBSTEP = 1 / 240;
 const INERTIA_MS = 720;
-const LEAVE_MS = 340;
-const BREATH_MS = 3400;
-const BREATH_STEP = 1000 / 12;
+const LEAVE_MS = 400;
+const FADE_MS = 170;
+const GRAVITY = 0.0019;
+const BREATH_MS = 5400;
+const BREATH_SPAN = 2900;
+const BREATH_TRAVEL = 0.0035;
+const BREATH_PIXELS = 0.17;
+const SLOW_FRAME_MS = 1000 / 30;
+const FAST_PIXELS = 0.06;
 
 const HALF_LIFE = CHANNELS.map((_, slot) => {
     if (slot === C.dx || slot === C.dy) return 26;
@@ -43,7 +49,6 @@ type LiveProp = {
 export type PlayerOptions = {
     random?: () => number;
     breathes?: boolean;
-    size?: number;
 };
 
 export class Player {
@@ -53,6 +58,7 @@ export class Player {
     readonly pose: PoseBuffer = restPose();
     private readonly random: () => number;
     private readonly breathes: boolean;
+    private readonly breathStep: number;
     private readonly raw: PoseBuffer = restPose();
     private readonly beforeRaw: PoseBuffer = restPose();
     private readonly speed = new Float64Array(COUNT);
@@ -81,6 +87,7 @@ export class Player {
     ) {
         this.random = options.random ?? Math.random;
         this.breathes = options.breathes ?? true;
+        this.breathStep = clamp(BREATH_PIXELS / (BREATH_TRAVEL * rig.pixels), 50, 280);
         this.render(0);
     }
 
@@ -128,7 +135,7 @@ export class Player {
             if (prop.leaving >= 0) {
                 kept.push(prop);
             } else if ((prop.now[5] as number) * (prop.now[3] as number) > 0.02) {
-                prop.leaving = 0;
+                this.release(prop);
                 kept.push(prop);
             } else {
                 prop.view.remove();
@@ -185,6 +192,17 @@ export class Player {
         this.rig.destroy();
     }
 
+    private release(prop: LiveProp): void {
+        const [x, y] = [prop.now[0] as number, prop.now[1] as number];
+        const onFace = prop.spec.anchor === "face";
+        const side = Math.abs(x) < 14 ? (onFace ? 0.35 : 1.15) : Math.sign(x);
+        prop.leaving = 0;
+        prop.offset[3] = prop.now[3] as number;
+        prop.speed[0] = clamp(prop.speed[0] as number, -0.15, 0.15) + side * (onFace ? 0.36 : 0.2);
+        prop.speed[1] = clamp(prop.speed[1] as number, -0.15, 0.1) - (onFace ? 0.62 : y > 60 ? 0.2 : 0.42);
+        prop.speed[2] = side * 0.22;
+    }
+
     private mount(spec: CompiledProp): LiveProp {
         const live: LiveProp = {
             spec,
@@ -211,13 +229,13 @@ export class Player {
             const near = clip.blinks.some((at) => Math.abs(at - this.time) < 700);
             if (!closed && !near) this.blinkStart = this.blinkAt;
             const double = !closed && this.random() < 0.16;
-            this.blinkAt = now + (double ? 290 : 2100 + this.random() * 3900);
+            this.blinkAt = now + (double ? 290 : 2300 + this.random() * 4200);
         }
         if (clip.source.glances === true) {
             if (now >= this.glanceBack) {
                 this.moveGlance(0, 0, now);
                 this.glanceBack = Infinity;
-                this.glanceAt = now + 2600 + this.random() * 4200;
+                this.glanceAt = now + 3200 + this.random() * 5600;
             } else if (now >= this.glanceAt && this.glanceBack === Infinity) {
                 const side = this.random() < 0.5 ? -1 : 1;
                 this.moveGlance(side * (5 + this.random() * 8), -4 + this.random() * 9, now);
@@ -315,8 +333,8 @@ export class Player {
         this.lead.x = clamp((gazeX - this.faceX.value) * 0.55, -7, 7);
         this.lead.y = clamp((gazeY - this.faceY.value) * 0.55, -6, 6);
         pose[C.tail] = this.tail.value;
-        const phase = (this.clock % BREATH_MS) / BREATH_MS;
-        const breath = this.breathes ? 0.013 * Math.sin(phase * 2 * Math.PI) : 0;
+        const phase = (this.clock % BREATH_MS) / BREATH_SPAN;
+        const breath = this.breathes && phase < 1 ? 0.019 * Math.sin(phase * Math.PI) ** 2 : 0;
         pose[C.sy] = (raw[C.sy] as number) * this.pull.value * (1 + breath);
         pose[C.open] = (raw[C.open] as number) * (clip === null ? 1 : this.blinkAmount(clip));
 
@@ -362,13 +380,16 @@ export class Player {
                     gone = true;
                     continue;
                 }
-                const u = prop.leaving / LEAVE_MS;
-                prop.speed[1] = (prop.speed[1] as number) + elapsed * 0.0011;
-                now[0] = (now[0] as number) + clamp(prop.speed[0] as number, -0.3, 0.3) * elapsed;
-                now[1] = (now[1] as number) + clamp(prop.speed[1] as number, -0.3, 0.6) * elapsed;
-                now[2] = (now[2] as number) + elapsed * 0.05;
-                now[3] = (now[3] as number) * (1 - u * u * 0.32);
-                now[5] = Math.min(now[5] as number, 1 - u * u * u);
+                if (prop.view.shape.leave === "fade") {
+                    now[5] = Math.min(now[5] as number, 1 - prop.leaving / FADE_MS);
+                } else {
+                    prop.speed[1] = (prop.speed[1] as number) + elapsed * GRAVITY;
+                    now[0] = (now[0] as number) + (prop.speed[0] as number) * elapsed;
+                    now[1] = (now[1] as number) + (prop.speed[1] as number) * elapsed;
+                    now[2] = (now[2] as number) + (prop.speed[2] as number) * elapsed;
+                    const shrink = clamp((prop.leaving - LEAVE_MS * 0.5) / (LEAVE_MS * 0.5));
+                    now[3] = (prop.offset[3] as number) * (1 - shrink * shrink);
+                }
             }
 
             let ax = 0;
@@ -449,17 +470,21 @@ export class Player {
         tailTarget: number,
     ): number {
         if (clip === null) return Infinity;
+        const blinking =
+            this.clock - this.blinkStart < BLINK_MS + 20 ||
+            clip.blinks.some((at) => this.time >= at && this.time < at + BLINK_MS + 20);
+        if (blinking) return this.pace() > FAST_PIXELS || this.rig.pixels > 0.35 ? 0 : SLOW_FRAME_MS - 1;
+        const live = this.pace() > FAST_PIXELS ? 0 : SLOW_FRAME_MS;
         if (
             moving ||
             this.sinceSwap < INERTIA_MS ||
-            this.clock - this.blinkStart < BLINK_MS + 20 ||
             this.clock - this.glance.start < 190 ||
-            Math.abs(this.faceX.value - gazeX) + Math.abs(this.faceY.value - gazeY) > 0.06 ||
-            Math.abs(this.tail.value - tailTarget) > 0.15 ||
-            Math.abs(this.tail.speed) > 3 ||
+            Math.abs(this.faceX.value - gazeX) + Math.abs(this.faceY.value - gazeY) > 0.25 ||
+            Math.abs(this.tail.value - tailTarget) > 0.5 ||
+            Math.abs(this.tail.speed) > 8 ||
             Math.abs(this.pull.value - 1) > 0.001
         ) {
-            return 0;
+            return this.soon(live, clip);
         }
         const time = this.time;
         let need = this.ended ? Infinity : clip.duration - time;
@@ -470,7 +495,7 @@ export class Player {
             return loop[1] - time + at - loop[0];
         };
         for (const [from, to] of clip.motion) {
-            if (time >= from - 1 && time <= to + 1) return 0;
+            if (time >= from - 1 && time <= to + 1) return this.soon(live, clip);
             need = Math.min(need, until(from));
         }
         if (loop !== null) need = Math.min(need, Math.max(1, loop[1] - time));
@@ -478,7 +503,54 @@ export class Player {
         if (clip.source.glances === true) {
             need = Math.min(need, Math.min(this.glanceAt < this.clock ? Infinity : this.glanceAt, this.glanceBack) - this.clock);
         }
-        if (this.breathes) need = Math.min(need, BREATH_STEP);
+        if (this.breathes) {
+            const phase = this.clock % BREATH_MS;
+            need = Math.min(need, phase < BREATH_SPAN + this.breathStep ? this.breathStep : BREATH_MS - phase);
+        }
         return Math.max(0, need);
+    }
+
+    private soon(wait: number, clip: Clip): number {
+        if (wait === 0) return 0;
+        const until = clip.source.autoBlink === false ? wait : Math.min(wait, Math.max(0, this.blinkAt - this.clock));
+        return Math.min(until, this.untilBurst(clip));
+    }
+
+    private untilBurst(clip: Clip): number {
+        let soonest = SLOW_FRAME_MS;
+        for (const [from] of clip.motion) {
+            const ahead = from - this.time;
+            if (ahead > 0 && ahead < soonest) soonest = ahead;
+        }
+        return soonest;
+    }
+
+    private pace(): number {
+        const v = this.speed;
+        const of = (slot: number) => Math.abs(v[slot] as number);
+        let travel =
+            of(C.x) +
+            of(C.y) +
+            of(C.rot) * 2 +
+            of(C.skew) * 2 +
+            (of(C.sy) + of(C.k)) * 150 +
+            of(C.mw) +
+            of(C.m1) * 0.7 +
+            of(C.m2) * 0.7 +
+            (of(C.arcL) + of(C.arcR)) * 16 +
+            of(C.size) * 12 +
+            (Math.abs(this.faceX.speed) + Math.abs(this.faceY.speed) + Math.abs(this.tail.speed) * 0.6) / 1000;
+        for (const prop of this.props) {
+            if ((prop.now[5] as number) < 0.05 || (prop.now[3] as number) < 0.02) continue;
+            const s = prop.speed;
+            const own =
+                Math.max(Math.abs(s[0] as number), Math.abs(s[1] as number) * 0.7) +
+                Math.abs(s[2] as number) * 0.9 +
+                (Math.abs(s[3] as number) + Math.abs(s[4] as number)) * 40;
+            const carried =
+                (Math.abs(prop.anchorX.speed) + Math.abs(prop.anchorY.speed) + Math.abs(prop.anchorRot.speed) * 0.7) / 1000;
+            travel = Math.max(travel, own + carried);
+        }
+        return travel * this.rig.pixels;
     }
 }

@@ -199,7 +199,7 @@ export const writingRhythm = defineClip({
     state: "writing",
     weight: "common",
     duration: START + 4 * ROW + 700,
-    loop: [START + 2 * ROW - 40, START + 4 * ROW - 40],
+    loop: [START + ROW - 40, START + 3 * ROW - 40],
     faces: [
         [80, "calm", 260],
         [START + 4 * BEAT, "bright", 180],
@@ -249,16 +249,19 @@ export const writingRhythm = defineClip({
             }),
             [START + 4 * ROW + 500, 0, "settle"],
         ],
-        sy: beats.flatMap((beat): Key[] => {
-            const at = START + beat * BEAT;
-            const deep = beat % 5 === 4 ? 0.88 : 0.945;
-            return [
-                [at - 90, 1],
-                [at - 10, deep, "soft"],
-                [at + 130, 1.03, "enter"],
-                [at + 270, 0.965, "soft"],
-            ];
-        }),
+        sy: [
+            ...beats.flatMap((beat): Key[] => {
+                const at = START + beat * BEAT;
+                const deep = beat % 5 === 4 ? 0.88 : 0.945;
+                return [
+                    [at - 90, 1],
+                    [at - 10, deep, "soft"],
+                    [at + 130, 1.03, "enter"],
+                    [at + 270, 0.965, "soft"],
+                ];
+            }),
+            [START + 4 * ROW + 300, 1, "settle"],
+        ],
     },
     props: [...rowWords(0), ...rowWords(1)],
 });

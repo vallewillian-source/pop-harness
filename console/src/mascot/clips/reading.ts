@@ -104,7 +104,7 @@ export const readingGlasses = defineClip({
             move: {
                 x: [[60, 0], ...counter],
                 y: [
-                    [60, -150],
+                    [260, -132],
                     [700, 1, "fall"],
                     [840, -11, "rise"],
                     [980, 6, "fall"],
@@ -116,7 +116,7 @@ export const readingGlasses = defineClip({
                     [END + 960, -118, "soft"],
                 ],
                 rot: [
-                    [60, -26],
+                    [260, -26],
                     [700, 5, "soft"],
                     [980, 11, "soft"],
                     [1360, 11],
@@ -126,8 +126,8 @@ export const readingGlasses = defineClip({
                     [END + 960, 34, "soft"],
                 ],
                 k: [
-                    [60, 0],
-                    [300, 1, "enter"],
+                    [260, 0],
+                    [440, 1, "enter"],
                     [END + 640, 1],
                     [END + 960, 0, "exit"],
                 ],

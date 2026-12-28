@@ -50,6 +50,7 @@ type Track = {
     times: Float64Array;
     values: Float64Array;
     eases: Ease[];
+    cursor: number;
 };
 
 type FaceStep = { time: number; duration: number; values: readonly (readonly [number, number])[] };
@@ -97,7 +98,7 @@ function compileTrack(keys: readonly Key[], label: string): Track {
         values[index] = value;
         eases.push(EASES[ease ?? "soft"]);
     });
-    return { times, values, eases };
+    return { times, values, eases, cursor: 1 };
 }
 
 export function sampleTrack(track: Track, time: number): number {
@@ -105,8 +106,10 @@ export function sampleTrack(track: Track, time: number): number {
     const last = times.length - 1;
     if (time <= (times[0] as number)) return values[0] as number;
     if (time >= (times[last] as number)) return values[last] as number;
-    let index = 1;
+    let index = track.cursor;
+    if ((times[index - 1] as number) > time) index = 1;
     while ((times[index] as number) < time) index += 1;
+    track.cursor = index;
     const from = times[index - 1] as number;
     const span = (times[index] as number) - from;
     return mix(

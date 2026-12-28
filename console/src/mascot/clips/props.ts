@@ -24,7 +24,7 @@ registerProp("dot", {
 registerProp("bulb", {
     layer: "front",
     draw: (detailed) =>
-        `<g data-part="rays" opacity="0"><path class="mascot-line-lit" stroke-width="6" d="M-38 -26L-49 -30M-27 -51L-34 -61M0 -61V-73M27 -51L34 -61M38 -26L49 -30"/></g><path class="mascot-main" d="M-26 -27A26 26 0 1 1 26 -27C26 -14 13 -9 12 2H-12C-13 -9 -26 -14 -26 -27Z"/><path data-part="lit" opacity="0" class="mascot-lit" d="M-26 -27A26 26 0 1 1 26 -27C26 -14 13 -9 12 2H-12C-13 -9 -26 -14 -26 -27Z"/>${detailed ? `<path data-part="wire" fill="none" stroke="#6a7680" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" d="M-7 0L-10 -21L0 -14L10 -21L7 0"/>` : ""}<rect class="mascot-shade" x="-12" y="4" width="24" height="7" rx="3.5"/><rect class="mascot-shade" x="-9" y="13" width="18" height="7" rx="3.5"/>`,
+        `<g data-part="rays" opacity="0"><path class="mascot-line-lit" stroke-width="6" d="M-38 -26L-49 -30M-27 -51L-34 -61M0 -61V-73M27 -51L34 -61M38 -26L49 -30"/></g><path class="mascot-glass" d="M-26 -27A26 26 0 1 1 26 -27C26 -14 13 -9 12 2H-12C-13 -9 -26 -14 -26 -27Z"/><path data-part="lit" opacity="0" class="mascot-lit" d="M-26 -27A26 26 0 1 1 26 -27C26 -14 13 -9 12 2H-12C-13 -9 -26 -14 -26 -27Z"/>${detailed ? `<path data-part="wire" fill="none" stroke="#6a7680" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" d="M-7 0L-10 -21L0 -14L10 -21L7 0"/>` : ""}<rect class="mascot-shade" x="-12" y="4" width="24" height="7" rx="3.5"/><rect class="mascot-shade" x="-9" y="13" width="18" height="7" rx="3.5"/>`,
     level: (node, value) => {
         part(node, "lit")?.setAttribute("opacity", String(clamp(value)));
         part(node, "wire")?.setAttribute("stroke", value > 0.5 ? "#c98508" : "#6a7680");
@@ -43,6 +43,7 @@ registerProp("pencil", {
 
 registerProp("scribble", {
     layer: "front",
+    leave: "fade",
     draw: () =>
         `<path data-part="stroke" class="mascot-line-main" stroke-width="7" pathLength="100" stroke-dasharray="0 200" d="${scribblePath()}"/>`,
     level: (node, value) => {
@@ -55,6 +56,7 @@ registerProp("scribble", {
 
 registerProp("word", {
     layer: "front",
+    leave: "fade",
     draw: (detailed) =>
         `<path data-part="bar" class="mascot-line-main" stroke-width="${detailed ? 10 : 13}" d="M0 0h.01"/>`,
     level: (node, value) => part(node, "bar")?.setAttribute("d", `M0 0h${Math.max(0.01, value).toFixed(1)}`),
@@ -62,10 +64,10 @@ registerProp("word", {
 
 registerProp("magnifier", {
     layer: "front",
-    lens: { radius: 37, zoom: 0.95 },
+    lens: { radius: 37, zoom: 0.85 },
     under: () => `<circle class="mascot-lens" r="35"/>`,
     draw: (detailed) =>
-        `<g transform="rotate(-40)"><rect class="mascot-shade" x="-5.5" y="38" width="11" height="17"/><rect class="mascot-dark" x="-9" y="50" width="18" height="46" rx="8"/>${detailed ? `<rect class="mascot-shade" x="-9" y="55" width="18" height="5"/>` : ""}</g><circle r="37" fill="none" class="mascot-line-dark" stroke-width="13"/><circle r="37" fill="none" class="mascot-line-main" stroke-width="7.5"/>${detailed ? `<path fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" d="M-25 -8A26 26 0 0 1 -11 -23.5"/>` : ""}`,
+        `<g transform="rotate(-40)"><rect class="mascot-shade" x="-5.5" y="38" width="11" height="17"/><rect class="mascot-dark" x="-9" y="50" width="18" height="46" rx="8"/>${detailed ? `<rect class="mascot-shade" x="-9" y="55" width="18" height="5"/>` : ""}</g><circle r="37" class="mascot-line-dark" stroke-width="13"/><circle r="37" class="mascot-line-ring" stroke-width="7.5"/>${detailed ? `<path fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" d="M-25 -8A26 26 0 0 1 -11 -23.5"/>` : ""}`,
 });
 
 const FRAME = "M-59 0a25 25 0 1 0 50 0a25 25 0 1 0 -50 0M9 0a25 25 0 1 0 50 0a25 25 0 1 0 -50 0M-9.5 -4Q0 -11 9.5 -4";
@@ -74,7 +76,7 @@ registerProp("glasses", {
     layer: "front",
     under: () => `<circle class="mascot-lens" cx="-34" r="25"/><circle class="mascot-lens" cx="34" r="25"/>`,
     draw: (detailed) =>
-        `<path class="mascot-line-dark" stroke-width="${detailed ? 10 : 11}" d="${FRAME}"/><path class="mascot-line-main" stroke-width="${detailed ? 4 : 3.4}" d="${FRAME}"/>`,
+        `<path class="mascot-line-dark" stroke-width="${detailed ? 10 : 11}" d="${FRAME}"/><path class="mascot-line-ring" stroke-width="${detailed ? 4 : 3.4}" d="${FRAME}"/>`,
 });
 
 registerProp("drop", {

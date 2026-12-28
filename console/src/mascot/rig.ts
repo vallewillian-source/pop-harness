@@ -85,6 +85,7 @@ export class PropView {
 
 export class Rig {
     readonly detailed: boolean;
+    readonly pixels: number;
     readonly matrix: Matrix = [1, 0, 0, 1, 0, 0];
     private readonly features: number;
     private readonly layers: { back: SVGGElement; under: SVGGElement; front: SVGGElement };
@@ -97,6 +98,7 @@ export class Rig {
     private readonly ground: Cell;
     private readonly groundShow: Cell;
     private bend = 0;
+    private readonly bendStep: number;
 
     constructor(
         readonly svg: SVGSVGElement,
@@ -106,7 +108,9 @@ export class Rig {
         const gradient = `mascot-amber-${serial}`;
         this.detailed = size > COMPACT_LIMIT;
         this.features = featureScale(size);
+        this.pixels = size / Number(viewBoxFor(size).split(" ")[2]);
         svg.setAttribute("viewBox", viewBoxFor(size));
+        this.bendStep = 0.12 / this.pixels;
         const defs = make("defs", {}, svg);
         const paint = make(
             "linearGradient",
@@ -169,7 +173,7 @@ export class Rig {
         const head = `matrix(${r4(m[0])} ${r4(m[1])} ${r4(m[2])} ${r4(m[3])} `;
         this.body.set(`${head}${r2(m[4])} ${r2(m[5])})`);
         const bend = r2(pose[C.tail] as number);
-        if (Math.abs(bend - this.bend) > 0.08 || (bend === 0 && this.bend !== 0)) {
+        if (Math.abs(bend - this.bend) > this.bendStep || (bend === 0 && this.bend !== 0)) {
             this.bend = bend;
             this.shape.set(bodyPath(bend));
         }

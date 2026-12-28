@@ -13,7 +13,7 @@ export type ClockClient = {
 };
 
 export const FRAME_MS = 1000 / 60;
-const TIMER_FLOOR = 40;
+const TIMER_FLOOR = 22;
 const LONGEST_STEP = 120;
 
 export const browserHost: FrameHost = {

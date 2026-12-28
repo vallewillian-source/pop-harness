@@ -3,9 +3,11 @@
     --mascot-shade: #84909a;
     --mascot-paper: #eef1f4;
     --mascot-dark: #2f363c;
+    --mascot-glass: #c3ccd2;
     display: inline-flex;
     flex: none;
     line-height: 0;
+    contain: layout style;
 }
 
 [data-theme="light"] .mascot {
@@ -13,6 +15,7 @@
     --mascot-shade: #3a4148;
     --mascot-paper: #fbfcfd;
     --mascot-dark: #23282d;
+    --mascot-glass: #98a4ae;
 }
 
 .mascot svg {
@@ -36,11 +39,16 @@
     fill: var(--mascot-paper);
 }
 
+.mascot-glass {
+    fill: var(--mascot-glass);
+}
+
 .mascot-dark {
     fill: var(--mascot-dark);
 }
 
 .mascot-line-main,
+.mascot-line-ring,
 .mascot-line-shade,
 .mascot-line-dark,
 .mascot-line-lit {
@@ -51,6 +59,10 @@
 
 .mascot-line-main {
     stroke: var(--mascot-main);
+}
+
+.mascot-line-ring {
+    stroke: #dde3e8;
 }
 
 .mascot-line-shade {
