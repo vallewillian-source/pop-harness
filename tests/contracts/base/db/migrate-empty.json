@@ -180,11 +180,15 @@
       {
         "nome": "0046_message_replies",
         "versao": 46
+      },
+      {
+        "nome": "0047_document_templates",
+        "versao": 47
       }
     ],
     "banco": "harness.db",
     "caminho": "data/harness.db",
-    "version_after": 46,
+    "version_after": 47,
     "version_before": 0
   },
   "ja_estava_em_dia": false,

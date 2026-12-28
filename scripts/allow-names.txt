@@ -319,6 +319,7 @@ name	AssistantThreadData	published openapi schema: AssistantThreadData
 name	AssistantTrayApproveData	published openapi schema: AssistantTrayApproveData
 name	AssistantTrayItemData	published openapi schema: AssistantTrayItemData
 name	AssistantUiResultData	published openapi schema: AssistantUiResultData
+name	attachment_id	published column: attachment_id
 name	attachment_ids	published json field: attachment_ids
 name	attachments	published table: attachments
 name	attachments_json	published column: attachments_json
@@ -421,9 +422,11 @@ name	closes_service	published json field: closes_service
 name	cluster	published route: cluster
 name	cluster_map_fingerprint	published json field: cluster_map_fingerprint
 name	code	published json field: code
+name	code_hash	published column: code_hash
 name	column	published json field: column
 name	command	published plugin protocol: command
 name	completed_at	published column: completed_at
+name	component_id	published column: component_id
 name	concurrency	published toml key: concurrency
 name	conditions	published column: conditions
 name	config	published route: config
@@ -579,6 +582,8 @@ name	dispatch_interval_ms	published toml key: dispatch_interval_ms
 name	display_name	published column: display_name
 name	doctor	published cli command: doctor
 name	document	published json field: document
+name	document_links	published table: document_links
+name	document_templates	published table: document_templates
 name	download_attempts	published column: download_attempts
 name	download_hosts	published toml key: download_hosts
 name	download_next_attempt_at	published column: download_next_attempt_at
@@ -650,7 +655,9 @@ name	False	flow language word, frozen by P6
 name	fetched_at	published column: fetched_at
 name	field	flow language word, frozen by P6
 name	fields	published json field: fields
+name	fields_json	published column: fields_json
 name	file	published json field: file
+name	file_id	published column: file_id
 name	file_in	published plugin protocol: file_in
 name	file_library	published table: file_library
 name	file_name	published column: file_name
@@ -678,6 +685,7 @@ name	flow_ids	published json field: flow_ids
 name	flow_publications_publish	published operation id: flow_publications_publish
 name	flow_publications_receipt	published operation id: flow_publications_receipt
 name	flow_publications_status	published operation id: flow_publications_status
+name	flow_revision_documents	published table: flow_revision_documents
 name	flow_revisions	published table: flow_revisions
 name	FlowLowering	published openapi schema: FlowLowering
 name	FlowLoweringData	published openapi schema: FlowLoweringData
@@ -885,6 +893,7 @@ name	ix_conversations_peer	published index: ix_conversations_peer
 name	ix_conversations_status	published index: ix_conversations_status
 name	ix_conversations_updated	published index: ix_conversations_updated
 name	ix_department_invites_actor	published index: ix_department_invites_actor
+name	ix_document_links_expires	published index: ix_document_links_expires
 name	ix_file_library_agent	published index: ix_file_library_agent
 name	ix_flow_effects_org	published index: ix_flow_effects_org
 name	ix_flow_effects_queue	published index: ix_flow_effects_queue
@@ -894,6 +903,7 @@ name	ix_flow_executions_flow_started	published index: ix_flow_executions_flow_st
 name	ix_flow_executions_flow_status_started	published index: ix_flow_executions_flow_status_started
 name	ix_flow_executions_org_status_current_node	published index: ix_flow_executions_org_status_current_node
 name	ix_flow_executions_revision	published index: ix_flow_executions_revision
+name	ix_flow_revision_documents_file	published index: ix_flow_revision_documents_file
 name	ix_flows_org_status	published index: ix_flows_org_status
 name	ix_inbox_next_attempt_at	published index: ix_inbox_next_attempt_at
 name	ix_inbox_pending	published index: ix_inbox_pending
@@ -1201,6 +1211,7 @@ name	owner_display_name	published json field: owner_display_name
 name	owner_kind	published json field: owner_kind
 name	p256dh	published column: p256dh
 name	page	published route: page
+name	pages_json	published column: pages_json
 name	PairingData	published openapi schema: PairingData
 name	part_seq	published column: part_seq
 name	partial	published json field: partial
@@ -1558,6 +1569,7 @@ name	server_version	published json field: server_version
 name	severity	published json field: severity
 name	sha256	published column: sha256
 name	show	published cli command: show
+name	signed	published column: signed
 name	simulate	published route: simulate
 name	SimulationActionData	published openapi schema: SimulationActionData
 name	SimulationStopData	published openapi schema: SimulationStopData
@@ -1711,6 +1723,7 @@ name	unread	published json field: unread
 name	update	published cli command: update
 name	UpdateCategory	published openapi schema: UpdateCategory
 name	updated_at	published column: updated_at
+name	updated_by	published column: updated_by
 name	UpdateDepartment	published openapi schema: UpdateDepartment
 name	UpdateMcpSettings	published openapi schema: UpdateMcpSettings
 name	UpdateOrg	published openapi schema: UpdateOrg
@@ -1727,6 +1740,7 @@ name	ux_admin_tokens_hash	published index: ux_admin_tokens_hash
 name	ux_agents_assistant	published index: ux_agents_assistant
 name	ux_agents_org_id	published index: ux_agents_org_id
 name	ux_agents_slug	published index: ux_agents_slug
+name	ux_attachments_org_id	published index: ux_attachments_org_id
 name	ux_carts_open	published index: ux_carts_open
 name	ux_carts_org_id	published index: ux_carts_org_id
 name	ux_case_events_idem	published index: ux_case_events_idem
@@ -1738,11 +1752,14 @@ name	ux_conversations_org_id	published index: ux_conversations_org_id
 name	ux_department_invites_actor	published index: ux_department_invites_actor
 name	ux_departments_name	published index: ux_departments_name
 name	ux_departments_org_id	published index: ux_departments_org_id
+name	ux_document_links_code_hash	published index: ux_document_links_code_hash
+name	ux_file_library_org_id	published index: ux_file_library_org_id
 name	ux_flow_effects_key	published index: ux_flow_effects_key
 name	ux_flow_execution_steps_order	published index: ux_flow_execution_steps_order
 name	ux_flow_executions_active	published index: ux_flow_executions_active
 name	ux_flow_executions_org_id	published index: ux_flow_executions_org_id
 name	ux_flow_revisions_number	published index: ux_flow_revisions_number
+name	ux_flow_revisions_org_id	published index: ux_flow_revisions_org_id
 name	ux_flows_org_id	published index: ux_flows_org_id
 name	ux_flows_slug	published index: ux_flows_slug
 name	ux_inbox_external	published index: ux_inbox_external

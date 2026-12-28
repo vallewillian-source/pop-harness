@@ -116,7 +116,10 @@ Its own runner (decision: ~60 lines, without `rusqlite_migration`), because PRD 
   agent avatar columns, `0041_integration_owner` adds the integration owner column and its partial index, and
   `0042_mcp_access` adds the token access level and audience columns and the `org_mcp_settings` table,
   `0043_media_processing` adds the attachment media, extraction, transcription, download and work-lease columns
-  and their indexes; the next free number is `0044`.
+  and their indexes; `0044_attachment_declared_size` adds the declared size to the attachment;
+  `0045_contacts` adds the contact tables; `0046_message_replies` adds the quoted replies;
+  `0047_document_templates` adds the variable-document tables and rebuilds `flow_effects` for
+  `send_document` (§14); the next free number is `0048`.
 
 `poph doctor` reads the version **without opening the database for writing**: `file_version` opens in read-only
 mode and queries `schema_migrations` (before, it read the `user_version` header, which does not follow the
@@ -673,8 +676,9 @@ Rules that the database guarantees on its own (test `crates/poph-store/tests/flo
 - **The situation texts** (`status`, `state`) and the effect types (`kind`) are a closed list; the test crosses
   them with the `poph-types` vocabulary (FX-03) and confirms that an invented value is refused.
   The effect types are `message_to_customer`, `notify_whatsapp` and `forward` (migration `0013`), plus
-  `sync_calendar` and `schedule_transition`, added by migration `0020_flow_http_effects`. The `0020` migration
-  rebuilds `flow_effects` in one transaction, keeps every id, state, payload and index, and only widens the `kind` check.
+  `sync_calendar` and `schedule_transition`, added by migration `0020_flow_http_effects`, plus `send_document`,
+  added by migration `0047_document_templates`. Both `0020` and `0047` rebuild `flow_effects` in one transaction,
+  keeping every id, state, payload, attempt and index, and only widen the `kind` check.
   `schedule_transition` is accepted by the database but is not enabled (PA-138b not released).
 
 The HTTP delivery of `sync_calendar` creates no table or column. The configuration is in `[http_effects]`
@@ -1426,3 +1430,38 @@ on (`org_id`, `integration_id`, `chat_key`, `quoted_external_id`), the second on
   thumbnail dropped on its own. Reading a page spends at most 1 MiB of base64 thumbnail data, newest
   messages first (`LIMIT_REPLY_PAGE_THUMBNAIL_BYTES`); beyond the budget the response carries
   `thumbnail: null` for that page. Logs record ids and outcomes, never the quoted text, name or phone.
+
+## 14. Variable documents (`document_templates`, `flow_revision_documents`, `document_links`, migration 0047)
+
+Migration `0047_document_templates` adds the tables of the variable documents and rebuilds `flow_effects` to accept
+the effect kind `send_document`. Besides the three tables, it creates `ux_file_library_org_id`,
+`ux_flow_revisions_org_id` and `ux_attachments_org_id` so the new tables can carry composite foreign keys by org.
+
+| Table | Own columns |
+|---|---|
+| `document_templates` | Primary key `(org_id, file_id)`. `file_id` points to `file_library` of the same org (`ON DELETE CASCADE`, so deleting an unused file removes its field definitions). `version`, `status` (`ready`/`unsupported`), `reason` (`encrypted`/`damaged`/`not_pdf`/`too_many_pages`; null exactly when `ready`), `signed` (`0`/`1`), `pages_json`, `fields_json`, `updated_by`, `created_at`, `updated_at` |
+| `flow_revision_documents` | Primary key `(org_id, revision_id, component_id)`. `revision_id` points to `flow_revisions` of the same org (`ON DELETE CASCADE`). `file_id`, `sha256`, `name` and `fields_json` are the frozen copy taken at publication. `ix_flow_revision_documents_file` on `(org_id, file_id)` |
+| `document_links` | Primary key `(org_id, code_hash)`. `attachment_id` points to `attachments` of the same org (`ON DELETE CASCADE`); `created_at` and `expires_at` (`expires_at > created_at`). `ux_document_links_code_hash` resolves the public route and `ix_document_links_expires` serves the expiry purge |
+
+- **Only the hash is stored.** `document_links` has no plaintext token column: the caller hashes the 256-bit code
+  with SHA-256 and writes `code_hash`. `resolve(hash, now)` returns the link only while `expires_at > now`; missing,
+  expired and revoked links answer the same.
+- **Composite keys by org.** Every new table carries `org_id` and keys by org; the foreign keys to `file_library`,
+  `flow_revisions` and `attachments` are composite, so the database refuses a row that points to another org.
+- **The frozen copy survives the file.** `flow_revision_documents` has no foreign key on `file_id`: the row keeps
+  the file id, hash, name and fields for the published revision even when the library file is later deleted after
+  it stops being used. The repository checks that the file belongs to the org when the snapshot is saved.
+- **Repositories.** `Store::document_templates()` saves a template with the expected version (`0` creates version 1;
+  a stale version returns `VersionConflict` without writing), validates the JSON arrays and the `status`/`reason`
+  coherence, and answers `usage(org, file)` with the active published flows whose current revision freezes the file
+  (`{flow_id, name}`) and the count of running (`status = 'active'`) executions whose revision freezes it;
+  `DocumentUsage::in_use()` is true when either list is non-empty. `Store::flow_documents()` writes and reads the
+  snapshot per `(org, revision, component)` and refuses a repeated component in the same revision.
+  `Store::document_links()` creates a link for an attachment of the org, resolves by hash only while valid, revokes
+  by org and purges expired rows per org.
+- **`flow_effects`.** The `kind` check now accepts `message_to_customer`, `notify_whatsapp`, `forward`,
+  `sync_calendar`, `schedule_transition` and `send_document`; the state list, the `sent`/`sent_at` coherence, the
+  foreign keys and the three indexes `ux_flow_effects_key`, `ix_flow_effects_queue` and `ix_flow_effects_org` stay
+  unchanged. The queue accepts the new kind now; the engine creates it from DOC-VAR-06 onwards.
+- **Backup and retention.** `document_templates` and `flow_revision_documents` join the org backup and the retention
+  sweep in DOC-VAR-10; `document_links` stay out of the backup and their expired rows are purged.

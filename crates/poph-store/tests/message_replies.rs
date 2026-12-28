@@ -1986,7 +1986,12 @@ fn i14_migration_45_to_46_only_creates_table_and_indexes_and_preserves_counts() 
     let before_counts = counts(&conn, &before_tables);
     let before_schema = schema_rows(&conn);
 
-    let report = migrate(&conn, "harness.db", &path, HARNESS_MIGRATIONS, 2).expect("migrates");
+    let up_to_46: Vec<_> = HARNESS_MIGRATIONS
+        .iter()
+        .copied()
+        .filter(|migration| migration.version <= 46)
+        .collect();
+    let report = migrate(&conn, "harness.db", &path, &up_to_46, 2).expect("migrates");
     assert_eq!(report.version_before, 45);
     assert_eq!(report.version_after, 46);
     assert_eq!(report.applied.len(), 1);

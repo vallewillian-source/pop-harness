@@ -43,3 +43,4 @@
 44|0044_attachment_declared_size
 45|0045_contacts
 46|0046_message_replies
+47|0047_document_templates
