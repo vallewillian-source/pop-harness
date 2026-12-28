@@ -467,7 +467,7 @@ registerProp("calendar", {
     registerProp(`sheet-${day}`, {
         layer: "front",
         box: [-38, -40, 38, 40],
-        draw: () => `<rect class="mascot-paper" x="-38" y="-40" width="76" height="80" rx="8" stroke="var(--mascot-main)" stroke-width="0"/><path class="mascot-line-ink" stroke-width="9" d="${DIGITS[day]}"/>`,
+        draw: () => `<rect class="mascot-paper" x="-38" y="-40" width="76" height="80" rx="8"/><path class="mascot-line-ink" stroke-width="9" d="${DIGITS[day]}"/>`,
     }),
 );
 
