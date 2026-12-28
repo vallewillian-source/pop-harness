@@ -1274,6 +1274,7 @@ impl<'a> Form<'a> {
 
     fn collect_component(&mut self, args: ArgsAst<'a>, pos: Pos, span: Span) {
         let index = self.components.len();
+        let diagnostic_start = self.diags.len();
         let items = self.items_of(args, "`send_document`", pos);
         let mut reader = Reader::new("`send_document`", pos, ARGS_SEND_DOCUMENT, items);
         let id = reader.text(self, "id");
@@ -1392,19 +1393,20 @@ impl<'a> Form<'a> {
         };
 
         self.anchor(
-            format!("components[{index}]"),
+            format!("components[{id}]"),
             AnchorKind::Component,
             id.clone(),
             span,
         );
         if let Some(expr) = goes_to {
             self.anchor(
-                format!("components[{index}].goes_to"),
+                format!("components[{id}].goes_to"),
                 AnchorKind::Destination,
                 destination_id(&destination),
                 expr.span,
             );
         }
+        self.convert_shape_errors(diagnostic_start);
         self.idx_components.insert(id.clone(), index);
         self.components.push(CollectedComponent {
             id,
@@ -1416,6 +1418,17 @@ impl<'a> Form<'a> {
             destination,
             pos,
         });
+    }
+
+    fn convert_shape_errors(&mut self, start: usize) {
+        for diagnostic in &mut self.diags[start..] {
+            if matches!(
+                diagnostic.code,
+                Code::WrongType | Code::MissingArgument | Code::UnknownArgument
+            ) {
+                diagnostic.code = Code::DocumentDeclaration;
+            }
+        }
     }
 
     fn collect_document_value(
@@ -2549,20 +2562,27 @@ impl<'a> Form<'a> {
         struct Edge {
             from: String,
             to: String,
-            adds: Vec<String>,
+            requires: Vec<String>,
+            available: Vec<String>,
         }
         let mut edges: Vec<Edge> = Vec::new();
         for step in steps {
+            let available: Vec<String> = step
+                .fields
+                .iter()
+                .map(|field| format!("{}.{}", step.id, field.id))
+                .collect();
             for action in &step.actions {
                 if let Some(target) = action.goes_to.is_open() {
                     edges.push(Edge {
                         from: step.id.clone(),
                         to: target.to_owned(),
-                        adds: action
+                        requires: action
                             .requires
                             .iter()
                             .map(|field| format!("{}.{field}", step.id))
                             .collect(),
+                        available: available.clone(),
                     });
                 }
             }
@@ -2573,7 +2593,8 @@ impl<'a> Form<'a> {
                     edges.push(Edge {
                         from: decision.id.clone(),
                         to: target.to_owned(),
-                        adds: Vec::new(),
+                        requires: Vec::new(),
+                        available: Vec::new(),
                     });
                 }
             }
@@ -2583,7 +2604,8 @@ impl<'a> Form<'a> {
                 edges.push(Edge {
                     from: component.id().to_owned(),
                     to: target.to_owned(),
-                    adds: Vec::new(),
+                    requires: Vec::new(),
+                    available: Vec::new(),
                 });
             }
         }
@@ -2613,7 +2635,7 @@ impl<'a> Form<'a> {
                 }
                 let source = possible.get(&edge.from).cloned().unwrap_or_default();
                 let mut next = source;
-                next.extend(edge.adds.iter().cloned());
+                next.extend(edge.available.iter().cloned());
                 let target = possible.entry(edge.to.clone()).or_default();
                 let before = target.len();
                 target.extend(next);
@@ -2658,7 +2680,7 @@ impl<'a> Form<'a> {
                     .filter(|edge| &edge.to == node && reachable.contains(&edge.from))
                 {
                     let mut from = guaranteed.get(&edge.from).cloned().unwrap_or_default();
-                    from.extend(edge.adds.iter().cloned());
+                    from.extend(edge.requires.iter().cloned());
                     intersection = Some(match intersection {
                         Some(accumulated) => accumulated.intersection(&from).cloned().collect(),
                         None => from,
@@ -2734,12 +2756,13 @@ impl<'a> Form<'a> {
                     ));
                     continue;
                 };
-                let Some(field) = self.steps[step_index]
+                let field_kind = self.steps[step_index]
                     .step
                     .fields
                     .iter()
                     .find(|field| field.id == field_id)
-                else {
+                    .map(|field| field.kind);
+                let Some(field_kind) = field_kind else {
                     findings.push(Finding::Error(
                         Code::UnknownSource,
                         format!(
@@ -2750,7 +2773,10 @@ impl<'a> Form<'a> {
                     ));
                     continue;
                 };
-                if field.kind == FieldKind::Attachment {
+                if let Some(usage) = self.uses.get_mut(step_id) {
+                    usage.read.insert(field_id.to_owned());
+                }
+                if field_kind == FieldKind::Attachment {
                     findings.push(Finding::Error(
                         Code::IncompatibleSource,
                         format!(
@@ -2761,13 +2787,13 @@ impl<'a> Form<'a> {
                     ));
                     continue;
                 }
-                if equals && field.kind != FieldKind::Option {
+                if equals && field_kind != FieldKind::Option {
                     findings.push(Finding::Error(
                         Code::IncompatibleSource,
                         format!(
                             "component `{id}` uses `equals` with `{path}` for field `{}`, but `{path}` is `{}`: `equals` only applies to an option field.",
                             value.field,
-                            field.kind.as_text()
+                            field_kind.as_text()
                         ),
                         value_pos,
                     ));
@@ -2782,7 +2808,7 @@ impl<'a> Form<'a> {
                     findings.push(Finding::Error(
                         Code::UnknownSource,
                         format!(
-                            "component `{id}` uses `{path}` as origin for field `{}`, but no action before it requires `{path}`: the field was not collected before this point. Add `{field_id}` to `requires` of an action on the path.",
+                            "component `{id}` uses `{path}` as origin for field `{}`, but no path visits step `{step_id}` before it: the field is not available before this point.",
                             value.field
                         ),
                         value_pos,
@@ -2796,7 +2822,7 @@ impl<'a> Form<'a> {
                     findings.push(Finding::Warning(
                         Code::OptionalSource,
                         format!(
-                            "component `{id}` uses `{path}` as origin for field `{}`, but some paths reach it without requiring `{path}`: the field may come out blank.",
+                            "component `{id}` uses `{path}` as origin for field `{}`, but some paths reach it without requiring `{path}` in an action: the field may come out blank.",
                             value.field
                         ),
                         value_pos,
@@ -2835,7 +2861,7 @@ impl<'a> Form<'a> {
                 let pos = positions.get(&field.id).copied().unwrap_or(step_pos);
                 warnings.push((
                     format!(
-                        "Field `{}.{}` is not required by any action or read by any rule: nobody uses the value.",
+                        "Field `{}.{}` is not required by any action, read by any rule or mapped in a component: nobody uses the value.",
                         step.id, field.id
                     ),
                     pos,
