@@ -147,7 +147,7 @@ const usingTrain = defineClip({
         sy: [[1150, 1], [1290, 0.92, "enter"], [1650, 1, "settle"], [ARRIVE - 60, 1], [ARRIVE + 60, 1.08, "enter"], [ARRIVE + 260, 0.95, "soft"], [ARRIVE + 700, 1, "settle"]],
     },
     props: [
-        { id: "rails", kind: "rails", move: { ...swell(240, 5550, 0.96), x: [[240, 0]], y: [[240, RAIL.low]], level: [[1299, 0], [1300, 1, "hold"]] } },
+        { id: "rails", kind: "rails", move: { ...swell(240, 5550, 0.93), x: [[240, 0]], y: [[240, RAIL.low]], level: [[1299, 0], [1300, 1, "hold"]] } },
         {
             id: "engine",
             kind: "engine",
