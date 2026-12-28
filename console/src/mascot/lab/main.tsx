@@ -1,4 +1,5 @@
 import { createRoot } from "react-dom/client";
+import { mascotLab } from "../../i18n/pt-BR/mascotLab";
 import type { MascotState } from "../clip";
 import "../mascot.css";
 import { checkBoxes } from "./boxes";
@@ -21,6 +22,7 @@ window.mascotStrip = renderStrip;
 window.mascotBoxes = checkBoxes;
 window.mascotLength = (id) => clipById(id).duration;
 
+document.title = mascotLab.title;
 const root = document.getElementById("root");
 const size = Number(query.get("size") ?? 64);
 const solo = query.get("solo") as SoloState | null;
