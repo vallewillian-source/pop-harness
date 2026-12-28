@@ -31,12 +31,12 @@ export function occasionsOf(year: number): { cue: Occasion; at: Date }[] {
 
 const two = (value: number) => String(value).padStart(2, "0");
 
-export function asField(date: Date): string {
+export function toField(date: Date): string {
     const day = `${date.getFullYear()}-${two(date.getMonth() + 1)}-${two(date.getDate())}`;
     return `${day}T${two(date.getHours())}:${two(date.getMinutes())}`;
 }
 
 export function fromField(value: string): Date | null {
     const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? null : date;
+    return Number.isFinite(date.getTime()) ? date : null;
 }

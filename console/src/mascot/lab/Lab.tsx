@@ -13,7 +13,7 @@ import { CLIPS } from "./clips";
 import { SwapMeter } from "./meter";
 import { CONVERSATION, CONVERSATION_MS, type Line } from "./script";
 import { Seat } from "./Seat";
-import { asField, fromField, occasionsOf, simulate, type Simulation } from "./when";
+import { toField, fromField, occasionsOf, simulate, type Simulation } from "./when";
 import "../mascot.css";
 import "./lab.css";
 
@@ -323,7 +323,7 @@ function When({ simulation, locale, onChange, onLocale }: {
                 <span>{TEXT.when}</span>
                 <input
                     type="datetime-local"
-                    value={simulation === null ? "" : asField(simulation.at)}
+                    value={simulation === null ? "" : toField(simulation.at)}
                     onChange={(event) => onChange(simulate(fromField(event.target.value)))}
                 />
             </label>
@@ -372,7 +372,7 @@ export function Lab() {
     const [signal, setSignal] = useState<Signal>("none");
     const [simulation, setSimulation] = useState<Simulation | null>(null);
     const [locale, setLocale] = useState<(typeof LOCALES)[number]>("pt-BR");
-    const stageMeter = useMemo(() => new SwapMeter(), []);
+    const stageMeter = useMemo(() => new SwapMeter(), [simulation, locale]);
     const chatMeter = useMemo(() => new SwapMeter(), []);
     const scene = useConversation(clock, playing);
     clock.speed = speed;
