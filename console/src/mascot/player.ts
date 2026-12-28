@@ -1,0 +1,484 @@
+import { BLINK_MS, PROP_CHANNELS, sampleProp, type Clip, type CompiledProp } from "./clip";
+import { clamp } from "./ease";
+import { EYE } from "./geometry";
+import { C, CHANNELS, restPose, type PoseBuffer } from "./pose";
+import type { PropView, Rig } from "./rig";
+
+const COUNT = CHANNELS.length;
+const PROP_COUNT = PROP_CHANNELS.length;
+const SUBSTEP = 1 / 240;
+const INERTIA_MS = 720;
+const LEAVE_MS = 340;
+const BREATH_MS = 3400;
+const BREATH_STEP = 1000 / 12;
+
+const HALF_LIFE = CHANNELS.map((_, slot) => {
+    if (slot === C.dx || slot === C.dy) return 26;
+    if (slot >= C.open) return 18;
+    return 15;
+});
+
+type Spring = { value: number; speed: number };
+
+function springStep(spring: Spring, target: number, hz: number, damping: number, dt: number): void {
+    const omega = hz * 2 * Math.PI;
+    spring.speed += (omega * omega * (target - spring.value) - 2 * damping * omega * spring.speed) * dt;
+    spring.value += spring.speed * dt;
+}
+
+type LiveProp = {
+    spec: CompiledProp;
+    view: PropView;
+    now: Float64Array;
+    before: Float64Array;
+    offset: Float64Array;
+    speed: Float64Array;
+    anchorX: Spring;
+    anchorY: Spring;
+    anchorRot: Spring;
+    fresh: boolean;
+    leaving: number;
+};
+
+export type PlayerOptions = {
+    random?: () => number;
+    breathes?: boolean;
+    size?: number;
+};
+
+export class Player {
+    clip: Clip | null = null;
+    time = 0;
+    ended = false;
+    readonly pose: PoseBuffer = restPose();
+    private readonly random: () => number;
+    private readonly breathes: boolean;
+    private readonly raw: PoseBuffer = restPose();
+    private readonly beforeRaw: PoseBuffer = restPose();
+    private readonly speed = new Float64Array(COUNT);
+    private readonly offset = new Float64Array(COUNT);
+    private readonly drift = new Float64Array(COUNT);
+    private readonly scratch = new Float64Array(COUNT);
+    private readonly shift = new Float64Array(4);
+    private readonly lead = { x: 0, y: 0 };
+    private readonly faceX: Spring = { value: 0, speed: 0 };
+    private readonly faceY: Spring = { value: 0, speed: 0 };
+    private readonly tail: Spring = { value: 0, speed: 0 };
+    private readonly pull: Spring = { value: 1, speed: 0 };
+    private props: LiveProp[] = [];
+    private sinceSwap = Infinity;
+    private finishing = false;
+    private clock = 0;
+    private blinkAt = 1400;
+    private blinkStart = -Infinity;
+    private glanceAt = 2600;
+    private glanceBack = Infinity;
+    private glance = { x: 0, y: 0, fromX: 0, fromY: 0, start: -Infinity };
+
+    constructor(
+        readonly rig: Rig,
+        options: PlayerOptions = {},
+    ) {
+        this.random = options.random ?? Math.random;
+        this.breathes = options.breathes ?? true;
+        this.render(0);
+    }
+
+    get looping(): boolean {
+        return this.clip?.loop != null && !this.finishing;
+    }
+
+    play(clip: Clip): void {
+        this.clip = clip;
+        this.time = 0;
+        this.ended = false;
+        this.finishing = false;
+        clip.sample(0, this.scratch);
+        for (let slot = 0; slot < COUNT; slot += 1) {
+            this.offset[slot] = (this.raw[slot] as number) - (this.scratch[slot] as number);
+            this.drift[slot] = clamp(this.speed[slot] as number, -0.9, 0.9);
+        }
+        this.sinceSwap = 0;
+        const start = new Float64Array(PROP_COUNT);
+        const kept: LiveProp[] = [];
+        const reused = new Set<LiveProp>();
+        for (const spec of clip.props) {
+            const twin = this.props.find(
+                (prop) =>
+                    prop.leaving < 0 &&
+                    prop.spec.id === spec.id &&
+                    prop.spec.kind === spec.kind &&
+                    prop.spec.anchor === spec.anchor &&
+                    (prop.now[5] as number) * (prop.now[3] as number) > 0.02,
+            );
+            if (twin !== undefined) {
+                sampleProp(spec, 0, start);
+                for (let slot = 0; slot < PROP_COUNT; slot += 1) {
+                    twin.offset[slot] = (twin.now[slot] as number) - (start[slot] as number);
+                }
+                twin.spec = spec;
+                reused.add(twin);
+                kept.push(twin);
+            } else {
+                kept.push(this.mount(spec));
+            }
+        }
+        for (const prop of this.props) {
+            if (reused.has(prop)) continue;
+            if (prop.leaving >= 0) {
+                kept.push(prop);
+            } else if ((prop.now[5] as number) * (prop.now[3] as number) > 0.02) {
+                prop.leaving = 0;
+                kept.push(prop);
+            } else {
+                prop.view.remove();
+            }
+        }
+        this.props = kept;
+    }
+
+    finish(): void {
+        if (this.clip?.loop != null) this.finishing = true;
+    }
+
+    rest(clip: Clip, at: number): void {
+        this.play(clip);
+        this.time = at;
+        this.offset.fill(0);
+        this.drift.fill(0);
+        this.sinceSwap = Infinity;
+        for (const prop of [...this.props]) {
+            if (prop.leaving >= 0) prop.view.remove();
+        }
+        this.props = this.props.filter((prop) => prop.leaving < 0);
+        clip.sample(at, this.raw);
+        this.beforeRaw.set(this.raw);
+        this.speed.fill(0);
+        this.faceX.value = this.raw[C.dx] as number;
+        this.faceY.value = this.raw[C.dy] as number;
+        this.tail.value = 0;
+        this.pull.value = 1;
+        this.render(0);
+    }
+
+    advance(elapsed: number): number {
+        const clip = this.clip;
+        if (clip === null) return Infinity;
+        this.clock += elapsed;
+        this.time += elapsed;
+        this.sinceSwap += elapsed;
+        if (clip.loop !== null && !this.finishing) {
+            const [from, to] = clip.loop;
+            while (this.time >= to) this.time -= to - from;
+        }
+        if (this.time >= clip.duration) {
+            this.time = clip.duration;
+            this.ended = true;
+        }
+        this.scheduleLife(clip);
+        return this.render(elapsed);
+    }
+
+    destroy(): void {
+        for (const prop of this.props) prop.view.remove();
+        this.props = [];
+        this.rig.destroy();
+    }
+
+    private mount(spec: CompiledProp): LiveProp {
+        const live: LiveProp = {
+            spec,
+            view: this.rig.prop(spec.kind),
+            now: new Float64Array(PROP_COUNT),
+            before: new Float64Array(PROP_COUNT),
+            offset: new Float64Array(PROP_COUNT),
+            speed: new Float64Array(PROP_COUNT),
+            anchorX: { value: 0, speed: 0 },
+            anchorY: { value: 0, speed: 0 },
+            anchorRot: { value: 0, speed: 0 },
+            fresh: true,
+            leaving: -1,
+        };
+        sampleProp(spec, 0, live.now);
+        live.view.place(0, 0, 0, 0, 1, 0, 0);
+        return live;
+    }
+
+    private scheduleLife(clip: Clip): void {
+        const now = this.clock;
+        const closed = Math.abs(this.raw[C.arcL] as number) > 0.4 || (this.raw[C.open] as number) < 0.6;
+        if (clip.source.autoBlink !== false && now >= this.blinkAt) {
+            const near = clip.blinks.some((at) => Math.abs(at - this.time) < 700);
+            if (!closed && !near) this.blinkStart = this.blinkAt;
+            const double = !closed && this.random() < 0.16;
+            this.blinkAt = now + (double ? 290 : 2100 + this.random() * 3900);
+        }
+        if (clip.source.glances === true) {
+            if (now >= this.glanceBack) {
+                this.moveGlance(0, 0, now);
+                this.glanceBack = Infinity;
+                this.glanceAt = now + 2600 + this.random() * 4200;
+            } else if (now >= this.glanceAt && this.glanceBack === Infinity) {
+                const side = this.random() < 0.5 ? -1 : 1;
+                this.moveGlance(side * (5 + this.random() * 8), -4 + this.random() * 9, now);
+                this.glanceBack = now + 700 + this.random() * 1500;
+            }
+        } else if (this.glance.x !== 0 || this.glance.y !== 0) {
+            this.moveGlance(0, 0, now);
+            this.glanceBack = Infinity;
+            this.glanceAt = now + 2600;
+        }
+    }
+
+    private moveGlance(x: number, y: number, now: number): void {
+        const at = this.glanceNow();
+        this.glance = { x, y, fromX: at.x, fromY: at.y, start: now };
+    }
+
+    private glanceNow(): { x: number; y: number } {
+        const u = clamp((this.clock - this.glance.start) / 170);
+        const eased = u * u * (3 - 2 * u);
+        return {
+            x: this.glance.fromX + (this.glance.x - this.glance.fromX) * eased,
+            y: this.glance.fromY + (this.glance.y - this.glance.fromY) * eased,
+        };
+    }
+
+    private blinkAmount(clip: Clip): number {
+        const pulse = (since: number) =>
+            since <= 0 || since >= BLINK_MS ? 0 : Math.sin(Math.PI * Math.pow(since / BLINK_MS, 0.8)) ** 1.4;
+        let amount = pulse(this.clock - this.blinkStart);
+        for (const at of clip.blinks) amount = Math.max(amount, pulse(this.time - at));
+        return 1 - amount;
+    }
+
+    private render(elapsed: number): number {
+        const clip = this.clip;
+        const raw = this.raw;
+        this.beforeRaw.set(raw);
+        if (clip !== null) {
+            clip.sample(this.time, raw);
+            if (this.sinceSwap < INERTIA_MS) {
+                const fade = clamp((INERTIA_MS - this.sinceSwap) / 200);
+                for (let slot = 0; slot < COUNT; slot += 1) {
+                    const from = this.offset[slot] as number;
+                    const drift = this.drift[slot] as number;
+                    if (from === 0 && drift === 0) continue;
+                    const omega = (HALF_LIFE[slot] as number) / 1000;
+                    const t = this.sinceSwap;
+                    raw[slot] =
+                        (raw[slot] as number) + (from + (drift + omega * from) * t) * Math.exp(-omega * t) * fade;
+                }
+            }
+        }
+        if (elapsed > 0 && elapsed <= 60) {
+            for (let slot = 0; slot < COUNT; slot += 1) {
+                this.speed[slot] = ((raw[slot] as number) - (this.beforeRaw[slot] as number)) / elapsed;
+            }
+        } else if (elapsed > 60) {
+            this.speed.fill(0);
+        }
+
+        const pose = this.pose;
+        pose.set(raw);
+        const glance = this.glanceNow();
+        const gazeX = (raw[C.dx] as number) + glance.x;
+        const gazeY = (raw[C.dy] as number) + glance.y;
+        const tailTarget =
+            clamp(
+                (this.speed[C.x] as number) * 48 -
+                    (this.speed[C.y] as number) * 26 -
+                    (this.speed[C.rot] as number) * 120 -
+                    (this.speed[C.skew] as number) * 70,
+                -17,
+                17,
+            ) + (raw[C.tail] as number);
+        const vy = Math.abs(this.speed[C.y] as number) - Math.abs(this.speed[C.x] as number) * 0.55;
+        const pullTarget = 1 + clamp(vy * 0.17, -0.05, 0.1);
+        const span = Math.min(elapsed, 64) / 1000;
+        const steps = Math.ceil(span / SUBSTEP);
+        for (let step = 0; step < steps; step += 1) {
+            const dt = span / steps;
+            springStep(this.faceX, gazeX, 6.5, 1, dt);
+            springStep(this.faceY, gazeY, 6.5, 1, dt);
+            springStep(this.tail, tailTarget, 2.7, 0.3, dt);
+            springStep(this.pull, pullTarget, 9, 1, dt);
+        }
+        if (elapsed > 64) {
+            this.snap(this.faceX, gazeX);
+            this.snap(this.faceY, gazeY);
+            this.snap(this.tail, tailTarget);
+            this.snap(this.pull, pullTarget);
+        }
+        pose[C.dx] = this.faceX.value;
+        pose[C.dy] = this.faceY.value;
+        this.lead.x = clamp((gazeX - this.faceX.value) * 0.55, -7, 7);
+        this.lead.y = clamp((gazeY - this.faceY.value) * 0.55, -6, 6);
+        pose[C.tail] = this.tail.value;
+        const phase = (this.clock % BREATH_MS) / BREATH_MS;
+        const breath = this.breathes ? 0.013 * Math.sin(phase * 2 * Math.PI) : 0;
+        pose[C.sy] = (raw[C.sy] as number) * this.pull.value * (1 + breath);
+        pose[C.open] = (raw[C.open] as number) * (clip === null ? 1 : this.blinkAmount(clip));
+
+        this.rig.solve(pose);
+        this.shift.fill(0);
+        const moving = this.renderProps(elapsed, span, steps);
+        this.rig.write(pose, this.lead, this.shift);
+        return this.nextNeed(clip, moving, gazeX, gazeY, tailTarget);
+    }
+
+    private snap(spring: Spring, target: number): void {
+        spring.value = target;
+        spring.speed = 0;
+    }
+
+    private renderProps(elapsed: number, span: number, steps: number): boolean {
+        const m = this.rig.matrix;
+        const pose = this.pose;
+        let moving = false;
+        let gone = false;
+        for (const prop of this.props) {
+            const { spec, now } = prop;
+            const leaving = prop.leaving >= 0;
+            if (!leaving) {
+                prop.before.set(now);
+                sampleProp(spec, this.time, now);
+                if (this.sinceSwap < INERTIA_MS) {
+                    const keep = Math.exp(-0.014 * this.sinceSwap) * (1 + 0.014 * this.sinceSwap);
+                    for (let slot = 0; slot < PROP_COUNT; slot += 1) {
+                        now[slot] = (now[slot] as number) + (prop.offset[slot] as number) * keep;
+                    }
+                }
+                if (elapsed > 0 && elapsed <= 60) {
+                    for (let slot = 0; slot < PROP_COUNT; slot += 1) {
+                        prop.speed[slot] = ((now[slot] as number) - (prop.before[slot] as number)) / elapsed;
+                    }
+                }
+            } else {
+                prop.leaving += elapsed;
+                moving = true;
+                if (prop.leaving >= LEAVE_MS) {
+                    prop.view.remove();
+                    gone = true;
+                    continue;
+                }
+                const u = prop.leaving / LEAVE_MS;
+                prop.speed[1] = (prop.speed[1] as number) + elapsed * 0.0011;
+                now[0] = (now[0] as number) + clamp(prop.speed[0] as number, -0.3, 0.3) * elapsed;
+                now[1] = (now[1] as number) + clamp(prop.speed[1] as number, -0.3, 0.6) * elapsed;
+                now[2] = (now[2] as number) + elapsed * 0.05;
+                now[3] = (now[3] as number) * (1 - u * u * 0.32);
+                now[5] = Math.min(now[5] as number, 1 - u * u * u);
+            }
+
+            let ax = 0;
+            let ay = 0;
+            let ar = 0;
+            if (spec.anchor === "head") {
+                ax = m[2] * -80 + m[4];
+                ay = m[3] * -80 + m[5];
+                ar = pose[C.rot] as number;
+            } else if (spec.anchor === "face") {
+                const fx = pose[C.dx] as number;
+                const fy = pose[C.dy] as number;
+                ax = m[0] * fx + m[2] * (fy + EYE.y) + m[4];
+                ay = m[1] * fx + m[3] * (fy + EYE.y) + m[5];
+                ar = pose[C.rot] as number;
+            }
+            const asleep = !leaving && (this.time < spec.start || this.time > spec.end + 900);
+            if (spec.anchor !== "stage" && spec.follow > 0 && !prop.fresh && !asleep && elapsed <= 64) {
+                for (let step = 0; step < steps; step += 1) {
+                    const dt = span / steps;
+                    springStep(prop.anchorX, ax, spec.follow, 0.5, dt);
+                    springStep(prop.anchorY, ay, spec.follow * 1.35, 0.55, dt);
+                    springStep(prop.anchorRot, ar, spec.follow, 0.45, dt);
+                }
+                if (
+                    Math.abs(prop.anchorX.value - ax) + Math.abs(prop.anchorY.value - ay) > 0.12 ||
+                    Math.abs(prop.anchorX.speed) + Math.abs(prop.anchorY.speed) > 2 ||
+                    Math.abs(prop.anchorRot.value - ar) > 0.15
+                ) {
+                    moving = true;
+                }
+            } else {
+                this.snap(prop.anchorX, ax);
+                this.snap(prop.anchorY, ay);
+                this.snap(prop.anchorRot, ar);
+                prop.fresh = false;
+            }
+            const angle = (prop.anchorRot.value * Math.PI) / 180;
+            const cos = Math.cos(angle);
+            const sin = Math.sin(angle);
+            const scale = spec.anchor === "stage" ? 1 : (pose[C.k] as number);
+            const px = (now[0] as number) * scale;
+            const py = (now[1] as number) * scale;
+            const x = prop.anchorX.value + px * cos - py * sin;
+            const y = prop.anchorY.value + px * sin + py * cos;
+            const k = (now[3] as number) * scale;
+            const show = now[5] as number;
+            prop.view.place(x, y, prop.anchorRot.value + (now[2] as number), k, now[4] as number, show, now[6] as number);
+            const lens = prop.view.shape.lens;
+            if (lens !== undefined && show > 0.05 && k > 0.05) this.magnify(x, y, lens.radius * k, lens.zoom * show);
+        }
+        if (gone) this.props = this.props.filter((prop) => prop.leaving < LEAVE_MS);
+        return moving;
+    }
+
+    private magnify(x: number, y: number, radius: number, zoom: number): void {
+        const m = this.rig.matrix;
+        const pose = this.pose;
+        for (const index of [0, 1] as const) {
+            const ex = (pose[C.dx] as number) + (index === 0 ? -EYE.spread : EYE.spread);
+            const ey = (pose[C.dy] as number) + EYE.y;
+            const dx = m[0] * ex + m[2] * ey + m[4] - x;
+            const dy = m[1] * ex + m[3] * ey + m[5] - y;
+            const near = clamp((radius * 1.18 - Math.hypot(dx, dy)) / (radius * 0.62));
+            const amount = near * near * (3 - 2 * near) * zoom;
+            const slot = index === 0 ? C.sizeL : C.sizeR;
+            pose[slot] = (pose[slot] as number) * (1 + amount);
+            this.shift[index * 2] = dx * amount * 0.22;
+            this.shift[index * 2 + 1] = dy * amount * 0.22;
+        }
+    }
+
+    private nextNeed(
+        clip: Clip | null,
+        moving: boolean,
+        gazeX: number,
+        gazeY: number,
+        tailTarget: number,
+    ): number {
+        if (clip === null) return Infinity;
+        if (
+            moving ||
+            this.sinceSwap < INERTIA_MS ||
+            this.clock - this.blinkStart < BLINK_MS + 20 ||
+            this.clock - this.glance.start < 190 ||
+            Math.abs(this.faceX.value - gazeX) + Math.abs(this.faceY.value - gazeY) > 0.06 ||
+            Math.abs(this.tail.value - tailTarget) > 0.15 ||
+            Math.abs(this.tail.speed) > 3 ||
+            Math.abs(this.pull.value - 1) > 0.001
+        ) {
+            return 0;
+        }
+        const time = this.time;
+        let need = this.ended ? Infinity : clip.duration - time;
+        const loop = this.finishing ? null : clip.loop;
+        const until = (at: number) => {
+            if (at >= time) return loop !== null && at >= loop[1] ? Infinity : at - time;
+            if (loop === null || at < loop[0]) return Infinity;
+            return loop[1] - time + at - loop[0];
+        };
+        for (const [from, to] of clip.motion) {
+            if (time >= from - 1 && time <= to + 1) return 0;
+            need = Math.min(need, until(from));
+        }
+        if (loop !== null) need = Math.min(need, Math.max(1, loop[1] - time));
+        if (clip.source.autoBlink !== false) need = Math.min(need, this.blinkAt - this.clock);
+        if (clip.source.glances === true) {
+            need = Math.min(need, Math.min(this.glanceAt < this.clock ? Infinity : this.glanceAt, this.glanceBack) - this.clock);
+        }
+        if (this.breathes) need = Math.min(need, BREATH_STEP);
+        return Math.max(0, need);
+    }
+}

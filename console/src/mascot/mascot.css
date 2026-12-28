@@ -1,0 +1,87 @@
+.mascot {
+    --mascot-main: #c3ccd2;
+    --mascot-shade: #84909a;
+    --mascot-paper: #eef1f4;
+    --mascot-dark: #2f363c;
+    display: inline-flex;
+    flex: none;
+    line-height: 0;
+}
+
+[data-theme="light"] .mascot {
+    --mascot-main: #5d6871;
+    --mascot-shade: #3a4148;
+    --mascot-paper: #fbfcfd;
+    --mascot-dark: #23282d;
+}
+
+.mascot svg {
+    display: block;
+    overflow: visible;
+}
+
+.mascot-ground {
+    fill: #0c0e10;
+}
+
+.mascot-main {
+    fill: var(--mascot-main);
+}
+
+.mascot-shade {
+    fill: var(--mascot-shade);
+}
+
+.mascot-paper {
+    fill: var(--mascot-paper);
+}
+
+.mascot-dark {
+    fill: var(--mascot-dark);
+}
+
+.mascot-line-main,
+.mascot-line-shade,
+.mascot-line-dark,
+.mascot-line-lit {
+    fill: none;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.mascot-line-main {
+    stroke: var(--mascot-main);
+}
+
+.mascot-line-shade {
+    stroke: var(--mascot-shade);
+}
+
+.mascot-line-dark {
+    stroke: #16120a;
+}
+
+.mascot-line-lit {
+    stroke: #ffd766;
+}
+
+[data-theme="light"] .mascot-line-lit {
+    stroke: #c98508;
+}
+
+.mascot-lit {
+    fill: #ffe08a;
+}
+
+.mascot-lens {
+    fill: #fff;
+    fill-opacity: 0.34;
+}
+
+.mascot-drop {
+    fill: #a9d3ee;
+}
+
+[data-theme="light"] .mascot-drop {
+    fill: #5d9fc9;
+}
