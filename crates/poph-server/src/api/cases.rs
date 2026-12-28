@@ -846,6 +846,14 @@ fn destination_id(ir: &Ir, id: &str) -> Result<Destination, ApiError> {
             ends_service: end.ends_service,
         });
     }
+    if ir.components.iter().any(|component| component.id() == id) {
+        tracing::error!(no = id, "flow components are not supported in this version");
+        return Err(ApiError::new(
+            StatusCode::NOT_IMPLEMENTED,
+            "not_supported",
+            format!("component `{id}` is not supported in this version"),
+        ));
+    }
     tracing::error!(no = id, "execution node does not exist in the revision IR");
     Err(ApiError::internal())
 }

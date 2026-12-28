@@ -179,6 +179,14 @@ pub fn execute_action(
                 format!("the execution reached end `{id}`: there is no action after it"),
             ));
         }
+        Destination::Component { id } => {
+            return Err(DomainError::IrDivergent {
+                flow: ir.flow.id.clone(),
+                reason: format!(
+                    "component `{id}` is not supported in this version of the flow engine"
+                ),
+            });
+        }
     };
     let step = step_by_id(ir, &step_id)?;
 
@@ -503,6 +511,14 @@ fn follow(
                     payload: json!({ "decision": id, "result": choice, "destination": branch }),
                 });
                 destination = branch;
+            }
+            Destination::Component { id } => {
+                return Err(DomainError::IrDivergent {
+                    flow: ir.flow.id.clone(),
+                    reason: format!(
+                        "component `{id}` is not supported in this version of the flow engine"
+                    ),
+                });
             }
             Destination::End {
                 id,

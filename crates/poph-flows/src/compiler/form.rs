@@ -11,8 +11,8 @@ use starlark::syntax::ast::{
 use crate::authoring::{Anchor, AnchorKind};
 use crate::diagnostics::{Code, Diagnostic};
 use crate::ir::{
-    Action, Decision, Def, Destination, Effect, End, Field, Flow, Ir, Rule, SCHEMA_VERSION, Step,
-    Trigger,
+    Action, Component, Decision, Def, Destination, DocumentSource, DocumentValue, Effect, End,
+    Field, Flow, Ir, Rule, SCHEMA_VERSION, Step, Trigger,
 };
 use crate::language::is_allowed_name;
 
@@ -39,6 +39,8 @@ const ARGS_FIELD: &[&str] = &["id", "label", "kind", "required", "options", "hel
 const ARGS_ACTION: &[&str] = &["id", "label", "goes_to", "requires", "actor", "effects"];
 const ARGS_END: &[&str] = &["id", "result", "ends_service"];
 const ARGS_DECISION: &[&str] = &["id", "condition", "then", "otherwise"];
+const ARGS_SEND_DOCUMENT: &[&str] = &["id", "name", "document", "message", "values", "goes_to"];
+const ARGS_DOCUMENT_VALUE: &[&str] = &["source", "equals", "fixed", "blank"];
 const ARGS_NOTIFY: &[&str] = &["to", "message"];
 const ARGS_CALENDAR: &[&str] = &["start", "end", "title", "location", "executor"];
 
@@ -101,6 +103,18 @@ struct CollectedDecision {
     pos: Pos,
 }
 
+#[derive(Clone)]
+struct CollectedComponent {
+    id: String,
+    name: String,
+    document: String,
+    message: Option<String>,
+    values: Vec<DocumentValue>,
+    values_pos: BTreeMap<String, Pos>,
+    destination: RawDestination,
+    pos: Pos,
+}
+
 struct CollectedEffect {
     effect: Effect,
     texts: Vec<(String, Pos)>,
@@ -126,6 +140,8 @@ struct Form<'a> {
     idx_steps: BTreeMap<String, usize>,
     decisions: Vec<CollectedDecision>,
     idx_decisions: BTreeMap<String, usize>,
+    components: Vec<CollectedComponent>,
+    idx_components: BTreeMap<String, usize>,
     ends: Vec<End>,
     ends_pos: BTreeMap<String, Pos>,
     defs: Vec<Def>,
@@ -152,6 +168,8 @@ pub(crate) fn compile(
         idx_steps: BTreeMap::new(),
         decisions: Vec::new(),
         idx_decisions: BTreeMap::new(),
+        components: Vec::new(),
+        idx_components: BTreeMap::new(),
         ends: Vec::new(),
         ends_pos: BTreeMap::new(),
         defs: Vec::new(),
@@ -228,7 +246,7 @@ impl<'a> Form<'a> {
                         _ => {
                             self.error(
                                 Code::InvalidTopLevel,
-                                "At the top of the file only `flow(...)`, `step(...)`, `decision(...)` and `def` are allowed; this is an attribute call.",
+                                "At the top of the file only `flow(...)`, `step(...)`, `decision(...)`, `send_document(...)` and `def` are allowed; this is an attribute call.",
                                 pos,
                             );
                             return;
@@ -238,10 +256,11 @@ impl<'a> Form<'a> {
                         "flow" => self.collect_flow(args, pos, item.span),
                         "step" => self.collect_step(args, pos, item.span),
                         "decision" => self.collect_decision(args, pos, item.span),
+                        "send_document" => self.collect_component(args, pos, item.span),
                         other => self.error(
                             Code::InvalidTopLevel,
                             format!(
-                                "`{other}(...)` is not a flow declaration: at the top of the file only `flow(...)`, `step(...)`, `decision(...)` and `def` are allowed."
+                                "`{other}(...)` is not a flow declaration: at the top of the file only `flow(...)`, `step(...)`, `decision(...)`, `send_document(...)` and `def` are allowed."
                             ),
                             pos,
                         ),
@@ -249,23 +268,23 @@ impl<'a> Form<'a> {
                 }
                 _ => self.error(
                     Code::InvalidTopLevel,
-                    "At the top of the file only `flow(...)`, `step(...)`, `decision(...)` and `def` are allowed. Remove this loose expression.",
+                    "At the top of the file only `flow(...)`, `step(...)`, `decision(...)`, `send_document(...)` and `def` are allowed. Remove this loose expression.",
                     pos,
                 ),
             },
             Stmt::Assign(_) => self.error(
                 Code::InvalidTopLevel,
-                "There is no assignment at the top of the file (`x = ...`): only `flow(...)`, `step(...)`, `decision(...)` and `def`.",
+                "There is no assignment at the top of the file (`x = ...`): only `flow(...)`, `step(...)`, `decision(...)`, `send_document(...)` and `def`.",
                 pos,
             ),
             Stmt::AssignModify(..) => self.error(
                 Code::InvalidTopLevel,
-                "There is no assignment at the top of the file (`x += ...`): only `flow(...)`, `step(...)`, `decision(...)` and `def`.",
+                "There is no assignment at the top of the file (`x += ...`): only `flow(...)`, `step(...)`, `decision(...)`, `send_document(...)` and `def`.",
                 pos,
             ),
             Stmt::For(_) => self.error(
                 Code::Dialect,
-                "A loop (`for`) does not exist at the top of a flow: only `flow(...)`, `step(...)`, `decision(...)` and `def`.",
+                "A loop (`for`) does not exist at the top of a flow: only `flow(...)`, `step(...)`, `decision(...)`, `send_document(...)` and `def`.",
                 pos,
             ),
             Stmt::If(..) | Stmt::IfElse(..) => self.error(
@@ -280,7 +299,7 @@ impl<'a> Form<'a> {
             ),
             Stmt::Return(_) | Stmt::Break | Stmt::Continue | Stmt::Pass | Stmt::Statements(_) => self.error(
                 Code::InvalidTopLevel,
-                "At the top of the file only `flow(...)`, `step(...)`, `decision(...)` and `def` are allowed.",
+                "At the top of the file only `flow(...)`, `step(...)`, `decision(...)`, `send_document(...)` and `def` are allowed.",
                 pos,
             ),
         }
@@ -456,7 +475,7 @@ impl<'a> Form<'a> {
             if self.id_ocupado(&id) {
                 self.error(
                     Code::DuplicateId,
-                    format!("The id `{id}` is declared more than once. Every step and every decision has a unique id in the flow."),
+                    format!("The id `{id}` is declared more than once. Every step, decision and component has a unique id in the flow."),
                     pos_id,
                 );
             }
@@ -574,7 +593,9 @@ impl<'a> Form<'a> {
     }
 
     fn id_ocupado(&self, id: &str) -> bool {
-        self.idx_steps.contains_key(id) || self.idx_decisions.contains_key(id)
+        self.idx_steps.contains_key(id)
+            || self.idx_decisions.contains_key(id)
+            || self.idx_components.contains_key(id)
     }
 
     fn collect_fields(
@@ -1193,7 +1214,7 @@ impl<'a> Form<'a> {
             if self.id_ocupado(&id) {
                 self.error(
                     Code::DuplicateId,
-                    format!("The id `{id}` is declared more than once. Every step and every decision has a unique id in the flow."),
+                    format!("The id `{id}` is declared more than once. Every step, decision and component has a unique id in the flow."),
                     pos_id,
                 );
             }
@@ -1249,6 +1270,338 @@ impl<'a> Form<'a> {
             otherwise,
             pos,
         });
+    }
+
+    fn collect_component(&mut self, args: ArgsAst<'a>, pos: Pos, span: Span) {
+        let index = self.components.len();
+        let items = self.items_of(args, "`send_document`", pos);
+        let mut reader = Reader::new("`send_document`", pos, ARGS_SEND_DOCUMENT, items);
+        let id = reader.text(self, "id");
+        let name = reader.text(self, "name");
+        let document_expr = reader.item(self, "document");
+        let document_pos = reader.pos_of("document").unwrap_or(pos);
+        let message = reader.text(self, "message");
+        let message_pos = reader.pos_of("message").unwrap_or(pos);
+        let values_expr = reader.item(self, "values");
+        let goes_to = reader.item(self, "goes_to");
+        let pos_id = reader.pos_of("id").unwrap_or(pos);
+        let goes_to_pos = reader.pos_of("goes_to").unwrap_or(pos);
+        reader.close(self);
+
+        let id = id.unwrap_or_default();
+        if !id.is_empty() {
+            if !valid_id(&id) {
+                self.error(
+                    Code::InvalidId,
+                    format!("The component id `{id}` is not valid: use lowercase letters, digits and `_`, from {ID_MIN} to {ID_MAX} characters."),
+                    pos_id,
+                );
+            }
+            if self.id_ocupado(&id) {
+                self.error(
+                    Code::DuplicateId,
+                    format!("The id `{id}` is declared more than once. Every step, decision and component has a unique id in the flow."),
+                    pos_id,
+                );
+            }
+        } else {
+            self.error(
+                Code::MissingArgument,
+                "`send_document` did not receive `id`: give the id of the component.",
+                pos,
+            );
+        }
+
+        let document = match document_expr {
+            Some(expr) => {
+                let location = format!("the `document` argument of component `{id}`");
+                match self.text(expr, &location) {
+                    Some(value) if !value.trim().is_empty() => value,
+                    Some(_) => {
+                        self.error(
+                            Code::DocumentDeclaration,
+                            format!(
+                                "Component `{id}` has an empty `document`: choose the id of the document to send."
+                            ),
+                            document_pos,
+                        );
+                        String::new()
+                    }
+                    None => String::new(),
+                }
+            }
+            None => {
+                self.error(
+                    Code::DocumentDeclaration,
+                    format!(
+                        "Component `{id}` did not receive `document`: choose the id of the document to send (`document = \"<file id>\"`)."
+                    ),
+                    pos,
+                );
+                String::new()
+            }
+        };
+
+        if let Some(text) = &message
+            && !variables(text).is_empty()
+        {
+            self.error(
+                Code::ForbiddenInterpolation,
+                format!(
+                    "The `message` of component `{id}` has `{{...}}`, but a document message does not interpolate: the customer reads the text as it is."
+                ),
+                message_pos,
+            );
+        }
+
+        let mut values: Vec<DocumentValue> = Vec::new();
+        let mut values_pos: BTreeMap<String, Pos> = BTreeMap::new();
+        let mut seen_fields: BTreeSet<String> = BTreeSet::new();
+        if let Some(expr) = values_expr {
+            let location = format!("`values` of component `{id}`");
+            for item in self.list_items(expr, &location) {
+                let Some((value, value_pos)) = self.collect_document_value(item, &id) else {
+                    continue;
+                };
+                if !seen_fields.insert(value.field.clone()) {
+                    self.error(
+                        Code::DocumentDeclaration,
+                        format!(
+                            "Component `{id}` maps field `{}` more than once: each document field has a single entry in `values`.",
+                            value.field
+                        ),
+                        value_pos,
+                    );
+                    continue;
+                }
+                values_pos.insert(value.field.clone(), value_pos);
+                values.push(value);
+            }
+        }
+
+        let destination = match goes_to {
+            Some(expr) => self.destination(expr, &format!("component `{id}`")),
+            None => {
+                self.error(
+                    Code::MissingArgument,
+                    format!("Component `{id}` did not receive `goes_to`: say which step, decision, component or `end(...)` it leads to."),
+                    goes_to_pos,
+                );
+                RawDestination::Invalid
+            }
+        };
+
+        self.anchor(
+            format!("components[{index}]"),
+            AnchorKind::Component,
+            id.clone(),
+            span,
+        );
+        if let Some(expr) = goes_to {
+            self.anchor(
+                format!("components[{index}].goes_to"),
+                AnchorKind::Destination,
+                destination_id(&destination),
+                expr.span,
+            );
+        }
+        self.idx_components.insert(id.clone(), index);
+        self.components.push(CollectedComponent {
+            id,
+            name: name.unwrap_or_default(),
+            document,
+            message,
+            values,
+            values_pos,
+            destination,
+            pos,
+        });
+    }
+
+    fn collect_document_value(
+        &mut self,
+        expr: &'a AstExpr,
+        component: &str,
+    ) -> Option<(DocumentValue, Pos)> {
+        let pos = self.pos(expr.span);
+        let (name, items) = self.as_call(
+            expr,
+            &format!("an item of `values` of component `{component}`"),
+        )?;
+        if name != "document_value" {
+            self.error(
+                Code::DocumentDeclaration,
+                format!(
+                    "`values` of component `{component}` accepts only `document_value(...)`, not `{name}(...)`."
+                ),
+                pos,
+            );
+            return None;
+        }
+        let mut reader = Reader::new("`document_value`", pos, ARGS_DOCUMENT_VALUE, items);
+        let field = reader.positional_text(self, 0);
+        let field_pos = reader.pos_of("__pos0").unwrap_or(pos);
+        let source_expr = reader.item(self, "source");
+        let equals_expr = reader.item(self, "equals");
+        let fixed_expr = reader.item(self, "fixed");
+        let blank_expr = reader.item(self, "blank");
+        let blank_pos = reader.pos_of("blank").unwrap_or(pos);
+        reader.close(self);
+
+        let Some(field) = field else {
+            self.error(
+                Code::DocumentDeclaration,
+                format!(
+                    "`document_value` of component `{component}` did not receive the field key (first argument): `document_value(\"name\", source = \"step.field\")`."
+                ),
+                pos,
+            );
+            return None;
+        };
+        if field.trim().is_empty() {
+            self.error(
+                Code::DocumentDeclaration,
+                format!("`document_value` of component `{component}` has an empty field key."),
+                field_pos,
+            );
+            return None;
+        }
+
+        let mut type_error = false;
+        let source = match source_expr {
+            Some(expr) => match self.text(
+                expr,
+                &format!("the `source` of document_value `{}.{field}`", component),
+            ) {
+                Some(value) => Some(value),
+                None => {
+                    type_error = true;
+                    None
+                }
+            },
+            None => None,
+        };
+        let equals = match equals_expr {
+            Some(expr) => match self.text(
+                expr,
+                &format!("the `equals` of document_value `{}.{field}`", component),
+            ) {
+                Some(value) => Some(value),
+                None => {
+                    type_error = true;
+                    None
+                }
+            },
+            None => None,
+        };
+        let fixed = match fixed_expr {
+            Some(expr) => {
+                let parsed = match &expr.node {
+                    Expr::Literal(AstLiteral::String(text)) => Some(DocumentSource::Fixed {
+                        value: text.node.clone(),
+                    }),
+                    Expr::Identifier(ident) => match ident.node.ident.as_str() {
+                        "True" => Some(DocumentSource::FixedMark { value: true }),
+                        "False" => Some(DocumentSource::FixedMark { value: false }),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                match parsed {
+                    Some(value) => Some(value),
+                    None => {
+                        let fixed_pos = self.pos(expr.span);
+                        self.error(
+                            Code::WrongType,
+                            format!(
+                                "the `fixed` of document_value `{}.{field}` must be text in quotes or `True`/`False`, not {}.",
+                                component,
+                                descreve(expr)
+                            ),
+                            fixed_pos,
+                        );
+                        type_error = true;
+                        None
+                    }
+                }
+            }
+            None => None,
+        };
+        let blank = match blank_expr {
+            Some(expr) => match self.boolean(
+                expr,
+                &format!("the `blank` of document_value `{}.{field}`", component),
+            ) {
+                Some(true) => Some(true),
+                Some(false) => {
+                    self.error(
+                        Code::DocumentDeclaration,
+                        format!(
+                            "the `blank` of document_value `{}.{field}` must be `True`: to fill the field use `source = ...` or `fixed = ...`.",
+                            component
+                        ),
+                        blank_pos,
+                    );
+                    return None;
+                }
+                None => {
+                    type_error = true;
+                    None
+                }
+            },
+            None => None,
+        };
+        if type_error {
+            return None;
+        }
+
+        let choices = usize::from(source.is_some())
+            + usize::from(fixed.is_some())
+            + usize::from(blank.is_some());
+        if choices == 0 {
+            self.error(
+                Code::DocumentDeclaration,
+                format!(
+                    "document_value `{}.{field}` did not choose how to fill the field: use `source = \"step.field\"`, `fixed = ...` or `blank = True`.",
+                    component
+                ),
+                pos,
+            );
+            return None;
+        }
+        if choices > 1 {
+            self.error(
+                Code::DocumentDeclaration,
+                format!(
+                    "document_value `{}.{field}` has more than one source: use only one of `source`, `fixed` or `blank`.",
+                    component
+                ),
+                pos,
+            );
+            return None;
+        }
+        if equals.is_some() && source.is_none() {
+            self.error(
+                Code::DocumentDeclaration,
+                format!(
+                    "document_value `{}.{field}` has `equals` without `source`: `equals` only applies together with `source`.",
+                    component
+                ),
+                pos,
+            );
+            return None;
+        }
+        let source = if let Some(path) = source {
+            match equals {
+                Some(value) => DocumentSource::CollectedEquals { path, value },
+                None => DocumentSource::Collected { path },
+            }
+        } else if let Some(fixed) = fixed {
+            fixed
+        } else {
+            DocumentSource::Blank
+        };
+        Some((DocumentValue { field, source }, pos))
     }
 
     fn rule(&mut self, expr: &'a AstExpr, location: &str) -> RawRule {
@@ -1401,7 +1754,7 @@ impl<'a> Form<'a> {
                 if name != "end" {
                     self.error(
                         Code::WrongType,
-                        format!("{location} must point to the id of a step, a decision or `end(\"id\")`, not to `{name}(...)`."),
+                        format!("{location} must point to the id of a step, a decision, a component or `end(\"id\")`, not to `{name}(...)`."),
                         pos,
                     );
                     return RawDestination::Invalid;
@@ -1449,7 +1802,7 @@ impl<'a> Form<'a> {
             _ => {
                 self.error(
                     Code::WrongType,
-                    format!("{location} must point to the id of a step, a decision or `end(\"id\")`, not to {}.", descreve(expr)),
+                    format!("{location} must point to the id of a step, a decision, a component or `end(\"id\")`, not to {}.", descreve(expr)),
                     pos,
                 );
                 RawDestination::Invalid
@@ -1627,6 +1980,12 @@ impl<'a> Form<'a> {
             Some((id, pos)) => {
                 if self.idx_steps.contains_key(&id) {
                     start = id;
+                } else if self.idx_components.contains_key(&id) {
+                    self.error(
+                        Code::ComponentRoute,
+                        format!("`start = \"{id}\"` points to component `{id}`: a component cannot be the start of the flow. Start at a step."),
+                        pos,
+                    );
                 } else {
                     self.error(
                         Code::UnknownDestination,
@@ -1690,8 +2049,28 @@ impl<'a> Form<'a> {
             });
         }
 
+        let collected_components = self.components.clone();
+        let mut components: Vec<Component> = Vec::with_capacity(collected_components.len());
+        for collected in collected_components {
+            let id = collected.id.clone();
+            let goes_to = self.resolve(collected.destination, &format!("component `{id}`"));
+            if let Some(target) = goes_to.is_open() {
+                graph.entry(id.clone()).or_default().push(target.to_owned());
+            }
+            components.push(Component::SendDocument {
+                id,
+                name: collected.name,
+                document: collected.document,
+                message: collected.message,
+                values: collected.values,
+                goes_to,
+            });
+        }
+
         self.check_cycle(&graph);
-        self.check_reach(&graph, &start, &steps, &collected_decisions);
+        self.check_component_route(&graph);
+        self.check_reach(&graph, &start, &steps, &collected_decisions, &components);
+        self.check_component_sources(&steps, &decisions, &components, &start);
         self.check_field_uses(&steps);
         self.check_def_uses(&decisions);
         self.check_effects(&steps);
@@ -1712,6 +2091,7 @@ impl<'a> Form<'a> {
             start,
             steps,
             decisions,
+            components,
             ends: self.ends.clone(),
             defs: self.defs.clone(),
         })
@@ -1724,10 +2104,12 @@ impl<'a> Form<'a> {
                     Destination::Step { id }
                 } else if self.idx_decisions.contains_key(&id) {
                     Destination::Decision { id }
+                } else if self.idx_components.contains_key(&id) {
+                    Destination::Component { id }
                 } else {
                     self.error(
                         Code::UnknownDestination,
-                        format!("{location} points to `{id}`, which is not a declared step or decision. Use the id of a `step(...)` or a `decision(...)`."),
+                        format!("{location} points to `{id}`, which is not a declared step, decision or component. Use the id of a `step(...)`, a `decision(...)` or a `send_document(...)`."),
                         pos,
                     );
                     Destination::Step { id }
@@ -1999,6 +2381,7 @@ impl<'a> Form<'a> {
         start: &str,
         steps: &[Step],
         decisions: &[CollectedDecision],
+        components: &[Component],
     ) {
         let mut reached: BTreeSet<String> = BTreeSet::new();
         if !start.is_empty() {
@@ -2054,8 +2437,378 @@ impl<'a> Form<'a> {
                 ));
             }
         }
+        for component in components {
+            if !start.is_empty() && !reached.contains(component.id()) {
+                let pos = self
+                    .components
+                    .iter()
+                    .find(|candidate| candidate.id == component.id())
+                    .map(|candidate| candidate.pos)
+                    .unwrap_or(self.flow_pos);
+                warnings.push((
+                    Code::Unreachable,
+                    format!(
+                        "Component `{}` is not reachable from `start = \"{start}\"`.",
+                        component.id()
+                    ),
+                    pos,
+                ));
+            }
+        }
         for (code, message, pos) in warnings {
             self.warning(code, message, pos);
+        }
+    }
+
+    fn check_component_route(&mut self, graph: &BTreeMap<String, Vec<String>>) {
+        let mut state: BTreeMap<String, u8> = BTreeMap::new();
+        let mut path: Vec<String> = Vec::new();
+        let mut cycle: Option<Vec<String>> = None;
+        let roots: Vec<String> = self
+            .components
+            .iter()
+            .map(|component| component.id.clone())
+            .collect();
+        for root in &roots {
+            if cycle.is_some() {
+                break;
+            }
+            self.visit_component_route(root, graph, &mut state, &mut path, &mut cycle);
+        }
+        let Some(cycle) = cycle else { return };
+        let first = cycle.first().cloned().unwrap_or_default();
+        let pos = self
+            .components
+            .iter()
+            .find(|component| component.id == first)
+            .map(|component| component.pos)
+            .unwrap_or(self.flow_pos);
+        self.error(
+            Code::ComponentRoute,
+            format!(
+                "The components form a cycle without passing through a step ({}): a flow cannot loop back to a component without going through a step.",
+                cycle.join(" → ")
+            ),
+            pos,
+        );
+    }
+
+    fn visit_component_route(
+        &self,
+        no: &str,
+        graph: &BTreeMap<String, Vec<String>>,
+        state: &mut BTreeMap<String, u8>,
+        path: &mut Vec<String>,
+        cycle: &mut Option<Vec<String>>,
+    ) {
+        if cycle.is_some()
+            || (!self.idx_decisions.contains_key(no) && !self.idx_components.contains_key(no))
+        {
+            return;
+        }
+        match state.get(no).copied().unwrap_or(0) {
+            1 => {
+                let mut found: Vec<String> = path
+                    .iter()
+                    .skip_while(|current| current.as_str() != no)
+                    .cloned()
+                    .collect();
+                found.push(no.to_owned());
+                if found
+                    .iter()
+                    .any(|node| self.idx_components.contains_key(node))
+                {
+                    *cycle = Some(found);
+                }
+                return;
+            }
+            2 => return,
+            _ => {}
+        }
+        state.insert(no.to_owned(), 1);
+        path.push(no.to_owned());
+        if let Some(destinations) = graph.get(no) {
+            for destination in destinations {
+                self.visit_component_route(destination, graph, state, path, cycle);
+            }
+        }
+        path.pop();
+        state.insert(no.to_owned(), 2);
+    }
+
+    fn check_component_sources(
+        &mut self,
+        steps: &[Step],
+        decisions: &[Decision],
+        components: &[Component],
+        start: &str,
+    ) {
+        if components.is_empty() {
+            return;
+        }
+        struct Edge {
+            from: String,
+            to: String,
+            adds: Vec<String>,
+        }
+        let mut edges: Vec<Edge> = Vec::new();
+        for step in steps {
+            for action in &step.actions {
+                if let Some(target) = action.goes_to.is_open() {
+                    edges.push(Edge {
+                        from: step.id.clone(),
+                        to: target.to_owned(),
+                        adds: action
+                            .requires
+                            .iter()
+                            .map(|field| format!("{}.{field}", step.id))
+                            .collect(),
+                    });
+                }
+            }
+        }
+        for decision in decisions {
+            for destination in [&decision.then, &decision.otherwise] {
+                if let Some(target) = destination.is_open() {
+                    edges.push(Edge {
+                        from: decision.id.clone(),
+                        to: target.to_owned(),
+                        adds: Vec::new(),
+                    });
+                }
+            }
+        }
+        for component in components {
+            if let Some(target) = component.goes_to().is_open() {
+                edges.push(Edge {
+                    from: component.id().to_owned(),
+                    to: target.to_owned(),
+                    adds: Vec::new(),
+                });
+            }
+        }
+        let mut reachable: BTreeSet<String> = BTreeSet::new();
+        if !start.is_empty() {
+            let mut queue = vec![start.to_owned()];
+            while let Some(node) = queue.pop() {
+                if !reachable.insert(node.clone()) {
+                    continue;
+                }
+                for edge in &edges {
+                    if edge.from == node {
+                        queue.push(edge.to.clone());
+                    }
+                }
+            }
+        }
+        let mut possible: BTreeMap<String, BTreeSet<String>> = reachable
+            .iter()
+            .map(|node| (node.clone(), BTreeSet::new()))
+            .collect();
+        loop {
+            let mut changed = false;
+            for edge in &edges {
+                if !reachable.contains(&edge.from) || !reachable.contains(&edge.to) {
+                    continue;
+                }
+                let source = possible.get(&edge.from).cloned().unwrap_or_default();
+                let mut next = source;
+                next.extend(edge.adds.iter().cloned());
+                let target = possible.entry(edge.to.clone()).or_default();
+                let before = target.len();
+                target.extend(next);
+                if target.len() != before {
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        let universe: BTreeSet<String> = steps
+            .iter()
+            .flat_map(|step| {
+                step.fields
+                    .iter()
+                    .map(move |field| format!("{}.{}", step.id, field.id))
+            })
+            .collect();
+        let mut guaranteed: BTreeMap<String, BTreeSet<String>> = reachable
+            .iter()
+            .map(|node| {
+                (
+                    node.clone(),
+                    if node == start {
+                        BTreeSet::new()
+                    } else {
+                        universe.clone()
+                    },
+                )
+            })
+            .collect();
+        loop {
+            let mut changed = false;
+            for node in &reachable {
+                if node == start {
+                    continue;
+                }
+                let mut intersection: Option<BTreeSet<String>> = None;
+                for edge in edges
+                    .iter()
+                    .filter(|edge| &edge.to == node && reachable.contains(&edge.from))
+                {
+                    let mut from = guaranteed.get(&edge.from).cloned().unwrap_or_default();
+                    from.extend(edge.adds.iter().cloned());
+                    intersection = Some(match intersection {
+                        Some(accumulated) => accumulated.intersection(&from).cloned().collect(),
+                        None => from,
+                    });
+                }
+                let Some(next) = intersection else { continue };
+                if guaranteed.get(node) != Some(&next) {
+                    guaranteed.insert(node.clone(), next);
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        enum Finding {
+            Error(Code, String, Pos),
+            Warning(Code, String, Pos),
+        }
+        let mut findings: Vec<Finding> = Vec::new();
+        for component in components {
+            let Component::SendDocument { id, values, .. } = component;
+            let collected = self.components.iter().find(|candidate| candidate.id == *id);
+            let component_pos = collected
+                .map(|candidate| candidate.pos)
+                .unwrap_or(self.flow_pos);
+            let values_pos = collected
+                .map(|candidate| candidate.values_pos.clone())
+                .unwrap_or_default();
+            let reachable_component = reachable.contains(id);
+            for value in values {
+                let (path, equals) = match &value.source {
+                    DocumentSource::Collected { path } => (path.as_str(), false),
+                    DocumentSource::CollectedEquals { path, .. } => (path.as_str(), true),
+                    DocumentSource::Fixed { .. }
+                    | DocumentSource::FixedMark { .. }
+                    | DocumentSource::Blank => continue,
+                };
+                let value_pos = values_pos
+                    .get(&value.field)
+                    .copied()
+                    .unwrap_or(component_pos);
+                let Some((step_id, field_id)) = path.split_once('.') else {
+                    findings.push(Finding::Error(
+                        Code::UnknownSource,
+                        format!(
+                            "component `{id}` uses `{path}` as origin for field `{}`; use `step.field`, for example `collect.name`.",
+                            value.field
+                        ),
+                        value_pos,
+                    ));
+                    continue;
+                };
+                if !valid_id(step_id) || !valid_id(field_id) {
+                    findings.push(Finding::Error(
+                        Code::UnknownSource,
+                        format!(
+                            "component `{id}` uses `{path}` as origin for field `{}`; use `step.field` with lowercase ids.",
+                            value.field
+                        ),
+                        value_pos,
+                    ));
+                    continue;
+                }
+                let Some(step_index) = self.idx_steps.get(step_id).copied() else {
+                    findings.push(Finding::Error(
+                        Code::UnknownSource,
+                        format!(
+                            "component `{id}` uses `{path}` as origin for field `{}`, but step `{step_id}` does not exist.",
+                            value.field
+                        ),
+                        value_pos,
+                    ));
+                    continue;
+                };
+                let Some(field) = self.steps[step_index]
+                    .step
+                    .fields
+                    .iter()
+                    .find(|field| field.id == field_id)
+                else {
+                    findings.push(Finding::Error(
+                        Code::UnknownSource,
+                        format!(
+                            "component `{id}` uses `{path}` as origin for field `{}`, but step `{step_id}` does not have field `{field_id}`.",
+                            value.field
+                        ),
+                        value_pos,
+                    ));
+                    continue;
+                };
+                if field.kind == FieldKind::Attachment {
+                    findings.push(Finding::Error(
+                        Code::IncompatibleSource,
+                        format!(
+                            "component `{id}` uses `{path}` as origin for field `{}`, but an attachment cannot fill a document field.",
+                            value.field
+                        ),
+                        value_pos,
+                    ));
+                    continue;
+                }
+                if equals && field.kind != FieldKind::Option {
+                    findings.push(Finding::Error(
+                        Code::IncompatibleSource,
+                        format!(
+                            "component `{id}` uses `equals` with `{path}` for field `{}`, but `{path}` is `{}`: `equals` only applies to an option field.",
+                            value.field,
+                            field.kind.as_text()
+                        ),
+                        value_pos,
+                    ));
+                    continue;
+                }
+                if !reachable_component || start.is_empty() {
+                    continue;
+                }
+                let key = format!("{step_id}.{field_id}");
+                let is_possible = possible.get(id).is_some_and(|fields| fields.contains(&key));
+                if !is_possible {
+                    findings.push(Finding::Error(
+                        Code::UnknownSource,
+                        format!(
+                            "component `{id}` uses `{path}` as origin for field `{}`, but no action before it requires `{path}`: the field was not collected before this point. Add `{field_id}` to `requires` of an action on the path.",
+                            value.field
+                        ),
+                        value_pos,
+                    ));
+                    continue;
+                }
+                let is_guaranteed = guaranteed
+                    .get(id)
+                    .is_some_and(|fields| fields.contains(&key));
+                if !is_guaranteed {
+                    findings.push(Finding::Warning(
+                        Code::OptionalSource,
+                        format!(
+                            "component `{id}` uses `{path}` as origin for field `{}`, but some paths reach it without requiring `{path}`: the field may come out blank.",
+                            value.field
+                        ),
+                        value_pos,
+                    ));
+                }
+            }
+        }
+        for finding in findings {
+            match finding {
+                Finding::Error(code, message, pos) => self.error(code, message, pos),
+                Finding::Warning(code, message, pos) => self.warning(code, message, pos),
+            }
         }
     }
 
@@ -2191,7 +2944,10 @@ impl<'a> Form<'a> {
     }
 
     fn check_node_cap(&mut self) {
-        let nodes = self.steps.len() + self.idx_decisions.len() + self.ends.len();
+        let nodes = self.steps.len()
+            + self.idx_decisions.len()
+            + self.idx_components.len()
+            + self.ends.len();
         if nodes > MAX_NODES {
             let pos = self.flow_pos;
             self.error(

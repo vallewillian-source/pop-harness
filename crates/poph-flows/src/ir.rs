@@ -12,6 +12,8 @@ pub struct Ir {
     pub start: String,
     pub steps: Vec<Step>,
     pub decisions: Vec<Decision>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub components: Vec<Component>,
     pub ends: Vec<End>,
     pub defs: Vec<Def>,
 }
@@ -84,11 +86,63 @@ pub struct Def {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Component {
+    SendDocument {
+        id: String,
+        name: String,
+        document: String,
+        message: Option<String>,
+        values: Vec<DocumentValue>,
+        goes_to: Destination,
+    },
+}
+
+impl Component {
+    pub fn id(&self) -> &str {
+        match self {
+            Self::SendDocument { id, .. } => id,
+        }
+    }
+
+    pub fn name(&self) -> &str {
+        match self {
+            Self::SendDocument { name, .. } => name,
+        }
+    }
+
+    pub fn goes_to(&self) -> &Destination {
+        match self {
+            Self::SendDocument { goes_to, .. } => goes_to,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DocumentValue {
+    pub field: String,
+    pub source: DocumentSource,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum DocumentSource {
+    Collected { path: String },
+    CollectedEquals { path: String, value: String },
+    Fixed { value: String },
+    FixedMark { value: bool },
+    Blank,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Destination {
     Step {
         id: String,
     },
     Decision {
+        id: String,
+    },
+    Component {
         id: String,
     },
     End {
@@ -101,13 +155,16 @@ pub enum Destination {
 impl Destination {
     pub fn id(&self) -> &str {
         match self {
-            Self::Step { id } | Self::Decision { id } | Self::End { id, .. } => id,
+            Self::Step { id }
+            | Self::Decision { id }
+            | Self::Component { id }
+            | Self::End { id, .. } => id,
         }
     }
 
     pub fn is_open(&self) -> Option<&str> {
         match self {
-            Self::Step { id } | Self::Decision { id } => Some(id),
+            Self::Step { id } | Self::Decision { id } | Self::Component { id } => Some(id),
             Self::End { .. } => None,
         }
     }

@@ -185,6 +185,15 @@ fn lower_kept(source: &str, digest: &str, edits: &[LowerEdit], limits: &Limits) 
         return result;
     }
     let base_ir = base.ir.clone().expect("a valid projection has IR");
+    if !base_ir.components.is_empty() {
+        let mut result = from_projection(base, LowerStatus::Rejected);
+        result.base_digest = Some(base_digest);
+        result.issues.push(LowerIssue::new(
+            "component_not_supported",
+            "the flow uses a component, which is not supported in this version",
+        ));
+        return result;
+    }
     let Some(index) = spans::index(source) else {
         let mut result = from_projection(base, LowerStatus::Rejected);
         result.base_digest = Some(base_digest);
@@ -246,6 +255,16 @@ fn lower_fresh(document: &Value, limits: &Limits) -> Lowered {
             );
         }
     };
+    if !expected.components.is_empty() {
+        return rejected(
+            None,
+            None,
+            LowerIssue::new(
+                "component_not_supported",
+                "the flow uses a component, which is not supported in this version",
+            ),
+        );
+    }
     let candidate = serialize::document(&expected);
     finish_fresh(&candidate, expected, limits)
 }
@@ -1190,6 +1209,7 @@ impl NewValue {
                     start: String::new(),
                     steps: Vec::new(),
                     decisions: Vec::new(),
+                    components: Vec::new(),
                     ends: Vec::new(),
                     defs: Vec::new(),
                 };

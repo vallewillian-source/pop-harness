@@ -83,6 +83,7 @@ fn flow(steps: Vec<Step>) -> Ir {
         start: beginning,
         steps,
         decisions: Vec::new(),
+        components: Vec::new(),
         ends: vec![End {
             id: "completed".to_owned(),
             result: Some("Completed".to_owned()),

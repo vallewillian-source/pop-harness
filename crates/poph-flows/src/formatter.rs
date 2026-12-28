@@ -6,7 +6,10 @@ use starlark::syntax::ast::{Argument, AstLiteral, AstNoPayload, AstStmt, CallArg
 
 use crate::compiler::{Limits, compile};
 use crate::diagnostics::Diagnostic;
-use crate::ir::{Action, Decision, Destination, Effect, Field, Ir, Rule, Step, Trigger};
+use crate::ir::{
+    Action, Component, Decision, Destination, DocumentSource, DocumentValue, Effect, Field, Ir,
+    Rule, Step, Trigger,
+};
 use crate::language::parse_ast;
 
 pub const WIDTH: usize = 112;
@@ -70,10 +73,12 @@ enum Key {
     Function(String),
     Stage(String),
     Decision(String),
+    Component(String),
 }
 
 fn assemble(ir: &Ir, comments: &BTreeMap<Key, Vec<String>>) -> String {
-    let mut parts: Vec<String> = Vec::with_capacity(ir.steps.len() + ir.decisions.len() + 2);
+    let mut parts: Vec<String> =
+        Vec::with_capacity(ir.steps.len() + ir.decisions.len() + ir.components.len() + 2);
     parts.push(block(Key::Flow, body(&flow_value(ir)), comments));
     for definition in &ir.defs {
         parts.push(block(
@@ -93,6 +98,13 @@ fn assemble(ir: &Ir, comments: &BTreeMap<Key, Vec<String>>) -> String {
         parts.push(block(
             Key::Decision(decision.id.clone()),
             body(&decision_value(decision)),
+            comments,
+        ));
+    }
+    for component in &ir.components {
+        parts.push(block(
+            Key::Component(component.id().to_owned()),
+            body(&component_value(component)),
             comments,
         ));
     }
@@ -143,6 +155,7 @@ fn declaration_key(item: &AstStmt) -> Option<Key> {
                 "flow" => Some(Key::Flow),
                 "step" => id_argument(args).map(Key::Stage),
                 "decision" => id_argument(args).map(Key::Decision),
+                "send_document" => id_argument(args).map(Key::Component),
                 _ => None,
             }
         }
@@ -379,7 +392,9 @@ fn action_value(action: &Action) -> Value {
 
 fn destination_value(destination: &Destination) -> Value {
     match destination {
-        Destination::Step { id } | Destination::Decision { id } => literal(id),
+        Destination::Step { id } | Destination::Decision { id } | Destination::Component { id } => {
+            literal(id)
+        }
         Destination::End {
             id,
             result,
@@ -397,6 +412,51 @@ fn end_value(id: &str, result: Option<&str>, ends_service: bool) -> Value {
         args.push(named("ends_service", boolean(ends_service)));
     }
     call("end", args)
+}
+
+fn component_value(component: &Component) -> Value {
+    match component {
+        Component::SendDocument {
+            id,
+            name,
+            document,
+            message,
+            values,
+            goes_to,
+        } => {
+            let mut args = vec![
+                named("id", literal(id)),
+                named("name", literal(name)),
+                named("document", literal(document)),
+            ];
+            if let Some(message) = message {
+                args.push(named("message", literal(message)));
+            }
+            if !values.is_empty() {
+                args.push(named(
+                    "values",
+                    open_list(values.iter().map(document_value_value).collect()),
+                ));
+            }
+            args.push(named("goes_to", destination_value(goes_to)));
+            call("send_document", args)
+        }
+    }
+}
+
+fn document_value_value(value: &DocumentValue) -> Value {
+    let mut args = vec![positional(literal(&value.field))];
+    match &value.source {
+        DocumentSource::Collected { path } => args.push(named("source", literal(path))),
+        DocumentSource::CollectedEquals { path, value } => {
+            args.push(named("source", literal(path)));
+            args.push(named("equals", literal(value)));
+        }
+        DocumentSource::Fixed { value } => args.push(named("fixed", literal(value))),
+        DocumentSource::FixedMark { value } => args.push(named("fixed", boolean(*value))),
+        DocumentSource::Blank => args.push(named("blank", boolean(true))),
+    }
+    call("document_value", args)
 }
 
 fn decision_value(decision: &Decision) -> Value {
@@ -761,6 +821,7 @@ mod tests {
                 on_enter: Vec::new(),
             }],
             decisions: Vec::new(),
+            components: Vec::new(),
             ends: vec![End {
                 id: "end".to_owned(),
                 result: None,

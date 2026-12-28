@@ -255,6 +255,17 @@ fn state_of_execution(
             result: end.result.clone(),
             ends_service: end.ends_service,
         }
+    } else if ir
+        .components
+        .iter()
+        .any(|component| component.id() == execution.current_node)
+    {
+        tracing::warn!(
+            no = %execution.current_node,
+            execution = %execution.id,
+            "the flow component is not supported in this version"
+        );
+        return None;
     } else {
         tracing::warn!(
             no = %execution.current_node,

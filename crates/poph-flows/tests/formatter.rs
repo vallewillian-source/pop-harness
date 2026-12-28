@@ -606,6 +606,7 @@ impl Generator {
             start: names[0].clone(),
             steps,
             decisions,
+            components: Vec::new(),
             ends,
             defs,
         }
@@ -656,6 +657,7 @@ fn with_complicated_texts(text: &str) -> Ir {
             on_enter: Vec::new(),
         }],
         decisions: Vec::new(),
+        components: Vec::new(),
         ends: vec![End {
             id: "end".to_owned(),
             result: Some(text.to_owned()),
@@ -700,6 +702,7 @@ fn minimal_ir_with_instruction(instruction: &str) -> Ir {
             on_enter: Vec::new(),
         }],
         decisions: Vec::new(),
+        components: Vec::new(),
         ends: vec![End {
             id: "end".to_owned(),
             result: None,
@@ -772,4 +775,49 @@ fn calendar_effect_round_trips_through_the_canonical_form() {
         !printed.contains("operation ="),
         "the operation comes out positional, without the argument name:\n{printed}"
     );
+}
+
+#[test]
+fn send_document_component_formats_idempotently_and_round_trips() {
+    let path = format!(
+        "{}/../../tests/contracts/base/flows/send_document.star",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let source = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{path}: {error}"));
+    let before = compiles(&source);
+    let printed = print(&before);
+    assert!(printed.contains("send_document("), "{printed}");
+    assert!(
+        printed
+            .contains("document_value(\"plan\", source = \"collect.plan\", equals = \"annual\")"),
+        "{printed}"
+    );
+    let reparsed = compiles(&printed);
+    assert_eq!(before, reparsed, "the component round trip changed the IR");
+    let once = format(&source).expect("the fixture compiles");
+    let twice = format(&once).expect("the formatted fixture compiles");
+    assert_eq!(
+        once, twice,
+        "formatting the component twice changed the text"
+    );
+    assert_eq!(compiles(&once), before, "formatting changed the structure");
+    assert_eq!(once, source, "the send_document fixture is canonical");
+}
+
+#[test]
+fn component_formatting_keeps_comments_above_the_declaration() {
+    let source = format!(
+        "# Component comment\n{}",
+        std::fs::read_to_string(format!(
+            "{}/../../tests/contracts/base/flows/send_document.star",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .expect("fixture")
+    );
+    let canonical = format(&source).expect("the flow with a comment compiles");
+    assert!(
+        canonical.starts_with("# Component comment\nflow("),
+        "{canonical}"
+    );
+    assert_eq!(format(&canonical).expect("idempotent"), canonical);
 }

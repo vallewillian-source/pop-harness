@@ -23,6 +23,16 @@ pub struct Resolution {
 }
 
 pub fn validate(ir: &Ir) -> Vec<Diagnostic> {
+    if let Some(component) = ir.components.first() {
+        return vec![Diagnostic::error_at(
+            Code::InvalidEffect,
+            format!(
+                "component `{}` is not supported in this version of the validator",
+                component.id()
+            ),
+            format!("components[0] (id \"{}\")", component.id()),
+        )];
+    }
     let mut validator = Validator::new(ir);
     validator.check_steps();
     validator.check_decisions();
@@ -783,6 +793,13 @@ impl<'a> Validator<'a> {
                     );
                 }
             }
+            Destination::Component { id } => {
+                self.error_at(
+                    Code::InvalidEffect,
+                    format!("component `{id}` is not supported in this version of the validator"),
+                    path,
+                );
+            }
             Destination::End {
                 id,
                 result,
@@ -950,7 +967,10 @@ impl<'a> Validator<'a> {
     }
 
     fn check_limit(&mut self) {
-        let nodes = self.ir.steps.len() + self.ir.decisions.len() + self.ir.ends.len();
+        let nodes = self.ir.steps.len()
+            + self.ir.decisions.len()
+            + self.ir.components.len()
+            + self.ir.ends.len();
         if nodes > MAX_NODES {
             self.error_at(
                 Code::NodeLimit,

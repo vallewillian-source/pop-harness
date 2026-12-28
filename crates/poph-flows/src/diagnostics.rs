@@ -47,6 +47,13 @@ pub enum Code {
     LongText,
     UnknownDepartment,
     InvalidEffect,
+    DocumentDeclaration,
+    DocumentUnavailable,
+    DocumentFieldUnmapped,
+    UnknownSource,
+    IncompatibleSource,
+    ComponentRoute,
+    OptionalSource,
 }
 
 impl Code {
@@ -93,13 +100,22 @@ impl Code {
         Self::LongText,
         Self::UnknownDepartment,
         Self::InvalidEffect,
+        Self::DocumentDeclaration,
+        Self::DocumentUnavailable,
+        Self::DocumentFieldUnmapped,
+        Self::UnknownSource,
+        Self::IncompatibleSource,
+        Self::ComponentRoute,
+        Self::OptionalSource,
     ];
 
     pub fn from_compiler() -> impl Iterator<Item = Self> {
-        Self::ALL
-            .iter()
-            .copied()
-            .filter(|code| *code != Self::UnknownDepartment)
+        Self::ALL.iter().copied().filter(|code| {
+            !matches!(
+                code,
+                Self::UnknownDepartment | Self::DocumentUnavailable | Self::DocumentFieldUnmapped
+            )
+        })
     }
 
     pub fn as_text(self) -> &'static str {
@@ -146,6 +162,13 @@ impl Code {
             Self::LongText => "FLX64",
             Self::UnknownDepartment => "FLX65",
             Self::InvalidEffect => "FLX29",
+            Self::DocumentDeclaration => "FLX30",
+            Self::DocumentUnavailable => "FLX31",
+            Self::DocumentFieldUnmapped => "FLX32",
+            Self::UnknownSource => "FLX33",
+            Self::IncompatibleSource => "FLX34",
+            Self::ComponentRoute => "FLX35",
+            Self::OptionalSource => "FLX66",
         }
     }
 
@@ -315,10 +338,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn closed_list_has_the_42_document_codes() {
-        assert_eq!(Code::ALL.len(), 42);
-        assert_eq!(Code::from_compiler().count(), 41);
+    fn closed_list_has_the_49_document_codes() {
+        assert_eq!(Code::ALL.len(), 49);
+        assert_eq!(Code::from_compiler().count(), 46);
         assert!(!Code::from_compiler().any(|c| c == Code::UnknownDepartment));
+        assert!(!Code::from_compiler().any(|c| c == Code::DocumentUnavailable));
+        assert!(!Code::from_compiler().any(|c| c == Code::DocumentFieldUnmapped));
     }
 
     #[test]
