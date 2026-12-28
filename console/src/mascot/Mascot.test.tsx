@@ -10,8 +10,8 @@ describe("MascotIcon", () => {
     it("is decorative without a label and an image with one", () => {
         const { container, rerender } = render(<MascotIcon size={16} />);
         expect(container.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
-        rerender(<MascotIcon size={16} label="POP Bot" />);
-        expect(screen.getByRole("img", { name: "POP Bot" })).toBeInTheDocument();
+        rerender(<MascotIcon size={16} label="Mascot" />);
+        expect(screen.getByRole("img", { name: "Mascot" })).toBeInTheDocument();
     });
 
     it("draws bigger features at small sizes", () => {
@@ -35,11 +35,11 @@ describe("Mascot", () => {
     });
 
     it("shows the still figure at once and then the live rig", async () => {
-        const { container } = render(<Mascot size={64} label="POP Bot" />);
+        const { container } = render(<Mascot size={64} label="Mascot" />);
         expect(container.querySelector("circle")).not.toBeNull();
         await waitFor(() => expect(container.querySelector("circle")).toBeNull());
         expect(container.querySelectorAll("svg")).toHaveLength(1);
-        expect(screen.getByRole("img", { name: "POP Bot" })).toBeInTheDocument();
+        expect(screen.getByRole("img", { name: "Mascot" })).toBeInTheDocument();
     });
 
     it("keeps only the newest instance alive and gives life back when it leaves", async () => {

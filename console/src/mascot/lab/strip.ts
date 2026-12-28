@@ -1,5 +1,6 @@
 import { Player } from "../player";
 import { Rig } from "../rig";
+import { seeded } from "../testing";
 import { clipById } from "./clips";
 
 export type StripRequest = {
@@ -12,19 +13,11 @@ export type StripRequest = {
     theme: "dark" | "light";
     pad?: number;
     labels?: boolean;
-    outro?: number;
+    finishAt?: number;
 };
 
-function seeded(seed: number): () => number {
-    let state = seed;
-    return () => {
-        state = (state * 16807) % 2147483647;
-        return state / 2147483647;
-    };
-}
-
 export function renderStrip(request: StripRequest): void {
-    const { cues, size, from, to, step, columns, theme, pad = 0.28, labels = true, outro } = request;
+    const { cues, size, from, to, step, columns, theme, pad = 0.28, labels = true, finishAt } = request;
     document.documentElement.dataset["theme"] = theme;
     const cell = Math.round(size * (1 + pad * 2));
     const page = document.createElement("div");
@@ -42,7 +35,7 @@ export function renderStrip(request: StripRequest): void {
     const queue = [...cues];
     for (let now = 0; now <= to + 1; now += tick) {
         while (queue[0] !== undefined && queue[0].at <= now) player.play(clipById((queue.shift() as { clip: string }).clip));
-        if (outro !== undefined && now >= outro) player.finish();
+        if (finishAt !== undefined && now >= finishAt) player.finish();
         player.advance(tick);
         if (now + tick / 2 < next) continue;
         next += step;

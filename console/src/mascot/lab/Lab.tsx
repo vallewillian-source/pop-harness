@@ -223,7 +223,7 @@ function ChatPanel({ theme, scene, size, children }: { theme: Theme; scene: Scen
             <header>
                 {children}
                 <span>
-                    <strong>POP Bot</strong>
+                    <strong>Assistant</strong>
                     <small>{scene.state}</small>
                 </span>
             </header>
@@ -271,7 +271,7 @@ export function Lab() {
     return (
         <main className="lab">
             <header className="lab-top">
-                <h1>POP Bot mascot lab</h1>
+                <h1>Mascot lab</h1>
                 <Choice label="Speed" value={speed} options={SPEEDS} show={(option) => `${option}x`} onChange={setSpeed} />
                 <Choice label="Clip size" value={size} options={SIZES} show={(option) => `${option} px`} onChange={setSize} />
                 <Choice label="Theme" value={themes} options={["both", "dark", "light"] as const} onChange={setThemes} />

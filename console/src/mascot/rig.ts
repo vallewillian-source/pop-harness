@@ -42,7 +42,7 @@ export class PropView {
     private readonly nodes: SVGGElement[] = [];
     private readonly transforms: Cell[];
     private readonly opacities: Cell[];
-    private level = Number.NaN;
+    private level = -1;
     private hidden = false;
 
     constructor(kind: string, layers: { back: SVGGElement; under: SVGGElement; front: SVGGElement }, detailed: boolean) {

@@ -35,6 +35,7 @@ describe("MascotClock", () => {
         host.run(1500);
         expect(host.waiting).toBeGreaterThan(0);
         host.conceal(true);
+        expect(host.waiting).toBe(0);
         const scheduled = host.scheduled;
         const frozen = svg.innerHTML;
         const frames = clock.frames;
