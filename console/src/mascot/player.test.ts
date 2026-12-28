@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { mascotLab } from "../i18n/pt-BR/mascotLab";
 import { PROP_CHANNELS, STATES, TOPICS, sampleProp, type Clip } from "./clip";
 import { REST_BODY } from "./geometry";
 import { CLIPS } from "./lab/clips";
@@ -209,5 +210,11 @@ describe("Player", () => {
                 expect(a).toBeGreaterThan(0);
             }
         }
+    });
+});
+
+describe("lab", () => {
+    it("names every clip", () => {
+        expect(Object.keys(mascotLab.clipNames).sort()).toEqual(CLIPS.map((clip) => clip.id).sort());
     });
 });

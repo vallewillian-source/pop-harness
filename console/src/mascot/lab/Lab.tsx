@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { mascotLab as TEXT } from "../../i18n/pt-BR/mascotLab";
 import { STATES, type Clip, type MascotState } from "../clip";
 import { MascotClock, type ClockClient } from "../clock";
 import { mountMascot, type MascotHandle } from "../engine";
@@ -12,8 +13,12 @@ import "../mascot.css";
 import "./lab.css";
 
 type Theme = "dark" | "light";
+type Filter = MascotState | "all";
 
-const SIZES = [24, 32, 40, 64, 160] as const;
+const CLIP_NAMES: Readonly<Record<string, string>> = TEXT.clipNames;
+const FILTERS: readonly Filter[] = ["all", ...STATES];
+
+const SIZES = [32, 40, 64, 96, 160] as const;
 const SPEEDS = [0.25, 0.5, 0.75, 1] as const;
 
 function useClient(clock: MascotClock, client: ClockClient): void {
@@ -23,8 +28,12 @@ function useClient(clock: MascotClock, client: ClockClient): void {
     }, [client, clock]);
 }
 
-function ClipView({ clip, size, clock }: { clip: Clip; size: number; clock: MascotClock }) {
+function ClipView({ clip, size, clock, take }: { clip: Clip; size: number; clock: MascotClock; take: number }) {
     const stage = useRef<SVGSVGElement | null>(null);
+    const replay = useRef<() => void>(() => undefined);
+    useEffect(() => {
+        if (take > 0) replay.current();
+    }, [take]);
     useEffect(() => {
         const svg = stage.current;
         if (svg === null) return;
@@ -36,6 +45,7 @@ function ClipView({ clip, size, clock }: { clip: Clip; size: number; clock: Masc
             player.finish();
         };
         start();
+        let shown = false;
         const client: ClockClient = {
             advance: (elapsed) => {
                 const need = player.advance(elapsed);
@@ -47,11 +57,19 @@ function ClipView({ clip, size, clock }: { clip: Clip; size: number; clock: Masc
             },
         };
         const observer = new IntersectionObserver((entries) => {
-            if (entries[entries.length - 1]?.isIntersecting === true) clock.add(client);
+            shown = entries[entries.length - 1]?.isIntersecting === true;
+            if (shown) clock.add(client);
             else clock.remove(client);
         });
         observer.observe(svg);
+        replay.current = () => {
+            start();
+            if (!shown) return;
+            clock.remove(client);
+            clock.add(client);
+        };
         return () => {
+            replay.current = () => undefined;
             observer.disconnect();
             clock.remove(client);
             player.destroy();
@@ -64,13 +82,31 @@ function ClipView({ clip, size, clock }: { clip: Clip; size: number; clock: Masc
     );
 }
 
+function ClipCard({ clip, size, clock, round }: { clip: Clip; size: number; clock: MascotClock; round: number }) {
+    const [take, setTake] = useState(0);
+    return (
+        <figure>
+            <ClipView clip={clip} size={size} clock={clock} take={take + round} />
+            <figcaption>
+                <b>{CLIP_NAMES[clip.id] ?? clip.id}</b>
+                <code>{clip.id}</code>
+            </figcaption>
+            <button type="button" onClick={() => setTake((count) => count + 1)}>
+                {TEXT.replay}
+            </button>
+        </figure>
+    );
+}
+
 function Directed({
     state,
+    take = 0,
     size,
     clock,
     onSwap,
 }: {
     state: MascotState;
+    take?: number;
     size: number;
     clock: MascotClock;
     onSwap?: (clip: Clip) => void;
@@ -83,7 +119,7 @@ function Directed({
     useEffect(() => {
         latest.current = state;
         handle.current?.request(state);
-    }, [state]);
+    }, [state, take]);
     useEffect(() => {
         const svg = stage.current;
         if (svg === null) return;
@@ -145,19 +181,19 @@ function Meter({ meter }: { meter: SwapMeter }) {
     return (
         <dl className="lab-meter">
             <div>
-                <dt>Swaps in the last second</dt>
+                <dt>{TEXT.lastSecond}</dt>
                 <dd>{meter.lastSecond()}</dd>
             </div>
             <div>
-                <dt>Most in any second</dt>
+                <dt>{TEXT.worst}</dt>
                 <dd>{meter.worst}</dd>
             </div>
             <div>
-                <dt>Shortest gap</dt>
-                <dd>{meter.shortest === Infinity ? "none yet" : `${Math.floor(meter.shortest)} ms`}</dd>
+                <dt>{TEXT.shortest}</dt>
+                <dd>{meter.shortest === Infinity ? TEXT.none : `${Math.floor(meter.shortest)} ms`}</dd>
             </div>
             <div>
-                <dt>Total swaps</dt>
+                <dt>{TEXT.total}</dt>
                 <dd>{meter.total}</dd>
             </div>
         </dl>
@@ -223,8 +259,8 @@ function ChatPanel({ theme, scene, size, children }: { theme: Theme; scene: Scen
             <header>
                 {children}
                 <span>
-                    <strong>Assistant</strong>
-                    <small>{scene.state}</small>
+                    <strong>{TEXT.assistant}</strong>
+                    <small>{TEXT.stateNames[scene.state]}</small>
                 </span>
             </header>
             <div className="lab-thread">
@@ -236,8 +272,8 @@ function ChatPanel({ theme, scene, size, children }: { theme: Theme; scene: Scen
                 ))}
             </div>
             <footer className={scene.tray ? "lab-tray lab-tray--on" : "lab-tray"}>
-                <span>1 change waiting for approval</span>
-                <b>Approve</b>
+                <span>{TEXT.waiting}</span>
+                <b>{TEXT.approve}</b>
             </footer>
         </section>
     );
@@ -245,13 +281,21 @@ function ChatPanel({ theme, scene, size, children }: { theme: Theme; scene: Scen
 
 const NOOP: ClockClient = { advance: () => Infinity };
 
+export function SoloClip({ clip, size }: { clip: Clip; size: number }) {
+    const clock = useMemo(() => new MascotClock(), []);
+    return <ClipView clip={clip} size={size} clock={clock} take={0} />;
+}
+
 export function Lab() {
     const clock = useMemo(() => new MascotClock(), []);
     useClient(clock, NOOP);
     const [state, setState] = useState<MascotState>("idle");
-    const [size, setSize] = useState<number>(64);
+    const [size, setSize] = useState<number>(96);
     const [speed, setSpeed] = useState<number>(1);
     const [themes, setThemes] = useState<"dark" | "light" | "both">("both");
+    const [take, setTake] = useState(0);
+    const [filter, setFilter] = useState<Filter>("all");
+    const [round, setRound] = useState(0);
     const [playing, setPlaying] = useState(true);
     const [current, setCurrent] = useState("");
     const stageMeter = useMemo(() => new SwapMeter(), []);
@@ -266,22 +310,41 @@ export function Lab() {
         },
         [stageMeter],
     );
+    const clips = CLIPS.filter((clip) => filter === "all" || clip.state === filter);
     const visible: Theme[] = themes === "both" ? ["dark", "light"] : [themes];
 
     return (
         <main className="lab">
             <header className="lab-top">
-                <h1>Mascot lab</h1>
-                <Choice label="Speed" value={speed} options={SPEEDS} show={(option) => `${option}x`} onChange={setSpeed} />
-                <Choice label="Clip size" value={size} options={SIZES} show={(option) => `${option} px`} onChange={setSize} />
-                <Choice label="Theme" value={themes} options={["both", "dark", "light"] as const} onChange={setThemes} />
+                <h1>{TEXT.title}</h1>
+                <Choice label={TEXT.speed} value={speed} options={SPEEDS} show={(option) => `${option}x`} onChange={setSpeed} />
+                <Choice label={TEXT.size} value={size} options={SIZES} show={(option) => `${option} px`} onChange={setSize} />
+                <Choice
+                    label={TEXT.theme}
+                    value={themes}
+                    options={["both", "dark", "light"] as const}
+                    show={(option) => TEXT[option]}
+                    onChange={setThemes}
+                />
             </header>
 
             <section className="lab-block">
-                <h2>Director</h2>
-                <Choice label="State" value={state} options={STATES} onChange={setState} />
+                <h2>{TEXT.states}</h2>
+                <p className="lab-hint">{TEXT.statesHint}</p>
+                <Choice
+                    label={TEXT.state}
+                    value={state}
+                    options={STATES}
+                    show={(option) => TEXT.stateNames[option]}
+                    onChange={setState}
+                />
                 <p className="lab-now">
-                    Playing <code>{current}</code>
+                    <button type="button" onClick={() => setTake((count) => count + 1)}>
+                        {TEXT.again}
+                    </button>
+                    <span>
+                        {TEXT.playing} <b>{CLIP_NAMES[current] ?? current}</b> <code>{current}</code>
+                    </span>
                 </p>
                 <Meter meter={stageMeter} />
                 <div className="lab-sizes">
@@ -291,6 +354,7 @@ export function Lab() {
                                 <figure key={pixels}>
                                     <Directed
                                         state={state}
+                                        take={take}
                                         size={pixels}
                                         clock={clock}
                                         onSwap={theme === visible[0] && pixels === 160 ? onStageSwap : undefined}
@@ -310,9 +374,9 @@ export function Lab() {
             </section>
 
             <section className="lab-block">
-                <h2>Conversation</h2>
+                <h2>{TEXT.conversation}</h2>
                 <button type="button" className="lab-play" onClick={() => setPlaying((value) => !value)}>
-                    {playing ? "Pause" : "Play"}
+                    {playing ? TEXT.pause : TEXT.play}
                 </button>
                 <Meter meter={chatMeter} />
                 <div className="lab-panels">
@@ -330,14 +394,24 @@ export function Lab() {
             </section>
 
             <section className="lab-block">
-                <h2>Clips</h2>
+                <h2>{TEXT.clips}</h2>
+                <Choice
+                    label={TEXT.filter}
+                    value={filter}
+                    options={FILTERS}
+                    show={(option) => (option === "all" ? TEXT.all : TEXT.stateNames[option])}
+                    onChange={setFilter}
+                />
+                <p className="lab-now">
+                    <button type="button" onClick={() => setRound((count) => count + 1)}>
+                        {TEXT.replayAll}
+                    </button>
+                    <span>{TEXT.count.replace("{count}", String(clips.length))}</span>
+                </p>
                 {visible.map((theme) => (
                     <div key={theme} className="lab-grid" data-theme={theme}>
-                        {CLIPS.map((clip) => (
-                            <figure key={clip.id}>
-                                {size <= 28 ? <MascotIcon size={size} /> : <ClipView clip={clip} size={size} clock={clock} />}
-                                <figcaption>{clip.id}</figcaption>
-                            </figure>
+                        {clips.map((clip) => (
+                            <ClipCard key={clip.id} clip={clip} size={size} clock={clock} round={round} />
                         ))}
                     </div>
                 ))}

@@ -73,12 +73,22 @@ body {
     margin-top: 28px;
 }
 
+.lab-hint {
+    margin: -8px 0 12px;
+    color: #98a2ad;
+}
+
 .lab-now {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 14px;
     margin: 12px 0;
     color: #98a2ad;
 }
 
-.lab-now code {
+.lab-now b,
+.lab-now button {
     color: #eef1f4;
 }
 
@@ -112,6 +122,30 @@ body {
 .lab-panel[data-theme="light"] {
     background: #e4e9ed;
     color: #16181a;
+}
+
+.lab figcaption b,
+.lab figcaption code {
+    display: block;
+    text-align: center;
+}
+
+.lab figcaption b {
+    color: #eef1f4;
+    font-weight: 600;
+}
+
+.lab [data-theme="light"] figcaption {
+    color: #56616b;
+}
+
+.lab [data-theme="light"] figcaption b {
+    color: #16181a;
+}
+
+.lab [data-theme="light"] figure button {
+    border-color: #b4bec7;
+    background: #f7f9fa;
 }
 
 .lab-surface {
