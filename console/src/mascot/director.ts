@@ -45,8 +45,8 @@ export type DirectorOptions = {
 export class Director {
     state: MascotState = "idle";
     topic: MascotTopic | null = null;
-    private wanted: MascotState = "idle";
     cues: readonly Cue[] = [];
+    private wanted: MascotState = "idle";
     private moment: MascotState | null = null;
     private momentCue: Cue | null = null;
     private called = false;

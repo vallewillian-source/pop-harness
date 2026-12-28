@@ -272,3 +272,36 @@ body {
     gap: 100px;
     padding: 80px;
 }
+
+.lab-when {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 6px;
+    margin: 12px 0 4px;
+}
+
+.lab-when label span {
+    display: block;
+    padding: 0 0 4px;
+    color: #98a2ad;
+    font-size: 12px;
+}
+
+.lab-when input {
+    padding: 4px 8px;
+    border: 1px solid #333a40;
+    border-radius: 7px;
+    background: #1c1f22;
+    color: inherit;
+    font: inherit;
+}
+
+.lab-when .lab-choice {
+    margin-left: 12px;
+}
+
+.lab-when p {
+    flex-basis: 100%;
+    margin: 4px 0 0;
+}

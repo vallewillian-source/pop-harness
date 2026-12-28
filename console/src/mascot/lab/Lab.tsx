@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { mascotLab as TEXT } from "../../i18n/pt-BR/mascotLab";
-import { STATES, type Clip, type MascotState } from "../clip";
+import { cuesAt } from "../almanac";
+import { STATES, type Clip, type Cue, type MascotState } from "../clip";
 import { createSheet, Painter } from "../canvas";
 import { MascotClock, type ClockClient } from "../clock";
-import { mountMascot, type MascotHandle } from "../engine";
+import { mountMascot, warmMascot, type MascotHandle } from "../engine";
 import { MascotIcon } from "../MascotIcon";
 import { Player } from "../player";
 import { Rig } from "../rig";
+import { createSeenStore } from "../seen";
 import { CLIPS } from "./clips";
 import { SwapMeter } from "./meter";
-import { Seat } from "./Seat";
 import { CONVERSATION, CONVERSATION_MS, type Line } from "./script";
+import { Seat } from "./Seat";
+import { asField, fromField, occasionsOf, simulate, type Simulation } from "./when";
 import "../mascot.css";
 import "./lab.css";
 
@@ -22,6 +25,12 @@ const FILTERS: readonly Filter[] = ["all", ...STATES];
 
 const SIZES = [32, 40, 64, 96, 160] as const;
 const SPEEDS = [0.25, 0.5, 0.75, 1] as const;
+const LOCALES = ["pt-BR", "en"] as const;
+const SIGNALS = ["none", "long", "risk", "spree"] as const;
+
+type Signal = (typeof SIGNALS)[number];
+
+const cueOf = (signal: Signal): Cue | null => (signal === "none" ? null : signal);
 
 function useClient(clock: MascotClock, client: ClockClient): void {
     useEffect(() => {
@@ -105,34 +114,58 @@ function Directed({
     take = 0,
     size,
     clock,
+    signal = "none",
+    simulation = null,
+    locale,
     onSwap,
 }: {
     state: MascotState;
     take?: number;
     size: number;
     clock: MascotClock;
+    signal?: Signal;
+    simulation?: Simulation | null;
+    locale?: string;
     onSwap?: (clip: Clip) => void;
 }) {
     const stage = useRef<HTMLCanvasElement | null>(null);
     const handle = useRef<MascotHandle | null>(null);
-    const latest = useRef(state);
+    const latest = useRef({ state, signal });
     const swap = useRef(onSwap);
     swap.current = onSwap;
     useEffect(() => {
-        latest.current = state;
-        handle.current?.request(state);
-    }, [state, take]);
+        latest.current = { state, signal };
+        const cue = cueOf(signal);
+        handle.current?.cues(cue === null ? [] : [cue]);
+        handle.current?.request(state, cue);
+    }, [signal, state, take]);
     useEffect(() => {
         const canvas = stage.current;
         if (canvas === null) return;
         let dropped = false;
-        void mountMascot(canvas, { size, state: latest.current, clock, onSwap: (clip) => swap.current?.(clip) }).then((made) => {
+        let dated = simulation === null;
+        const seen = simulation === null ? undefined : createSeenStore({ storage: null, now: simulation.now });
+        void mountMascot(canvas, {
+            size,
+            state: latest.current.state,
+            clock,
+            seen,
+            now: simulation?.now,
+            locale,
+            random: () => Math.random() * (dated ? 1 : 0.39),
+            onSwap: (clip) => {
+                if (clip.cue !== null) dated = true;
+                swap.current?.(clip);
+            },
+        }).then((made) => {
             if (dropped) {
                 made.destroy();
                 return;
             }
             handle.current = made;
-            made.request(latest.current);
+            const cue = cueOf(latest.current.signal);
+            made.cues(cue === null ? [] : [cue]);
+            made.request(latest.current.state, cue);
             made.run(true);
         });
         return () => {
@@ -140,7 +173,7 @@ function Directed({
             handle.current?.destroy();
             handle.current = null;
         };
-    }, [clock, size]);
+    }, [clock, locale, simulation, size]);
     return <Seat stage={stage} size={size} />;
 }
 
@@ -277,6 +310,39 @@ function ChatPanel({ theme, scene, size, children }: { theme: Theme; scene: Scen
     );
 }
 
+function When({ simulation, locale, onChange, onLocale }: {
+    simulation: Simulation | null;
+    locale: (typeof LOCALES)[number];
+    onChange: (simulation: Simulation | null) => void;
+    onLocale: (locale: (typeof LOCALES)[number]) => void;
+}) {
+    const cues = cuesAt(simulation?.at ?? new Date(), locale);
+    return (
+        <div className="lab-when">
+            <label>
+                <span>{TEXT.when}</span>
+                <input
+                    type="datetime-local"
+                    value={simulation === null ? "" : asField(simulation.at)}
+                    onChange={(event) => onChange(simulate(fromField(event.target.value)))}
+                />
+            </label>
+            <button type="button" aria-pressed={simulation === null} onClick={() => onChange(null)}>
+                {TEXT.today}
+            </button>
+            {occasionsOf(new Date().getFullYear()).map(({ cue, at }) => (
+                <button key={cue} type="button" aria-pressed={simulation?.at.getTime() === at.getTime()} onClick={() => onChange(simulate(at))}>
+                    {TEXT.cueNames[cue]}
+                </button>
+            ))}
+            <Choice label={TEXT.locale} value={locale} options={LOCALES} onChange={onLocale} />
+            <p>
+                {TEXT.active} <b>{cues.length === 0 ? TEXT.noCue : cues.map((cue) => TEXT.cueNames[cue]).join(", ")}</b>
+            </p>
+        </div>
+    );
+}
+
 const NOOP: ClockClient = { advance: () => Infinity };
 
 export function SoloClips({ clips, size }: { clips: readonly Clip[]; size: number }) {
@@ -293,6 +359,7 @@ export function SoloClips({ clips, size }: { clips: readonly Clip[]; size: numbe
 export function Lab() {
     const clock = useMemo(() => new MascotClock(), []);
     useClient(clock, NOOP);
+    useEffect(() => void warmMascot(), []);
     const [state, setState] = useState<MascotState>("idle");
     const [size, setSize] = useState<number>(96);
     const [speed, setSpeed] = useState<number>(1);
@@ -302,6 +369,9 @@ export function Lab() {
     const [round, setRound] = useState(0);
     const [playing, setPlaying] = useState(true);
     const [current, setCurrent] = useState("");
+    const [signal, setSignal] = useState<Signal>("none");
+    const [simulation, setSimulation] = useState<Simulation | null>(null);
+    const [locale, setLocale] = useState<(typeof LOCALES)[number]>("pt-BR");
     const stageMeter = useMemo(() => new SwapMeter(), []);
     const chatMeter = useMemo(() => new SwapMeter(), []);
     const scene = useConversation(clock, playing);
@@ -342,6 +412,15 @@ export function Lab() {
                     show={(option) => TEXT.stateNames[option]}
                     onChange={setState}
                 />
+                <Choice
+                    label={TEXT.signal}
+                    value={signal}
+                    options={SIGNALS}
+                    show={(option) => (option === "none" ? TEXT.noCue : TEXT.cueNames[option])}
+                    onChange={setSignal}
+                />
+                <When simulation={simulation} locale={locale} onChange={setSimulation} onLocale={setLocale} />
+                <p className="lab-hint">{TEXT.whenHint}</p>
                 <p className="lab-now">
                     <button type="button" onClick={() => setTake((count) => count + 1)}>
                         {TEXT.again}
@@ -361,6 +440,9 @@ export function Lab() {
                                         take={take}
                                         size={pixels}
                                         clock={clock}
+                                        signal={signal}
+                                        simulation={simulation}
+                                        locale={locale}
                                         onSwap={theme === visible[0] && pixels === 160 ? onStageSwap : undefined}
                                     />
                                     <figcaption>{pixels}</figcaption>
