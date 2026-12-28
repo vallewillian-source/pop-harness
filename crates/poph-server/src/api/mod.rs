@@ -24,6 +24,8 @@ mod conversation_analytics;
 mod conversations;
 mod department_invites;
 mod departments;
+mod document_fields;
+mod documents;
 mod example_org;
 pub(crate) mod files;
 pub mod flow_authoring;
@@ -380,6 +382,22 @@ pub(crate) fn rest_router(state: ServerState) -> Router {
             get(library::content),
         )
         .route(
+            "/admin/v1/orgs/{org_id}/agents/{agent_id}/files/{file_id}/fields",
+            get(document_fields::show).put(document_fields::save),
+        )
+        .route(
+            "/admin/v1/orgs/{org_id}/agents/{agent_id}/files/{file_id}/fields/preview",
+            axum::routing::post(document_fields::preview),
+        )
+        .route(
+            "/admin/v1/orgs/{org_id}/documents",
+            get(documents::list),
+        )
+        .route(
+            "/admin/v1/orgs/{org_id}/documents/{file_id}",
+            get(documents::show),
+        )
+        .route(
             "/admin/v1/orgs/{org_id}/conversations",
             get(conversations::list),
         )
@@ -660,6 +678,11 @@ pub fn document() -> utoipa::openapi::OpenApi {
         library::show,
         library::content,
         library::delete,
+        document_fields::show,
+        document_fields::save,
+        document_fields::preview,
+        documents::list,
+        documents::show,
         conversations::list,
         conversations::department_counts,
         conversations::operation,
@@ -819,6 +842,16 @@ pub fn document() -> utoipa::openapi::OpenApi {
         pagination::ListJson<departments::DepartmentJson>,
         library::FileJson,
         pagination::ListJson<library::FileJson>,
+        document_fields::PageJson,
+        document_fields::FieldJson,
+        document_fields::UsageJson,
+        document_fields::FieldsJson,
+        document_fields::FieldsBody,
+        document_fields::PreviewBody,
+        documents::DocumentAgentJson,
+        documents::DocumentSummaryFieldJson,
+        documents::DocumentJson,
+        pagination::ListJson<documents::DocumentJson>,
         test_chat::TestMessageData,
         files::FileUploadData,
         assistant::CreateThreadBody,
@@ -941,6 +974,7 @@ pub fn document() -> utoipa::openapi::OpenApi {
         (name = "instance", description = "Instance model settings and provider test (managed mode)"),
         (name = "matrix", description = "Matrix module: state per org and spaces per department"),
         (name = "flows", description = "Flows: script, validation, publishing, revisions, diff and preview"),
+        (name = "documents", description = "Variable-field documents: fields of a PDF and the organization's PDF list"),
         (name = "cases", description = "Interaction Cases, flow executions and human actions"),
         (name = "internal-chat", description = "Internal chat between attendants: conversations, messages, reads and participants"),
         (name = "usage", description = "Aggregated token usage"),

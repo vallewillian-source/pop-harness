@@ -1,6 +1,6 @@
 pub type Exclusion = (&'static str, &'static str, &'static str);
 
-pub const EXCLUSIONS: [Exclusion; 61] = [
+pub const EXCLUSIONS: [Exclusion; 66] = [
     (
         "POST",
         "/admin/v1/orgs/example",
@@ -301,6 +301,31 @@ pub const EXCLUSIONS: [Exclusion; 61] = [
         "POST",
         "/admin/v1/instance/model/test",
         "The provider test sends the provider key and is managed in the Console, not exposed as a tool",
+    ),
+    (
+        "GET",
+        "/admin/v1/orgs/{org_id}/agents/{agent_id}/files/{file_id}/fields",
+        "Document variable fields are edited in the Console modal and frozen by flow publication, not exposed as a tool",
+    ),
+    (
+        "PUT",
+        "/admin/v1/orgs/{org_id}/agents/{agent_id}/files/{file_id}/fields",
+        "Document variable fields are edited in the Console modal and frozen by flow publication, not exposed as a tool",
+    ),
+    (
+        "POST",
+        "/admin/v1/orgs/{org_id}/agents/{agent_id}/files/{file_id}/fields/preview",
+        "The field preview is a Console editor action, not exposed as a tool",
+    ),
+    (
+        "GET",
+        "/admin/v1/orgs/{org_id}/documents",
+        "The document list feeds the POP Flow document picker and is not exposed as a tool",
+    ),
+    (
+        "GET",
+        "/admin/v1/orgs/{org_id}/documents/{file_id}",
+        "The document list feeds the POP Flow document picker and is not exposed as a tool",
     ),
 ];
 

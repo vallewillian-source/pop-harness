@@ -221,6 +221,8 @@ fn flow_tail_allowed(method: &str, tail: &[&str]) -> bool {
         ["flows", flow, "runs", run] if !flow.is_empty() && !run.is_empty() => get,
         ["agents"] => get,
         ["departments"] => get,
+        ["documents"] => get,
+        ["documents", file] if !file.is_empty() => get,
         ["agents", agent, "flows"] if !agent.is_empty() => get || method == "PUT",
         ["flows", "authoring", "project"] => method == "POST",
         ["flows", "authoring", "lower"] => method == "POST",
@@ -785,6 +787,8 @@ mod tests {
             ),
             ("GET", "/agents"),
             ("GET", "/departments"),
+            ("GET", "/documents"),
+            ("GET", "/documents/019c2f4e-0000-7000-8000-000000000009"),
             ("GET", "/agents/019c2f4e-0000-7000-8000-000000000002/flows"),
             ("PUT", "/agents/019c2f4e-0000-7000-8000-000000000002/flows"),
             ("POST", "/flows/authoring/project"),
@@ -876,6 +880,33 @@ mod tests {
             ),
             ("GET", flow_path("/products")),
             ("GET", "/admin/v1/ui-config".to_owned()),
+            ("POST", flow_path("/documents")),
+            (
+                "PUT",
+                flow_path("/documents/019c2f4e-0000-7000-8000-000000000009"),
+            ),
+            (
+                "DELETE",
+                flow_path("/documents/019c2f4e-0000-7000-8000-000000000009"),
+            ),
+            (
+                "GET",
+                flow_path(
+                    "/agents/019c2f4e-0000-7000-8000-000000000002/files/019c2f4e-0000-7000-8000-000000000009/fields",
+                ),
+            ),
+            (
+                "PUT",
+                flow_path(
+                    "/agents/019c2f4e-0000-7000-8000-000000000002/files/019c2f4e-0000-7000-8000-000000000009/fields",
+                ),
+            ),
+            (
+                "POST",
+                flow_path(
+                    "/agents/019c2f4e-0000-7000-8000-000000000002/files/019c2f4e-0000-7000-8000-000000000009/fields/preview",
+                ),
+            ),
         ] {
             assert!(
                 flow_route(method, &path).is_none(),
