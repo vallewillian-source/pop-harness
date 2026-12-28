@@ -10,7 +10,7 @@ Compatibility rule: every component below must satisfy the allow list in `about.
 and every `AND` part is allowed. The script exits with an error and writes nothing when a component
 has no allowed alternative.
 
-Rust crates (excluding this workspace's own crates): 513
+Rust crates (excluding this workspace's own crates): 514
 
 - `adler2` 2.0.1 — 0BSD OR MIT OR Apache-2.0 — https://github.com/oyvindln/adler2
 - `adobe-cmap-parser` 0.4.1 — MIT — https://github.com/jrmuizel/adobe-cmap-parser
@@ -407,6 +407,7 @@ Rust crates (excluding this workspace's own crates): 513
 - `strong_hash_derive` 0.1.0 — MIT OR Apache-2.0 — https://github.com/facebook/buck2
 - `strsim` 0.10.0 — MIT — https://github.com/dguo/strsim-rs
 - `strsim` 0.11.1 — MIT — https://github.com/rapidfuzz/strsim-rs
+- `subsetter` 0.2.6 — MIT OR Apache-2.0 — https://github.com/typst/subsetter
 - `subtle` 2.6.1 — BSD-3-Clause — https://github.com/dalek-cryptography/subtle
 - `syn` 1.0.109 — MIT OR Apache-2.0 — https://github.com/dtolnay/syn
 - `syn` 2.0.119 — MIT OR Apache-2.0 — https://github.com/dtolnay/syn
@@ -847,8 +848,10 @@ Console npm packages (direct and transitive, from `console/pnpm-lock.yaml`): 303
 - License text: https://openfontlicense.org
 - `console/public/res/fonts/IBMPlexMono/`: latin-400-normal.woff2, latin-700-normal.woff2, latin-ext-400-normal.woff2, latin-ext-700-normal.woff2
 - `console/public/res/fonts/IBMPlexSans/`: latin-400-normal.woff2, latin-500-normal.woff2, latin-600-normal.woff2, latin-700-normal.woff2, latin-ext-400-normal.woff2, latin-ext-500-normal.woff2, latin-ext-600-normal.woff2, latin-ext-700-normal.woff2
+- `crates/poph-files/assets/`: IBMPlexSans-Regular.ttf
 - `desktop/src/renderer/assets/fonts/IBMPlexMono/`: latin-400-normal.woff2
 - `desktop/src/renderer/assets/fonts/IBMPlexSans/`: latin-400-normal.woff2, latin-500-normal.woff2, latin-600-normal.woff2, latin-700-normal.woff2
+- `crates/poph-files/assets/IBMPlexSans-Regular.ttf` is subset and embedded in filled PDF documents; full license text in `crates/poph-files/assets/OFL.txt`
 
 ## Embedding model
 

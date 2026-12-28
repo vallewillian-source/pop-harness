@@ -1,13 +1,18 @@
 use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
 use std::time::Instant;
 
+use poph_files::document::{
+    DocumentReason, FILL_SUBCOMMAND, INSPECT_SUBCOMMAND, fill_document, inspect_document,
+    parse_fill_request,
+};
 use poph_files::extraction::MAX_EXTRACTION_INPUT_BYTES;
 use poph_files::isolation::limit_memory;
 use poph_files::readers::{Failure, Reason, extract};
 use poph_files::thumbnail::{ThumbnailError, thumbnail, thumbnail_video};
 use poph_files::video_frame::first_frame_png;
 use poph_files::vision_image::{VisionImageError, prepare, prepare_gif_frame, prepare_on_white};
-use serde_json::json;
+use serde_json::{Value, json};
 
 fn main() {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
@@ -30,6 +35,12 @@ fn run(arguments: &[String]) -> Result<serde_json::Value, Failure> {
     }
     if arguments.first().map(String::as_str) == Some("thumbnail") {
         return run_thumbnail(&arguments[1..]);
+    }
+    if arguments.first().map(String::as_str) == Some(INSPECT_SUBCOMMAND) {
+        return Ok(run_document_inspect(&arguments[1..]));
+    }
+    if arguments.first().map(String::as_str) == Some(FILL_SUBCOMMAND) {
+        return Ok(run_document_fill(&arguments[1..]));
     }
     let [format, character_limit, memory_cap] = arguments else {
         return Err(Failure::new(
@@ -213,6 +224,176 @@ fn run_thumbnail(arguments: &[String]) -> Result<serde_json::Value, Failure> {
         "elapsed_ms": elapsed_ms,
         "peak_memory_kb": peak_memory_kb(),
     }))
+}
+
+fn run_document_inspect(arguments: &[String]) -> Value {
+    let [memory_cap, input_path] = arguments else {
+        return document_failure(
+            DocumentReason::Damaged,
+            format!("usage: {}", poph_files::document::INSPECT_USAGE),
+            &[],
+        );
+    };
+    let memory_cap = match memory_cap.parse::<u64>() {
+        Ok(value) => value,
+        Err(_) => {
+            return document_failure(DocumentReason::Damaged, "invalid memory cap", &[]);
+        }
+    };
+    if let Err(message) = limit_memory(memory_cap) {
+        return document_failure(DocumentReason::Damaged, message, &[]);
+    }
+    let bytes = match read_limited_file(input_path) {
+        Ok(bytes) => bytes,
+        Err(message) => return document_failure(DocumentReason::Damaged, message, &[]),
+    };
+    let start = Instant::now();
+    let inspection = inspect_document(&bytes);
+    let elapsed_ms = start.elapsed().as_millis() as u64;
+    json!({
+        "ok": true,
+        "status": inspection.status.as_str(),
+        "reason": inspection.reason.map(DocumentReason::as_str),
+        "signed": inspection.signed,
+        "pages": inspection.pages.iter().map(|page| json!({
+            "number": page.number,
+            "width": page.width,
+            "height": page.height,
+        })).collect::<Vec<_>>(),
+        "elapsed_ms": elapsed_ms,
+        "peak_memory_kb": peak_memory_kb(),
+    })
+}
+
+fn run_document_fill(arguments: &[String]) -> Value {
+    let [memory_cap, input_path, output_path, request_path] = arguments else {
+        return document_failure(
+            DocumentReason::Damaged,
+            format!("usage: {}", poph_files::document::FILL_USAGE),
+            &[],
+        );
+    };
+    let memory_cap = match memory_cap.parse::<u64>() {
+        Ok(value) => value,
+        Err(_) => {
+            return document_failure(DocumentReason::Damaged, "invalid memory cap", &[]);
+        }
+    };
+    if let Err(message) = limit_memory(memory_cap) {
+        return document_failure(DocumentReason::Damaged, message, &[]);
+    }
+    if same_file(input_path, output_path) {
+        return document_failure(
+            DocumentReason::Damaged,
+            "the output path must differ from the input path",
+            &[],
+        );
+    }
+    let input = match read_limited_file(input_path) {
+        Ok(bytes) => bytes,
+        Err(message) => return document_failure(DocumentReason::Damaged, message, &[]),
+    };
+    let request_bytes = match read_limited_file(request_path) {
+        Ok(bytes) => bytes,
+        Err(message) => return document_failure(DocumentReason::Damaged, message, &[]),
+    };
+    let request = match parse_fill_request(&request_bytes) {
+        Ok(request) => request,
+        Err(error) => return document_failure(error.reason, &error.message, &error.fields),
+    };
+    let start = Instant::now();
+    match fill_document(&input, &request) {
+        Ok(output) => {
+            if let Err(error) = std::fs::write(output_path, &output) {
+                return document_failure(
+                    DocumentReason::Damaged,
+                    format!("could not write the filled PDF ({})", error.kind()),
+                    &[],
+                );
+            }
+            let elapsed_ms = start.elapsed().as_millis() as u64;
+            json!({
+                "ok": true,
+                "bytes": output.len(),
+                "fields": request.fields.len(),
+                "elapsed_ms": elapsed_ms,
+                "peak_memory_kb": peak_memory_kb(),
+            })
+        }
+        Err(error) => document_failure(error.reason, &error.message, &error.fields),
+    }
+}
+
+fn document_failure(
+    reason: DocumentReason,
+    message: impl Into<String>,
+    fields: &[String],
+) -> Value {
+    let mut response = serde_json::Map::new();
+    response.insert("ok".to_owned(), Value::Bool(false));
+    response.insert("error".to_owned(), Value::String(message.into()));
+    response.insert(
+        "reason".to_owned(),
+        Value::String(reason.as_str().to_owned()),
+    );
+    response.insert(
+        "extraction_reason".to_owned(),
+        Value::String(reason.as_str().to_owned()),
+    );
+    if !fields.is_empty() {
+        response.insert("fields".to_owned(), json!(fields));
+    }
+    Value::Object(response)
+}
+
+fn read_limited_file(path: &str) -> Result<Vec<u8>, String> {
+    let metadata =
+        std::fs::metadata(path).map_err(|_| "could not open the input file".to_owned())?;
+    if !metadata.is_file() {
+        return Err("the input is not a file".to_owned());
+    }
+    if metadata.len() > MAX_EXTRACTION_INPUT_BYTES {
+        return Err("the file exceeds the intake limit".to_owned());
+    }
+    let file = std::fs::File::open(path).map_err(|_| "could not open the input file".to_owned())?;
+    let mut bytes = Vec::new();
+    file.take(MAX_EXTRACTION_INPUT_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "could not read the input file".to_owned())?;
+    if bytes.len() as u64 > MAX_EXTRACTION_INPUT_BYTES {
+        return Err("the file exceeds the intake limit".to_owned());
+    }
+    Ok(bytes)
+}
+
+fn same_file(left: &str, right: &str) -> bool {
+    if left == right {
+        return true;
+    }
+    if let (Some(a), Some(b)) = (
+        normalized_path(Path::new(left)),
+        normalized_path(Path::new(right)),
+    ) && a == b
+    {
+        return true;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if let (Ok(a), Ok(b)) = (std::fs::metadata(left), std::fs::metadata(right)) {
+            return a.dev() == b.dev() && a.ino() == b.ino();
+        }
+    }
+    false
+}
+
+fn normalized_path(path: &Path) -> Option<PathBuf> {
+    if let Ok(canonical) = path.canonicalize() {
+        return Some(canonical);
+    }
+    let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    let name = path.file_name()?;
+    Some(parent.canonicalize().ok()?.join(name))
 }
 
 fn thumbnail_failure(error: ThumbnailError) -> Failure {

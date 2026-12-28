@@ -2,6 +2,7 @@ pub mod agent_avatar;
 pub mod avatar;
 pub mod blob;
 pub mod config;
+pub mod document;
 pub mod envelope;
 pub mod error;
 pub mod extraction;

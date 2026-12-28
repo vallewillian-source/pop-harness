@@ -265,9 +265,12 @@ if not compatible("Apache-2.0"):
     incompatible.append("embedding model: Apache-2.0 not in allow list")
 if not compatible("MIT"):
     incompatible.append("ONNX Runtime: MIT not in allow list")
+document_font_folder = "crates/poph-files/assets"
 for folder in font_groups:
-    if "IBMPlex" not in folder:
+    if "IBMPlex" not in folder and folder != document_font_folder:
         incompatible.append(f"font folder {folder}: license not recognized")
+if document_font_folder in font_groups and not (root / document_font_folder / "OFL.txt").is_file():
+    incompatible.append(f"font folder {document_font_folder}: OFL.txt license file not found")
 
 if incompatible:
     for item in sorted(incompatible):
@@ -320,6 +323,8 @@ lines.append("- IBM Plex Sans and IBM Plex Mono, by IBM Corp. — SIL Open Font 
 lines.append("- License text: https://openfontlicense.org")
 for folder in sorted(font_groups):
     lines.append(f"- `{folder}/`: {', '.join(font_groups[folder])}")
+if document_font_folder in font_groups:
+    lines.append(f"- `{document_font_folder}/IBMPlexSans-Regular.ttf` is subset and embedded in filled PDF documents; full license text in `{document_font_folder}/OFL.txt`")
 lines.append("")
 lines.append("## Embedding model")
 lines.append("")
