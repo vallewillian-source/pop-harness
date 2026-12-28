@@ -5,7 +5,7 @@ import { mountMascot, type MascotHandle } from "../engine";
 import { MascotIcon } from "../MascotIcon";
 import { Player } from "../player";
 import { Rig } from "../rig";
-import { PILOT } from "./clips";
+import { CLIPS } from "./clips";
 import { SwapMeter } from "./meter";
 import { CONVERSATION, CONVERSATION_MS, type Line } from "./script";
 import "../mascot.css";
@@ -333,7 +333,7 @@ export function Lab() {
                 <h2>Clips</h2>
                 {visible.map((theme) => (
                     <div key={theme} className="lab-grid" data-theme={theme}>
-                        {PILOT.map((clip) => (
+                        {CLIPS.map((clip) => (
                             <figure key={clip.id}>
                                 {size <= 28 ? <MascotIcon size={size} /> : <ClipView clip={clip} size={size} clock={clock} />}
                                 <figcaption>{clip.id}</figcaption>

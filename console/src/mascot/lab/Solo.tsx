@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { MascotState } from "../clip";
+import { STATES, type MascotState } from "../clip";
 import { ClipLibrary } from "../clips";
 import { idleAlive } from "../clips/idle";
 import { mountMascot } from "../engine";
@@ -11,16 +11,9 @@ function Calm({ size }: { size: number }) {
     const stage = useRef<SVGSVGElement | null>(null);
     useEffect(() => {
         const only = () => Promise.resolve({ default: [idleAlive] });
-        const library = new ClipLibrary({
-            idle: only,
-            thinking: only,
-            writing: only,
-            searching: only,
-            reading: only,
-            approval: only,
-            done: only,
-            error: only,
-        });
+        const library = new ClipLibrary(
+            Object.fromEntries(STATES.map((state) => [state, only])) as ConstructorParameters<typeof ClipLibrary>[0],
+        );
         if (stage.current !== null) {
             void mountMascot(stage.current, { size, state: "idle", library }).then((handle) => handle.run(true));
         }

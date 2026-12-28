@@ -1,13 +1,17 @@
-import type { Clip, MascotState } from "./clip";
+import type { Clip, MascotState, MascotTopic } from "./clip";
 import { MascotClock, type ClockClient } from "./clock";
 import { ClipLibrary } from "./clips";
-import { Director, SWAP_HOLD_MS } from "./director";
+import { Director, MOMENTS, SWAP_HOLD_MS } from "./director";
 import { Player } from "./player";
 import { Rig } from "./rig";
 import { createSeenStore, type SeenStore } from "./seen";
 
 export type MascotHandle = {
     request: (state: MascotState) => void;
+    topic: (topic: MascotTopic | null) => void;
+    look: (target: { x: number; y: number } | null) => void;
+    press: (side: number) => void;
+    stir: () => void;
     run: (active: boolean) => void;
     destroy: () => void;
 };
@@ -15,6 +19,8 @@ export type MascotHandle = {
 export type MountOptions = {
     size: number;
     state: MascotState;
+    topic?: MascotTopic | null;
+    greet?: boolean;
     reduced?: boolean;
     clock?: MascotClock;
     library?: ClipLibrary;
@@ -31,12 +37,14 @@ export async function mountMascot(svg: SVGSVGElement, options: MountOptions): Pr
     const clock = options.clock ?? sharedClock;
     const library = options.library ?? sharedLibrary;
     const seen = options.seen ?? (sharedSeen ??= createSeenStore());
-    await library.load("idle");
+    const reduced = options.reduced === true;
+    const greets = options.greet === true && !reduced;
+    await Promise.all([library.load("idle"), ...(greets ? [library.load("hello")] : [])]);
 
     svg.replaceChildren();
     const player = new Player(new Rig(svg, options.size), {
         random: options.random,
-        breathes: options.reduced !== true,
+        breathes: !reduced,
     });
     const director = new Director({
         stage: player,
@@ -73,19 +81,45 @@ export async function mountMascot(svg: SVGSVGElement, options: MountOptions): Pr
             return player.clip === before ? Math.min(need, decision) : 0;
         },
     };
-    const client = options.reduced === true ? still : live;
+    const client = reduced ? still : live;
 
-    const request = (state: MascotState) => {
-        wanted = state;
-        director.request(state);
-        void library.load(state).then(() => {
-            if (alive) clock.wake(client);
-        });
+    const wake = () => {
+        if (alive) clock.wake(client);
     };
+    const request = (state: MascotState) => {
+        if (!MOMENTS.has(state) || !reduced) wanted = state;
+        director.request(state);
+        void library.load(state).then(wake);
+    };
+    const topic = (next: MascotTopic | null) => {
+        director.topic = next;
+        if (next !== null) void library.load("using").then(wake);
+    };
+    topic(options.topic ?? null);
     request(options.state);
+    if (greets) {
+        player.hide();
+        director.request("hello");
+    }
 
     return {
         request,
+        topic,
+        look: (target) => {
+            if (reduced) return;
+            player.look(target);
+            wake();
+        },
+        press: (side) => {
+            if (reduced) return;
+            player.press(side);
+            request("nudge");
+            wake();
+        },
+        stir: () => {
+            director.stir();
+            wake();
+        },
         run: (active) => {
             if (active && alive) clock.add(client);
             else clock.remove(client);
@@ -96,4 +130,8 @@ export async function mountMascot(svg: SVGSVGElement, options: MountOptions): Pr
             player.destroy();
         },
     };
+}
+
+export function warmMascot(library: ClipLibrary = sharedLibrary): Promise<void> {
+    return library.warm();
 }

@@ -3,16 +3,29 @@ import { C, CHANNELS, FACES, type Channel, type FaceName, type FaceShape, type P
 
 export const STATES = [
     "idle",
+    "listening",
     "thinking",
+    "patience",
     "writing",
     "searching",
     "reading",
+    "using",
     "approval",
     "done",
+    "declined",
     "error",
+    "offline",
+    "hello",
+    "noticed",
+    "nudge",
+    "asleep",
+    "waking",
 ] as const;
 
 export type MascotState = (typeof STATES)[number];
+export const TOPICS = ["settings", "flow", "channel", "calendar", "numbers", "knowledge"] as const;
+
+export type MascotTopic = (typeof TOPICS)[number];
 export type Weight = "common" | "uncommon" | "rare";
 
 export type Key = readonly [time: number, value: number, ease?: EaseName];
@@ -42,6 +55,10 @@ export type ClipSource = {
     blinks?: readonly number[];
     autoBlink?: boolean;
     glances?: boolean;
+    breathes?: boolean;
+    topic?: MascotTopic;
+    opens?: "rest" | "asleep" | "hidden";
+    holds?: boolean;
     still?: number;
     props?: readonly PropUse[];
 };
@@ -72,6 +89,7 @@ export type Clip = {
     state: MascotState;
     weight: Weight;
     role: "base" | "act";
+    topic: MascotTopic | null;
     duration: number;
     loop: readonly [number, number] | null;
     props: readonly CompiledProp[];
@@ -84,7 +102,7 @@ export const BLINK_MS = 190;
 export const PROP_REST = [0, 0, 0, 1, 1, 1, 0] as const;
 
 const MULTIPLIED = new Set<Channel>(["open", "size"]);
-const NEUTRAL: Partial<Record<Channel, number>> = { k: 1, sy: 1, sizeL: 1, sizeR: 1, open: 1, size: 1 };
+const NEUTRAL: Partial<Record<Channel, number>> = { k: 1, sy: 1, sizeL: 1, sizeR: 1, open: 1, size: 1, wide: 1, veil: 1 };
 
 function compileTrack(keys: readonly Key[], label: string): Track {
     const times = new Float64Array(keys.length);
@@ -193,6 +211,7 @@ export function defineClip(source: ClipSource): Clip {
         state: source.state,
         weight: source.weight,
         role: source.role ?? "act",
+        topic: source.topic ?? null,
         duration: source.duration,
         loop: source.loop ?? null,
         props,

@@ -1,11 +1,12 @@
 import { clamp, mix } from "./ease";
-import { featureScale, viewBoxFor } from "./figure";
+import { featureScale, frameFor, viewBoxFor } from "./figure";
 import { AMBER_BASE, AMBER_TOP, BODY, EYE, INK, REST_BODY, bodyPath } from "./geometry";
 import { COMPACT_LIMIT } from "./limits";
 import { C, type PoseBuffer } from "./pose";
-import { propShape, type PropShape } from "./props";
+import { propShape, type Box, type PropShape } from "./props";
 
 const NS = "http://www.w3.org/2000/svg";
+const FLATTEN = 0.55;
 let serial = 0;
 
 export type Matrix = [number, number, number, number, number, number];
@@ -86,6 +87,7 @@ export class PropView {
 export class Rig {
     readonly detailed: boolean;
     readonly pixels: number;
+    readonly frame: Box;
     readonly matrix: Matrix = [1, 0, 0, 1, 0, 0];
     private readonly features: number;
     private readonly layers: { back: SVGGElement; under: SVGGElement; front: SVGGElement };
@@ -93,6 +95,7 @@ export class Rig {
     private readonly body: Cell;
     private readonly shape: Cell;
     private readonly face: Cell;
+    private readonly veil: Cell;
     private readonly eyes: { place: Cell; path: Cell; width: Cell }[];
     private readonly mouth: Cell;
     private readonly ground: Cell;
@@ -109,6 +112,7 @@ export class Rig {
         this.detailed = size > COMPACT_LIMIT;
         this.features = featureScale(size);
         this.pixels = size / Number(viewBoxFor(size).split(" ")[2]);
+        this.frame = frameFor(size);
         svg.setAttribute("viewBox", viewBoxFor(size));
         this.bendStep = 0.12 / this.pixels;
         const defs = make("defs", {}, svg);
@@ -141,6 +145,8 @@ export class Rig {
         this.body = new Cell(body, "transform");
         this.shape = new Cell(shape, "d");
         this.face = new Cell(face, "transform");
+        this.veil = new Cell(face, "opacity");
+        this.veil.set("1");
         this.mouth = new Cell(mouth, "d");
         this.ground = new Cell(ground, "transform");
         this.groundShow = new Cell(ground, "opacity");
@@ -157,7 +163,7 @@ export class Rig {
         const sy = Math.max(0.3, pose[C.sy] as number);
         const cos = Math.cos(angle);
         const sin = Math.sin(angle);
-        const sx = k / sy;
+        const sx = (k / sy) * Math.max(0.06, pose[C.wide] as number);
         const ky = k * sy;
         const m = this.matrix;
         m[0] = cos * sx;
@@ -180,6 +186,7 @@ export class Rig {
         const dx = pose[C.dx] as number;
         const dy = pose[C.dy] as number;
         this.face.set(`${head}${r2(m[0] * dx + m[2] * dy + m[4])} ${r2(m[1] * dx + m[3] * dy + m[5])})`);
+        this.veil.set(String(r2(clamp(pose[C.veil] as number))));
         this.eye(0, -EYE.spread, pose[C.arcL] as number, pose[C.sizeL] as number, pose, lead, eyeShift);
         this.eye(1, EYE.spread, pose[C.arcR] as number, pose[C.sizeR] as number, pose, lead, eyeShift);
 
@@ -212,17 +219,19 @@ export class Rig {
     ): void {
         const eye = this.eyes[index] as { place: Cell; path: Cell; width: Cell };
         const bow = Math.min(1, Math.abs(arc));
-        const size = (pose[C.size] as number) * ownSize * mix(this.features, 1 + (this.features - 1) * 0.5, bow);
-        const open = Math.max(0.17, mix(pose[C.open] as number, 1, bow));
-        const w = Math.max(0.01, 11.5 * Math.abs(arc));
-        const h = 5 * arc;
+        const flat = clamp(bow / FLATTEN);
+        const curve = clamp((bow - FLATTEN) / (1 - FLATTEN));
+        const size = (pose[C.size] as number) * ownSize * mix(this.features, 1 + (this.features - 1) * 0.5, flat);
+        const open = Math.max(0.17, mix(pose[C.open] as number, 1, flat));
+        const w = Math.max(0.01, 12.5 * flat);
+        const h = 5.6 * curve * Math.sign(arc);
         eye.place.set(
             `translate(${r2(x + lead.x + (shift[index * 2] as number))} ${r2(EYE.y + lead.y + (shift[index * 2 + 1] as number))}) scale(${r4(size)} ${r4(size * open)})`,
         );
         eye.path.set(
             `M${r2(-w)} ${r2(h)}C${r2(-w * 0.62)} ${r2(-h * 1.5)} ${r2(w * 0.62)} ${r2(-h * 1.5)} ${r2(w)} ${r2(h)}`,
         );
-        eye.width.set(String(r2(mix(EYE.radius * 2, 9, bow))));
+        eye.width.set(String(r2(mix(EYE.radius * 2, 8.4, Math.sqrt(flat)))));
     }
 
     destroy(): void {

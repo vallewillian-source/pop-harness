@@ -1,3 +1,4 @@
+import { frameFor, viewBoxFor } from "../figure";
 import { Player } from "../player";
 import { Rig } from "../rig";
 import { seeded } from "../testing";
@@ -11,20 +12,26 @@ export type StripRequest = {
     step: number;
     columns: number;
     theme: "dark" | "light";
-    pad?: number;
     labels?: boolean;
     finishAt?: number;
+    title?: string;
 };
 
-export function renderStrip(request: StripRequest): void {
-    const { cues, size, from, to, step, columns, theme, pad = 0.28, labels = true, finishAt } = request;
-    document.documentElement.dataset["theme"] = theme;
-    const cell = Math.round(size * (1 + pad * 2));
+export type StripReport = { spill: number; prop: string };
+
+export function renderStrip(request: StripRequest): StripReport {
+    const { cues, size, from, to, step, columns, theme, labels = true, finishAt } = request;
+    const [left, top, right, bottom] = frameFor(size);
+    const [viewLeft, viewTop, side] = viewBoxFor(size).split(" ").map(Number) as [number, number, number];
+    const unit = size / side;
+    const width = Math.round((right - left) * unit);
+    const height = Math.round((bottom - top) * unit);
     const page = document.createElement("div");
-    page.id = "strip";
-    page.style.cssText = `display:grid;grid-template-columns:repeat(${columns},${cell}px);width:max-content;gap:1px;background:${theme === "dark" ? "#33383d" : "#aab3bb"}`;
-    document.body.replaceChildren(page);
-    document.body.style.margin = "0";
+    page.className = "strip";
+    page.dataset["theme"] = theme;
+    page.style.cssText = `display:grid;grid-template-columns:repeat(${columns},${width}px);width:max-content;gap:1px;background:${theme === "dark" ? "#33383d" : "#aab3bb"}`;
+    document.body.style.cssText = "margin:0;padding:0;background:#000";
+    document.body.appendChild(page);
 
     const stage = document.createElementNS("http://www.w3.org/2000/svg", "svg");
     stage.setAttribute("width", String(size));
@@ -41,8 +48,9 @@ export function renderStrip(request: StripRequest): void {
         next += step;
         const frame = document.createElement("div");
         frame.className = "mascot";
-        frame.style.cssText = `position:relative;box-sizing:border-box;width:${cell}px;height:${cell}px;padding:${Math.round(size * pad)}px;overflow:hidden;background:${theme === "dark" ? "#151719" : "#e4e9ed"}`;
+        frame.style.cssText = `position:relative;display:block;width:${width}px;height:${height}px;overflow:hidden;background:${theme === "dark" ? "#151719" : "#e4e9ed"}`;
         const copy = stage.cloneNode(true) as SVGSVGElement;
+        copy.style.cssText = `position:absolute;left:${(viewLeft - left) * unit}px;top:${(viewTop - top) * unit}px`;
         frame.appendChild(copy);
         if (labels) {
             const label = document.createElement("span");
@@ -52,4 +60,5 @@ export function renderStrip(request: StripRequest): void {
         }
         page.appendChild(frame);
     }
+    return { spill: Math.round(player.spill.amount), prop: `${player.spill.prop} at ${player.spill.at}` };
 }

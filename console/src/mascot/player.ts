@@ -1,7 +1,8 @@
 import { BLINK_MS, PROP_CHANNELS, sampleProp, type Clip, type CompiledProp } from "./clip";
-import { clamp } from "./ease";
+import { clamp, mix } from "./ease";
 import { EYE } from "./geometry";
 import { C, CHANNELS, restPose, type PoseBuffer } from "./pose";
+import { propBox } from "./props";
 import type { PropView, Rig } from "./rig";
 
 const COUNT = CHANNELS.length;
@@ -17,6 +18,10 @@ const BREATH_TRAVEL = 0.0035;
 const BREATH_PIXELS = 0.2;
 const SLOW_FRAME_MS = 1000 / 30;
 const FAST_PIXELS = 0.06;
+
+const LOOK_REACH = { x: 17, y: 13 } as const;
+const LOOK_WEIGHT = 0.85;
+const PRESS_SPEED = 4.2;
 
 const HALF_LIFE = CHANNELS.map((_, slot) => {
     if (slot === C.dx || slot === C.dy) return 26;
@@ -71,6 +76,13 @@ export class Player {
     private readonly faceY: Spring = { value: 0, speed: 0 };
     private readonly tail: Spring = { value: 0, speed: 0 };
     private readonly pull: Spring = { value: 1, speed: 0 };
+    private readonly lookX: Spring = { value: 0, speed: 0 };
+    private readonly lookY: Spring = { value: 0, speed: 0 };
+    private readonly lookAmount: Spring = { value: 0, speed: 0 };
+    private readonly dent: Spring = { value: 0, speed: 0 };
+    private lookGoal: { x: number; y: number } | null = null;
+    private dentSide = 0;
+    spill = { amount: 0, prop: "", at: 0 };
     private props: LiveProp[] = [];
     private sinceSwap = Infinity;
     private finishing = false;
@@ -142,6 +154,27 @@ export class Player {
             }
         }
         this.props = kept;
+    }
+
+    hide(): void {
+        this.raw[C.k] = 0.02;
+        this.render(0);
+    }
+
+    look(target: { x: number; y: number } | null): void {
+        this.lookGoal =
+            target === null
+                ? null
+                : { x: clamp(target.x, -1, 1) * LOOK_REACH.x, y: clamp(target.y, -1, 1) * LOOK_REACH.y };
+        if (this.lookGoal !== null && this.lookAmount.value < 0.02) {
+            this.snap(this.lookX, this.lookGoal.x);
+            this.snap(this.lookY, this.lookGoal.y);
+        }
+    }
+
+    press(side: number): void {
+        this.dentSide = clamp(side, -1, 1);
+        this.dent.speed = -PRESS_SPEED;
     }
 
     finish(): void {
@@ -300,8 +333,11 @@ export class Player {
         const pose = this.pose;
         pose.set(raw);
         const glance = this.glanceNow();
-        const gazeX = (raw[C.dx] as number) + glance.x;
-        const gazeY = (raw[C.dy] as number) + glance.y;
+        const awake = Math.abs(raw[C.arcL] as number) < 0.5;
+        const wish = this.lookGoal !== null && awake ? LOOK_WEIGHT : 0;
+        const attention = this.lookAmount.value;
+        const gazeX = mix((raw[C.dx] as number) + glance.x, this.lookX.value, attention);
+        const gazeY = mix((raw[C.dy] as number) + glance.y, this.lookY.value, attention);
         const tailTarget =
             clamp(
                 (this.speed[C.x] as number) * 48 -
@@ -321,12 +357,20 @@ export class Player {
             springStep(this.faceY, gazeY, 6.5, 1, dt);
             springStep(this.tail, tailTarget, 2.7, 0.3, dt);
             springStep(this.pull, pullTarget, 9, 1, dt);
+            springStep(this.lookAmount, wish, 3.4, 1, dt);
+            springStep(this.dent, 0, 3.1, 0.3, dt);
+            if (this.lookGoal !== null) {
+                springStep(this.lookX, this.lookGoal.x, 5, 1, dt);
+                springStep(this.lookY, this.lookGoal.y, 5, 1, dt);
+            }
         }
         if (elapsed > 64) {
             this.snap(this.faceX, gazeX);
             this.snap(this.faceY, gazeY);
             this.snap(this.tail, tailTarget);
             this.snap(this.pull, pullTarget);
+            this.snap(this.lookAmount, wish);
+            this.snap(this.dent, 0);
         }
         pose[C.dx] = this.faceX.value;
         pose[C.dy] = this.faceY.value;
@@ -334,15 +378,22 @@ export class Player {
         this.lead.y = clamp((gazeY - this.faceY.value) * 0.55, -6, 6);
         pose[C.tail] = this.tail.value;
         const phase = (this.clock % BREATH_MS) / BREATH_SPAN;
-        const breath = this.breathes && phase < 1 ? 0.019 * Math.sin(phase * Math.PI) ** 2 : 0;
-        pose[C.sy] = (raw[C.sy] as number) * this.pull.value * (1 + breath);
+        const breath = this.breathes && clip?.source.breathes !== false && phase < 1 ? 0.019 * Math.sin(phase * Math.PI) ** 2 : 0;
+        pose[C.sy] = (raw[C.sy] as number) * this.pull.value * (1 + breath) * (1 + this.dent.value);
+        pose[C.rot] = (raw[C.rot] as number) - this.dent.value * this.dentSide * 46;
         pose[C.open] = (raw[C.open] as number) * (clip === null ? 1 : this.blinkAmount(clip));
 
         this.rig.solve(pose);
         this.shift.fill(0);
         const moving = this.renderProps(elapsed, span, steps);
         this.rig.write(pose, this.lead, this.shift);
-        return this.nextNeed(clip, moving, gazeX, gazeY, tailTarget);
+        const reacting =
+            Math.abs(this.lookAmount.value - wish) > 0.01 ||
+            Math.abs(this.dent.value) > 0.003 ||
+            Math.abs(this.dent.speed) > 0.04 ||
+            (this.lookGoal !== null &&
+                Math.abs(this.lookGoal.x - this.lookX.value) + Math.abs(this.lookGoal.y - this.lookY.value) > 0.4);
+        return this.nextNeed(clip, moving || reacting, gazeX, gazeY, tailTarget);
     }
 
     private snap(spring: Spring, target: number): void {
@@ -433,16 +484,59 @@ export class Player {
             const scale = spec.anchor === "stage" ? 1 : (pose[C.k] as number);
             const px = (now[0] as number) * scale;
             const py = (now[1] as number) * scale;
-            const x = prop.anchorX.value + px * cos - py * sin;
-            const y = prop.anchorY.value + px * sin + py * cos;
+            let x = prop.anchorX.value + px * cos - py * sin;
+            let y = prop.anchorY.value + px * sin + py * cos;
             const k = (now[3] as number) * scale;
             const show = now[5] as number;
-            prop.view.place(x, y, prop.anchorRot.value + (now[2] as number), k, now[4] as number, show, now[6] as number);
+            const turn = prop.anchorRot.value + (now[2] as number);
+            if (k > 0.02 && show > 0.02) {
+                const [left, top, right, bottom] = this.inset(prop, k, now[4] as number, turn, now[6] as number, x, y);
+                if (!leaving) {
+                    const over = Math.max(left, top, -right, -bottom);
+                    if (over > this.spill.amount) this.spill = { amount: over, prop: spec.id, at: Math.round(this.time) };
+                }
+                x += Math.max(0, left) + Math.min(0, right);
+                y += Math.max(0, top) + Math.min(0, bottom);
+            }
+            prop.view.place(x, y, turn, k, now[4] as number, show, now[6] as number);
             const lens = prop.view.shape.lens;
-            if (lens !== undefined && show > 0.05 && k > 0.05) this.magnify(x, y, lens.radius * k, lens.zoom * show);
+            if (lens !== undefined && show > 0.05 && k > 0.05) this.magnify(x, y, lens.radius * k, (this.rig.detailed ? lens.zoom : lens.compact) * show);
         }
         if (gone) this.props = this.props.filter((prop) => prop.leaving < LEAVE_MS);
         return moving;
+    }
+
+    private inset(
+        prop: LiveProp,
+        k: number,
+        stretch: number,
+        turn: number,
+        level: number,
+        x: number,
+        y: number,
+    ): [number, number, number, number] {
+        const box = propBox(prop.view.shape, level);
+        const angle = (turn * Math.PI) / 180;
+        const cos = Math.cos(angle);
+        const sin = Math.sin(angle);
+        let left = Infinity;
+        let top = Infinity;
+        let right = -Infinity;
+        let bottom = -Infinity;
+        for (const cx of [box[0], box[2]]) {
+            for (const cy of [box[1], box[3]]) {
+                const bx = (cx * k) / stretch;
+                const by = cy * k * stretch;
+                const px = x + bx * cos - by * sin;
+                const py = y + bx * sin + by * cos;
+                left = Math.min(left, px);
+                right = Math.max(right, px);
+                top = Math.min(top, py);
+                bottom = Math.max(bottom, py);
+            }
+        }
+        const frame = this.rig.frame;
+        return [frame[0] - left, frame[1] - top, frame[2] - right, frame[3] - bottom];
     }
 
     private magnify(x: number, y: number, radius: number, zoom: number): void {
@@ -503,7 +597,7 @@ export class Player {
         if (clip.source.glances === true) {
             need = Math.min(need, Math.min(this.glanceAt < this.clock ? Infinity : this.glanceAt, this.glanceBack) - this.clock);
         }
-        if (this.breathes) {
+        if (this.breathes && clip.source.breathes !== false) {
             const phase = this.clock % BREATH_MS;
             need = Math.min(need, phase < BREATH_SPAN + this.breathStep ? this.breathStep : BREATH_MS - phase);
         }
@@ -539,6 +633,8 @@ export class Player {
             of(C.m2) * 0.7 +
             (of(C.arcL) + of(C.arcR)) * 16 +
             of(C.size) * 12 +
+            of(C.wide) * 100 +
+            Math.abs(this.dent.speed) / 8 +
             (Math.abs(this.faceX.speed) + Math.abs(this.faceY.speed) + Math.abs(this.tail.speed) * 0.6) / 1000;
         for (const prop of this.props) {
             if ((prop.now[5] as number) < 0.05 || (prop.now[3] as number) < 0.02) continue;

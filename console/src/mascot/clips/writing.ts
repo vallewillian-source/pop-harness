@@ -1,6 +1,8 @@
 import "./props";
 import { defineClip, type Key, type PropUse } from "../clip";
 import { EASES, clamp } from "../ease";
+import { registerProp } from "../props";
+import { part, step } from "./kit";
 import { bake, scribblePoint } from "./shapes";
 
 const LINE = 1900;
@@ -29,16 +31,16 @@ function pencilKeys(axis: "x" | "y"): Key[] {
     const rest = axis === "x" ? LEFT : BASE;
     const enter: Key[] =
         axis === "x"
-            ? [[240, 140], [FIRST - 60, rest, "soft"]]
-            : [[240, 52], [600, 90, "soft"], [FIRST - 60, rest, "fall"]];
+            ? [[240, 62], [FIRST - 60, rest, "soft"]]
+            : [[240, 66], [600, 90, "soft"], [FIRST - 60, rest, "fall"]];
     const keys: Key[] = [...enter];
     for (const line of lines) {
         const start = FIRST + line * LINE;
         keys.push(...bake(start, start + 1340, 34, (time) => rest + scribblePoint(strokeAt(time - start))[axis]));
         if (line === lines.length - 1) {
             keys.push(
-                axis === "x" ? [start + 1520, LEFT + 134, "soft"] : [start + 1520, BASE + 5, "soft"],
-                axis === "x" ? [start + 1900, 150, "exit"] : [start + 1900, 20, "exit"],
+                axis === "x" ? [start + 1520, LEFT + 128, "soft"] : [start + 1520, BASE + 5, "soft"],
+                axis === "x" ? [start + 1900, 62, "exit"] : [start + 1900, 66, "exit"],
             );
         } else if (axis === "x") {
             keys.push([start + 1420, LEFT + 132, "soft"], [start + 1840, rest, "move"]);
@@ -162,108 +164,364 @@ export const writingPencil = defineClip({
     ],
 });
 
-const BEAT = 380;
-const START = 700;
-const WORDS_IN_LINE = [
-    [30, 40, 18, 28],
-    [18, 34, 42, 22],
+registerProp("brick", {
+    layer: "front",
+    leave: "fade",
+    box: (level) => [0, -27, Math.max(1, level), 0],
+    draw: () => `<rect data-part="body" class="mascot-main" y="-27" width="0" height="27" rx="9"/>`,
+    level: (node, value) => part(node, "body")?.setAttribute("width", Math.max(0, value).toFixed(1)),
+});
+
+const SHOVE = 640;
+const BREAK = 860;
+const ROW = SHOVE * 3 + BREAK;
+const SHOVE_START = 760;
+const SHOVE_K = 0.64;
+const EDGE = -162;
+const HALF = 67;
+const LENGTHS = [
+    [48, 66, 34],
+    [70, 38, 40],
 ] as const;
-const ROW = BEAT * 5;
 
-function rowWords(row: number): PropUse[] {
-    const lengths = WORDS_IN_LINE[row % 2] as readonly number[];
-    let x = -74;
-    return lengths.map((length, index) => {
-        const from = x;
-        x += length + 17;
-        const keysX: Key[] = [];
-        const level: Key[] = [];
-        const show: Key[] = [];
-        for (const cycle of [0, 1]) {
-            const start = START + (cycle * 2 + row) * ROW;
-            const at = start + index * BEAT + 50;
-            const leave = start + 4 * BEAT + 60 + (3 - index) * 22;
-            keysX.push([at, from], [leave, from], [leave + 280, from - 44, "exit"], [leave + 300, from, "hold"]);
-            level.push([at, 0], [at + 190, length, "enter"], [leave + 290, length], [leave + 300, 0, "hold"]);
-            show.push([at - 4, 0], [at, 1, "hold"], [leave + 70, 1], [leave + 280, 0, "soft"]);
-        }
-        return { id: `row-${row}-${index}`, kind: "word", move: { x: keysX, y: [[0, 101]], level, show } };
+type Shove = { row: number; at: number; from: number; length: number; before: number; after: number };
+
+const SHOVES: Shove[] = [0, 1, 2, 3].flatMap((row) => {
+    let from = EDGE;
+    let before = EDGE + HALF;
+    return (LENGTHS[row % 2] as readonly number[]).map((length, index) => {
+        const shove = { row, at: SHOVE_START + row * ROW + index * SHOVE, from, length, before, after: from + length + HALF + 2 };
+        before = shove.after;
+        from += length + 9;
+        return shove;
     });
-}
+});
 
-const beats = Array.from({ length: 20 }, (_, index) => index);
+const breaks = [0, 1, 2, 3].map((row) => ({
+    at: SHOVE_START + row * ROW + 3 * SHOVE,
+    far: (SHOVES[row * 3 + 2] as Shove).after,
+}));
+const SHOVE_END = SHOVE_START + 4 * ROW;
 
-export const writingRhythm = defineClip({
-    id: "writing.rhythm",
+const bricks = SHOVES.map(({ row, at, from, length }, index): PropUse => {
+    const out = SHOVE_START + row * ROW + 3 * SHOVE + 470;
+    return {
+        id: `brick-${index}`,
+        kind: "brick",
+        move: {
+            x: [[at, from], [at + 1, from, "linear"]],
+            y: [[at, 91], [out, 91], [out + 70, 97, "soft"], [out + 260, 118, "exit"]],
+            level: [[at + 60, 4], [at + 230, length + 5, "enter"], [at + 420, length, "soft"]],
+            show: [[at + 50, 0], [at + 60, 1, "hold"], [out + 60, 1], [out + 250, 0, "soft"]],
+        },
+    };
+});
+
+export const writingShove = defineClip({
+    id: "writing.shove",
+    still: 2500,
+    state: "writing",
+    weight: "common",
+    duration: SHOVE_END + 700,
+    loop: [SHOVE_START + ROW - 100, SHOVE_START + 3 * ROW - 100],
+    faces: [
+        [80, "calm", 240],
+        ...SHOVES.flatMap(({ at }): [number, "effort" | "bright", number][] => [
+            [at - 120, "effort", 90],
+            [at + 80, "bright", 130],
+        ]),
+        [SHOVE_END + 120, "hi", 260],
+    ],
+    gaze: [
+        [60, -13, 9, 220],
+        ...SHOVES.flatMap(({ at }): [number, number, number, number][] => [
+            [at - 120, 0, 9, 90],
+            [at + 160, -16, 10, 150],
+        ]),
+        ...breaks.map(({ at }): [number, number, number, number] => [at + 120, -19, 0, 170]),
+        [SHOVE_END + 80, 0, 0, 220],
+    ].sort((a, b) => (a[0] as number) - (b[0] as number)) as [number, number, number, number][],
+    move: {
+        k: [[40, 1], [540, SHOVE_K, "soft"], [SHOVE_END - 60, SHOVE_K], [SHOVE_END + 460, 1, "soft"]],
+        x: [
+            [40, 0],
+            [560, EDGE + HALF, "soft"],
+            ...SHOVES.flatMap(({ at, before, after }): Key[] => [
+                [at + 70, before],
+                [at + 250, after + 5, "enter"],
+                [at + 460, after, "soft"],
+            ]),
+            ...breaks.flatMap(({ at, far }, index): Key[] => [
+                [at + 200, far],
+                [at + 540, index === 3 ? -40 : EDGE + HALF, "sway"],
+            ]),
+            [SHOVE_END + 460, 0, "soft"],
+        ].sort((a, b) => (a[0] as number) - (b[0] as number)) as Key[],
+        y: [
+            ...SHOVES.flatMap(({ at }): Key[] => [
+                [at + 60, 0],
+                [at + 160, -13, "rise"],
+                [at + 280, 0, "fall"],
+            ]),
+            ...breaks.flatMap(({ at }): Key[] => [
+                [at + 200, 0],
+                [at + 370, -46, "rise"],
+                [at + 540, 0, "fall"],
+            ]),
+        ].sort((a, b) => (a[0] as number) - (b[0] as number)),
+        rot: [
+            ...SHOVES.flatMap(({ at }): Key[] => [
+                [at + 60, 0],
+                [at + 170, -13, "enter"],
+                [at + 300, 6, "soft"],
+                [at + 480, 0, "soft"],
+            ]),
+            ...breaks.flatMap(({ at }): Key[] => [
+                [at + 40, 0],
+                [at + 190, 8, "soft"],
+                [at + 400, -14, "soft"],
+                [at + 560, 3, "soft"],
+                [at + 740, 0, "soft"],
+            ]),
+        ].sort((a, b) => (a[0] as number) - (b[0] as number)),
+        sy: [
+            ...SHOVES.flatMap(({ at }): Key[] => [
+                [at - 130, 1],
+                [at + 30, 0.8, "soft"],
+                [at + 130, 1.14, "enter"],
+                [at + 270, 1.02, "soft"],
+                [at + 330, 0.92, "enter"],
+                [at + 500, 1, "soft"],
+            ]),
+            ...breaks.flatMap(({ at }): Key[] => [
+                [at + 30, 1],
+                [at + 180, 0.82, "soft"],
+                [at + 290, 1.14, "enter"],
+                [at + 500, 1.06, "soft"],
+                [at + 590, 0.8, "enter"],
+                [at + 725, 1, "soft"],
+            ]),
+        ].sort((a, b) => (a[0] as number) - (b[0] as number)),
+    },
+    props: bricks,
+});
+
+registerProp("carriage", {
+    layer: "back",
+    box: [-54, -74, 54, 10],
+    draw: (detailed) =>
+        `<rect class="mascot-paper" x="-33" y="-74" width="66" height="76" rx="5"/><g class="mascot-line-ink" stroke-width="${detailed ? 6 : 9}"><path data-part="first"/><path data-part="second"/></g><rect class="mascot-main" x="-46" y="-10" width="92" height="20" rx="9"/><rect class="mascot-ink" x="-54" y="-7" width="13" height="14" rx="5"/><rect class="mascot-ink" x="41" y="-7" width="13" height="14" rx="5"/>`,
+    level: (node, value) => {
+        const line = (typed: number, y: number) => (typed < 0.2 ? "" : `M-22 ${y}h${(Math.min(6, typed) * 7.3).toFixed(1)}`);
+        part(node, "first")?.setAttribute("d", line(value, value > 6 ? -44 : -26));
+        part(node, "second")?.setAttribute("d", line(value - 6, -26));
+    },
+});
+
+registerProp("typewriter", {
+    layer: "front",
+    box: [-60, -44, 60, 0],
+    draw: () =>
+        `<path class="mascot-shade" d="M-46 -44H46Q52 -44 54 -38L60 -8Q60 0 52 0H-52Q-60 0 -60 -8L-54 -38Q-52 -44 -46 -44Z"/><path class="mascot-line-paper" stroke-width="9" d="M-32 -29h.1M-11 -29h.1M11 -29h.1M32 -29h.1M-40 -13h.1M40 -13h.1M-18 -13H18"/>`,
+});
+
+const TYPED = [0, 210, 370, 590, 750, 930];
+const LINES = [1100, 3500];
+const taps = LINES.flatMap((line) => TYPED.map((at) => line + at));
+const DESK = 90;
+
+export const writingTypewriter = defineClip({
+    id: "writing.typewriter",
     still: 2000,
     state: "writing",
     weight: "common",
-    duration: START + 4 * ROW + 700,
-    loop: [START + ROW - 40, START + 3 * ROW - 40],
+    duration: 6900,
     faces: [
-        [80, "calm", 260],
-        [START + 4 * BEAT, "bright", 180],
-        [START + ROW + BEAT, "serene", 200],
-        [START + ROW + 4 * BEAT, "calm", 200],
-        [START + 2 * ROW + 4 * BEAT, "bright", 180],
-        [START + 3 * ROW + BEAT, "serene", 200],
-        [START + 3 * ROW + 4 * BEAT, "calm", 200],
-        [START + 4 * ROW + 160, "hi", 260],
+        [80, "calm", 240],
+        [900, "read", 220],
+        ...LINES.flatMap((line): [number, "notice" | "effort" | "show" | "read", number][] => [
+            [line + 1080, "notice", 120],
+            [line + 1420, "effort", 120],
+            [line + 1760, line === LINES[0] ? "read" : "show", 220],
+        ]),
+        [6350, "hi", 280],
     ],
     gaze: [
-        [60, -10, 11, 220],
-        ...[0, 1, 2, 3].flatMap((row): [number, number, number, number][] => {
-            const start = START + row * ROW;
-            return [
-                [start + 200, -10, 11, 180],
-                [start + BEAT * 2, 3, 11, 260],
-                [start + BEAT * 3.4, 12, 9, 240],
-                [start + BEAT * 4.4, -10, 11, 220],
-            ];
-        }),
-        [START + 4 * ROW + 100, 0, 0, 220],
+        [100, 15, 6, 200],
+        ...LINES.flatMap((line): [number, number, number, number][] => [
+            [line - 60, 12, 5, 180],
+            [line + 500, 16, 3, 260],
+            [line + 1070, 17, -8, 110],
+            [line + 1400, 15, 0, 140],
+        ]),
+        [5500, 12, -4, 220],
+        [6200, 0, 0, 220],
     ],
+    blinks: [1060, 3440, 5480],
+    autoBlink: false,
     move: {
-        k: [[40, 1], [480, 0.86, "soft"], [START + 4 * ROW + 60, 0.86], [START + 4 * ROW + 560, 1, "soft"]],
-        y: [
-            [40, 0],
-            [480, -14, "soft"],
-            ...beats.flatMap((beat): Key[] => {
-                const at = START + beat * BEAT;
-                const jump = beat % 5 === 4 ? 15 : 5;
-                return [
-                    [at - 20, -14],
-                    [at + 130, -14 - jump, "rise"],
-                    [at + 280, -14, "fall"],
-                ];
-            }),
-            [START + 4 * ROW + 60, -14],
-            [START + 4 * ROW + 560, 0, "soft"],
+        k: step(100, 1, 0.74, 5800),
+        x: [
+            [100, 0],
+            [560, -64, "soft"],
+            ...LINES.flatMap((line): Key[] => [
+                [line + 1160, -64],
+                [line + 1420, -76, "soft"],
+                [line + 1530, -52, "exit"],
+                [line + 1720, -20, "enter"],
+                [line + 2130, -64, "soft"],
+            ]),
+            [5800, -64],
+            [6280, 0, "soft"],
         ],
-        rot: [
-            [160, 0],
-            ...beats.flatMap((beat): Key[] => {
-                const at = START + beat * BEAT;
-                const target = beat % 5 === 4 ? -10 : beat % 2 === 0 ? 5.5 : -4.5;
-                return [[at + 180, target, "soft"]];
-            }),
-            [START + 4 * ROW + 500, 0, "settle"],
-        ],
+        rot: LINES.flatMap((line): Key[] => [
+            [line + 1160, 0],
+            [line + 1420, -7, "soft"],
+            [line + 1530, 12, "exit"],
+            [line + 1720, 15, "soft"],
+            [line + 2180, 0, "settle"],
+        ]),
+        tail: taps.flatMap((at): Key[] => [
+            [at - 60, 0],
+            [at - 10, -20, "soft"],
+            [at + 40, 9, "exit"],
+            [at + 95, 0, "soft"],
+        ]),
         sy: [
-            ...beats.flatMap((beat): Key[] => {
-                const at = START + beat * BEAT;
-                const deep = beat % 5 === 4 ? 0.88 : 0.945;
-                return [
-                    [at - 90, 1],
-                    [at - 10, deep, "soft"],
-                    [at + 130, 1.03, "enter"],
-                    [at + 270, 0.965, "soft"],
-                ];
-            }),
-            [START + 4 * ROW + 300, 1, "settle"],
-        ],
+            ...taps.flatMap((at): Key[] => [
+                [at - 50, 1],
+                [at + 30, 0.955, "enter"],
+                [at + 100, 1, "soft"],
+            ]),
+            ...LINES.flatMap((line): Key[] => [
+                [line + 1090, 1],
+                [line + 1190, 1.08, "enter"],
+                [line + 1420, 0.92, "soft"],
+                [line + 1540, 1.08, "enter"],
+                [line + 1720, 0.94, "soft"],
+                [line + 2200, 1, "settle"],
+            ]),
+        ].sort((a, b) => (a[0] as number) - (b[0] as number)) as Key[],
     },
-    props: [...rowWords(0), ...rowWords(1)],
+    props: [
+        {
+            id: "carriage",
+            kind: "carriage",
+            move: {
+                x: [
+                    [320, 90],
+                    [860, 107, "soft"],
+                    ...LINES.flatMap((line): Key[] => [
+                        ...TYPED.flatMap((at, index): Key[] => [
+                            [line + at, 107 - index * 6.5],
+                            [line + at + 70, 107 - (index + 1) * 6.5, "enter"],
+                        ]),
+                        [line + 1540, 68],
+                        [line + 1730, 108, "enter"],
+                        [line + 1850, 107, "soft"],
+                    ]),
+                ],
+                y: [
+                    [320, 150],
+                    [760, DESK - 52, "enter"],
+                    ...taps.flatMap((at): Key[] => [[at + 10, DESK - 52], [at + 50, DESK - 55, "enter"], [at + 110, DESK - 52, "soft"]]),
+                    [5700, DESK - 52],
+                    [5860, DESK - 62, "rise"],
+                    [6180, 146, "fall"],
+                ],
+                k: [[320, 0], [640, 1, "enter"], [5860, 1], [6180, 0, "exit"]],
+                level: [
+                    ...taps.flatMap((at, index): Key[] => [[at + 20, index], [at + 70, index + 1, "enter"]]),
+                ],
+            },
+        },
+        {
+            id: "typewriter",
+            kind: "typewriter",
+            move: {
+                x: [[260, 90], [6300, 90]],
+                y: [[260, 150], [700, DESK, "enter"], [5760, DESK], [5900, DESK - 8, "rise"], [6200, 150, "fall"]],
+                k: [[260, 0], [600, 1, "enter"], [5900, 1], [6200, 0, "exit"]],
+                stretch: [[600, 1.08], [720, 0.88, "enter"], [1080, 1, "settle"], ...LINES.flatMap((line): Key[] => [[line + 1060, 1], [line + 1130, 1.08, "enter"], [line + 1500, 1, "settle"]])],
+            },
+        },
+    ],
 });
 
-export default [writingPencil, writingRhythm];
+const SPEECH = [
+    { at: 900, x: 36, y: -44, length: 48 },
+    { at: 1420, x: 102, y: -44, length: 34 },
+    { at: 2060, x: 36, y: -8, length: 30 },
+    { at: 2590, x: 84, y: -8, length: 56 },
+    { at: 3240, x: 36, y: 28, length: 62 },
+    { at: 3790, x: 116, y: 28, length: 22 },
+];
+const HUSH = 5000;
+
+export const writingDictation = defineClip({
+    id: "writing.dictation",
+    still: 3000,
+    state: "writing",
+    weight: "common",
+    duration: 6500,
+    faces: [
+        [80, "calm", 220],
+        ...SPEECH.flatMap(({ at }): [number, "talk" | "munch", number][] => [
+            [at - 40, "talk", 90],
+            [at + 230, "munch", 120],
+        ]),
+        [4400, "bright", 220],
+        [5980, "hi", 260],
+    ],
+    gaze: [
+        [120, 15, -7, 220],
+        ...SPEECH.map(({ at, x, y }): [number, number, number, number] => [at + 90, 8 + x / 14, -4 + y / 6, 200]),
+        [4400, 12, -6, 220],
+        [HUSH + 100, 16, 8, 220],
+        [5850, 0, 0, 220],
+    ],
+    blinks: [1990, 3160, 4370],
+    autoBlink: false,
+    move: {
+        k: step(100, 1, 0.76, 5350),
+        x: [
+            [100, 0],
+            [560, -66, "soft"],
+            ...SPEECH.flatMap(({ at }): Key[] => [
+                [at - 30, -66],
+                [at + 60, -58, "enter"],
+                [at + 330, -66, "soft"],
+            ]),
+            [5350, -66],
+            [5840, 0, "soft"],
+        ],
+        rot: [
+            [300, 0],
+            [700, -5, "soft"],
+            ...SPEECH.flatMap(({ at }, index): Key[] => [
+                [at - 30, -5],
+                [at + 70, 5, "enter"],
+                [at + 340, index === 5 ? 0 : -5, "soft"],
+            ]),
+        ],
+        sy: SPEECH.flatMap(({ at }): Key[] => [
+            [at - 170, 1],
+            [at - 30, 0.93, "soft"],
+            [at + 80, 1.08, "enter"],
+            [at + 330, 1, "soft"],
+        ]),
+    },
+    props: SPEECH.map(({ at, x, y, length }, index): PropUse => ({
+        id: `said-${index}`,
+        kind: "word",
+        move: {
+            x: [[at, -42], [at + 170, 26, "soft"], [at + 400, x, "soft"], [at + 480, x + 5, "soft"], [at + 640, x, "soft"]],
+            y: [[at, 38], [at + 150, 26, "soft"], [at + 290, y - 30, "rise"], [at + 410, y, "fall"], [at + 500, y - 6, "rise"], [at + 600, y, "fall"], [HUSH + index * 45, y], [HUSH + 340 + index * 45, y + 66, "exit"]],
+            rot: [[at, 0], [at + 200, -28, "soft"], [at + 410, 0, "soft"], [HUSH + index * 45, 0], [HUSH + 340 + index * 45, index % 2 ? 24 : -20, "soft"]],
+            level: [[at, 6], [at + 170, 20, "soft"], [at + 460, length, "enter"]],
+            show: [[at - 10, 0], [at, 1, "hold"], [HUSH + 120 + index * 45, 1], [HUSH + 330 + index * 45, 0, "soft"]],
+        },
+    })),
+});
+
+export default [writingPencil, writingShove, writingTypewriter, writingDictation];

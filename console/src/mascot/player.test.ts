@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { PROP_CHANNELS, sampleProp, type Clip } from "./clip";
-import { PILOT } from "./lab/clips";
+import { CLIPS } from "./lab/clips";
 import { Player } from "./player";
 import { C, CHANNELS, restPose } from "./pose";
 import { hasProp } from "./props";
@@ -35,12 +35,12 @@ const LIMITS: Partial<Record<(typeof CHANNELS)[number], number>> = {
 
 describe("pilot clips", () => {
     it("has twelve distinct clips and only registered props", () => {
-        expect(PILOT).toHaveLength(12);
-        expect(new Set(PILOT.map((clip) => clip.id)).size).toBe(12);
-        for (const clip of PILOT) for (const prop of clip.props) expect(hasProp(prop.kind)).toBe(true);
+        expect(CLIPS).toHaveLength(12);
+        expect(new Set(CLIPS.map((clip) => clip.id)).size).toBe(12);
+        for (const clip of CLIPS) for (const prop of clip.props) expect(hasProp(prop.kind)).toBe(true);
     });
 
-    it.each(PILOT.map((clip) => [clip.id, clip] as const))("%s starts and ends at rest with no props left", (_, clip) => {
+    it.each(CLIPS.map((clip) => [clip.id, clip] as const))("%s starts and ends at rest with no props left", (_, clip) => {
         const rest = restPose();
         const pose = restPose();
         expect(clip.duration).toBeGreaterThan(1200);
@@ -51,7 +51,7 @@ describe("pilot clips", () => {
         }
     });
 
-    it.each(PILOT.filter((clip) => clip.loop !== null).map((clip) => [clip.id, clip] as const))(
+    it.each(CLIPS.filter((clip) => clip.loop !== null).map((clip) => [clip.id, clip] as const))(
         "%s loops without a seam",
         (_, clip) => {
             const [from, to] = clip.loop as readonly [number, number];
@@ -80,8 +80,8 @@ describe("Player", () => {
         const random = seeded(21);
         for (let round = 0; round < 120; round += 1) {
             const { player } = stage();
-            const first = PILOT[Math.floor(random() * PILOT.length)] as Clip;
-            const second = PILOT[Math.floor(random() * PILOT.length)] as Clip;
+            const first = CLIPS[Math.floor(random() * CLIPS.length)] as Clip;
+            const second = CLIPS[Math.floor(random() * CLIPS.length)] as Clip;
             player.play(first);
             const until = 1000 + random() * (first.duration - 1000);
             for (let time = 0; time < until; time += FRAME) player.advance(FRAME);
@@ -98,7 +98,7 @@ describe("Player", () => {
 
     it("throws the old props away and removes them from the tree", () => {
         const { svg, player } = stage();
-        const clip = (id: string) => PILOT.find((entry) => entry.id === id) as Clip;
+        const clip = (id: string) => CLIPS.find((entry) => entry.id === id) as Clip;
         player.play(clip("searching.magnifier"));
         for (let time = 0; time < 2000; time += FRAME) player.advance(FRAME);
         expect(svg.querySelectorAll('[data-prop="magnifier"]')).toHaveLength(1);
@@ -111,7 +111,7 @@ describe("Player", () => {
 
     it("never mirrors the body nor moves the eyes apart", () => {
         const { player } = stage();
-        for (const clip of PILOT) {
+        for (const clip of CLIPS) {
             player.play(clip);
             for (let time = 0; time < clip.duration; time += FRAME) {
                 player.advance(FRAME);

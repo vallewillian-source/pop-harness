@@ -1,5 +1,7 @@
 import "./props";
 import { defineClip } from "../clip";
+import { registerProp } from "../props";
+import { DUO, fall, part, step, thud } from "./kit";
 
 export const idleAlive = defineClip({
     id: "idle.alive",
@@ -156,4 +158,337 @@ export const idleWhistle = defineClip({
     ],
 });
 
-export default [idleAlive, idleLookAround, idleWhistle];
+export const idleStretch = defineClip({
+    id: "idle.stretch",
+    state: "idle",
+    weight: "common",
+    duration: 4600,
+    faces: [
+        [80, "effort", 220],
+        [900, "yawn", 320],
+        [2280, "serene", 160],
+        [3000, "bright", 240],
+        [4150, "hi", 280],
+    ],
+    gaze: [
+        [80, 0, 7, 220],
+        [760, 0, -9, 320],
+        [2240, 0, 5, 150],
+        [2960, 0, 0, 220],
+    ],
+    blinks: [4120],
+    autoBlink: false,
+    move: {
+        k: [[80, 1], [520, 0.94, "soft"], [2300, 0.94], [3000, 1, "soft"]],
+        sy: [
+            [80, 1],
+            [420, 0.77, "soft"],
+            [660, 0.76],
+            [1300, 1.4, "move"],
+            [2100, 1.45, "sway"],
+            [2380, 0.8, "fall"],
+            [2560, 1.1, "enter"],
+            [2760, 0.94, "soft"],
+            [3400, 1, "settle"],
+        ],
+        rot: [
+            [1100, 0],
+            [1480, -8, "soft"],
+            [2060, 8, "sway"],
+            [2360, 0, "soft"],
+            [2620, 0],
+            [2760, 3, "soft"],
+            [2900, -3, "sway"],
+            [3040, 2, "sway"],
+            [3300, 0, "sway"],
+        ],
+    },
+});
+
+export const idleSway = defineClip({
+    id: "idle.sway",
+    state: "idle",
+    weight: "common",
+    duration: 7000,
+    faces: [
+        [100, "think", 260],
+        [4500, "doubt", 200],
+        [5300, "calm", 240],
+        [6500, "hi", 280],
+    ],
+    gaze: [
+        [100, -11, -15, 260],
+        [1950, 11, -15, 420],
+        [2950, -11, -15, 420],
+        [4450, 20, 1, 200],
+        [5300, 5, 8, 260],
+        [6400, 0, 0, 220],
+    ],
+    blinks: [1900, 4430, 5280],
+    autoBlink: false,
+    move: {
+        rot: [
+            [160, 0],
+            [900, -11, "sway"],
+            [1900, 11, "sway"],
+            [2900, -11, "sway"],
+            [3900, 9, "sway"],
+            [4400, 2, "sway"],
+            [4860, 11, "soft"],
+            [5260, 11],
+            [5900, 0, "settle"],
+        ],
+        x: [
+            [160, 0],
+            [900, -13, "sway"],
+            [1900, 13, "sway"],
+            [2900, -13, "sway"],
+            [3900, 10, "sway"],
+            [4400, 0, "sway"],
+            [4860, 14, "soft"],
+            [5260, 14],
+            [5900, 0, "soft"],
+        ],
+        sy: [
+            [160, 1],
+            [900, 0.95, "sway"],
+            [1400, 1.03, "sway"],
+            [1900, 0.95, "sway"],
+            [2400, 1.03, "sway"],
+            [2900, 0.95, "sway"],
+            [3400, 1.03, "sway"],
+            [3900, 0.96, "sway"],
+            [4860, 1.09, "soft"],
+            [5260, 1.09],
+            [5640, 0.86, "soft"],
+            [6400, 1, "settle"],
+        ],
+    },
+});
+
+registerProp("clock", {
+    layer: "back",
+    box: [-41, -55, 41, 45],
+    draw: (detailed) =>
+        `<path class="mascot-line-shade" stroke-width="9" d="M-22 32L-28 40M22 32L28 40"/><ellipse class="mascot-warm" cx="-22" cy="-37" rx="16" ry="11" transform="rotate(-32 -22 -37)"/><ellipse class="mascot-warm" cx="22" cy="-37" rx="16" ry="11" transform="rotate(32 22 -37)"/><circle class="mascot-shade" r="37"/><circle class="mascot-paper" r="28"/><path data-part="long" class="mascot-line-ink" stroke-width="${detailed ? 6 : 8}" d="M0 0V-17"/><path class="mascot-line-ink" stroke-width="${detailed ? 6 : 8}" d="M0 0H11"/>`,
+    level: (node, value) => part(node, "long")?.setAttribute("transform", `rotate(${(value * 360).toFixed(1)})`),
+});
+
+const RING = 3300;
+const shake = Array.from({ length: 9 }, (_, index) => index);
+
+export const idleClock = defineClip({
+    id: "idle.clock",
+    state: "idle",
+    weight: "common",
+    duration: 6900,
+    faces: [
+        [60, "calm", 220],
+        [1500, "doubt", 220],
+        [RING + 40, "notice", 90],
+        [4300, "sheepish", 240],
+        [6350, "hi", 280],
+    ],
+    gaze: [
+        [300, 17, 4, 180],
+        [1500, 18, 11, 240],
+        [RING + 40, 14, 2, 100],
+        [4350, 0, 0, 200],
+        [5250, 17, 7, 200],
+        [6200, 0, 0, 220],
+    ],
+    blinks: [1470, 2500, 4330, 5700],
+    autoBlink: false,
+    move: {
+        k: step(120, 1, DUO.k, 5600),
+        x: [
+            [120, 0],
+            [580, DUO.x, "soft"],
+            [1500, DUO.x],
+            [2000, DUO.x + 9, "soft"],
+            [RING, DUO.x + 9],
+            [RING + 230, DUO.x - 12, "enter"],
+            [4500, DUO.x, "soft"],
+            [5600, DUO.x],
+            [6080, 0, "soft"],
+        ],
+        y: [[RING + 30, 0], [RING + 190, -20, "rise"], [RING + 350, 0, "fall"]],
+        rot: [
+            [1500, 0],
+            [2000, 9, "soft"],
+            [RING, 10],
+            [RING + 230, -8, "enter"],
+            [RING + 520, -4, "soft"],
+            [4600, 0, "settle"],
+        ],
+        sy: [
+            [1500, 1],
+            [1960, 0.95, "soft"],
+            [RING, 0.95],
+            [RING + 170, 1.14, "enter"],
+            [RING + 330, 1.04, "soft"],
+            [RING + 400, 0.84, "enter"],
+            [RING + 900, 1, "settle"],
+        ],
+    },
+    props: [
+        {
+            id: "clock",
+            kind: "clock",
+            move: {
+                x: [
+                    [380, -20],
+                    [880, 106, "enter"],
+                    ...shake.map((index) => [RING + 45 + index * 62, 106 + (index % 2 ? -4 : 4), "sway"] as const),
+                    [RING + 660, 106, "soft"],
+                    [5300, 106],
+                    [5740, -10, "exit"],
+                ],
+                y: [
+                    [380, 40],
+                    ...fall(600, -2, 44, 14, 240),
+                    [RING, 44],
+                    [RING + 120, 34, "rise"],
+                    [RING + 240, 44, "fall"],
+                    [RING + 360, 36, "rise"],
+                    [RING + 480, 44, "fall"],
+                    [5300, 44],
+                    [5500, 18, "rise"],
+                    [5740, 40, "fall"],
+                ],
+                rot: [
+                    [380, -30],
+                    [860, 0, "soft"],
+                    [RING - 10, 0],
+                    ...shake.map((index) => [RING + 45 + index * 62, index % 2 ? -10 : 10, "sway"] as const),
+                    [RING + 760, 0, "settle"],
+                    [5300, 0],
+                    [5740, -24, "soft"],
+                ],
+                stretch: thud(840),
+                k: [[380, 0.7], [700, 1, "enter"], [5560, 1], [5740, 0.6, "soft"]],
+                show: [[370, 0], [380, 1, "hold"], [5740, 1], [5750, 0, "hold"]],
+                level: [
+                    [900, 0.1],
+                    ...[1200, 1700, 2200, 2700, 3200].flatMap((at, index) => [
+                        [at, 0.1 + index * 0.18] as const,
+                        [at + 110, 0.1 + (index + 1) * 0.18, "settle"] as const,
+                    ]),
+                ],
+            },
+        },
+    ],
+});
+
+registerProp("fly", {
+    layer: "front",
+    box: [-15, -16, 15, 9],
+    draw: () =>
+        `<ellipse class="mascot-main" cx="-6" cy="-7" rx="8" ry="5" transform="rotate(35 -6 -7)" fill-opacity=".7"/><ellipse class="mascot-main" cx="6" cy="-7" rx="8" ry="5" transform="rotate(-35 6 -7)" fill-opacity=".7"/><circle class="mascot-shade" r="8"/>`,
+});
+
+const FLIGHT: readonly (readonly [number, number, number])[] = [
+    [300, -150, -20],
+    [760, -128, -112],
+    [1180, -40, -150],
+    [1560, 60, -120],
+    [1900, 128, -60],
+    [2250, 112, 6],
+    [2560, 134, -58],
+    [2950, 60, -140],
+    [3400, -60, -140],
+    [3800, -96, -110],
+    [4200, -10, -118],
+];
+
+export const idleFly = defineClip({
+    id: "idle.fly",
+    state: "idle",
+    weight: "common",
+    duration: 7600,
+    faces: [
+        [200, "notice", 200],
+        [1200, "calm", 260],
+        [4260, "serious", 200],
+        [5250, "effort", 110],
+        [5760, "sheepish", 220],
+        [7050, "hi", 280],
+    ],
+    gaze: [
+        [280, -20, -4, 170],
+        [700, -17, -15, 260],
+        [1160, -6, -18, 260],
+        [1540, 12, -16, 240],
+        [1880, 21, -7, 220],
+        [2220, 20, 7, 200],
+        [2540, 21, -8, 200],
+        [2920, 10, -17, 240],
+        [3380, -10, -17, 240],
+        [3780, -16, -14, 220],
+        [4240, 0, -17, 200],
+        [5250, 0, 3, 110],
+        [5800, 19, -12, 180],
+        [6700, 0, 0, 240],
+    ],
+    blinks: [1860, 3760],
+    autoBlink: false,
+    move: {
+        k: [[200, 1], [700, 0.9, "soft"], [6300, 0.9], [6900, 1, "soft"]],
+        rot: [
+            [260, 0],
+            [760, -9, "soft"],
+            [1200, -3, "sway"],
+            [1920, 10, "sway"],
+            [2280, 12, "sway"],
+            [2600, 9, "sway"],
+            [3420, -6, "sway"],
+            [3860, -8, "sway"],
+            [4300, 0, "soft"],
+            [5180, 0],
+            [5290, 10, "soft"],
+            [5400, -10, "sway"],
+            [5510, 8, "sway"],
+            [5900, 0, "settle"],
+        ],
+        x: [[260, 0], [760, -8, "soft"], [1920, 9, "sway"], [2600, 9], [3860, -7, "sway"], [4300, 0, "soft"]],
+        sy: [
+            [260, 1],
+            [760, 1.06, "soft"],
+            [1900, 1.02, "sway"],
+            [2260, 0.93, "sway"],
+            [2620, 1.05, "sway"],
+            [4240, 1.04],
+            [4380, 0.95, "enter"],
+            [5000, 0.95],
+            [5230, 0.82, "soft"],
+            [5400, 1.08, "enter"],
+            [6000, 1, "settle"],
+        ],
+    },
+    props: [
+        {
+            id: "fly",
+            kind: "fly",
+            move: {
+                x: [
+                    ...FLIGHT.map(([at, x], index) => (index === 0 ? ([at, x] as const) : ([at, x, "sway"] as const))),
+                    [5260, -10],
+                    [5560, 80, "rise"],
+                    [5900, 146, "soft"],
+                ],
+                y: [
+                    ...FLIGHT.map(([at, , y], index) => (index === 0 ? ([at, y] as const) : ([at, y, "sway"] as const))),
+                    [4330, -62, "fall"],
+                    [5000, -62],
+                    [5230, -44, "soft"],
+                    [5560, -120, "rise"],
+                    [5900, -150, "soft"],
+                ],
+                rot: [[300, 30], [1180, 80, "sway"], [2250, 160, "sway"], [2950, -60, "sway"], [3800, -80, "sway"], [4250, 0, "soft"], [5300, 0], [5600, 60, "soft"]],
+                k: [[300, 0], [480, 1, "enter"], [5700, 1], [5900, 0, "exit"]],
+            },
+        },
+    ],
+});
+
+export default [idleAlive, idleLookAround, idleStretch, idleSway, idleClock, idleFly, idleWhistle];
