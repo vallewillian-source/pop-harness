@@ -64,7 +64,7 @@ export async function mountMascot(svg: SVGSVGElement, options: MountOptions): Pr
             sinceStill += elapsed;
             if (wanted === shown) return Infinity;
             if (sinceStill < SWAP_HOLD_MS) return SWAP_HOLD_MS - sinceStill;
-            const clip = library.get(wanted)[0];
+            const clip = library.get(wanted).find((entry) => entry.topic === null || entry.topic === director.topic);
             if (clip === undefined) return Infinity;
             shown = wanted;
             sinceStill = 0;

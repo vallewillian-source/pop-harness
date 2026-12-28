@@ -512,7 +512,7 @@ export const thinkingGears = defineClip({
     move: {
         k: [[80, 1], [560, 0.84, "soft"], [6500, 0.84], [7000, 1, "soft"]],
         y: hop(FREE, 24, 0, 140),
-        x: jamKeys(0, 1.6).concat([[JAM + 760, 0, "soft"]]),
+        x: [[JAM - 120, 0], ...jamKeys(0, 1.6), [JAM + 760, 0, "soft"]],
         sy: [
             [JAM, 1],
             [JAM + 260, 0.95, "soft"],

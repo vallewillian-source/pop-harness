@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { PROP_CHANNELS, sampleProp, type Clip } from "./clip";
+import { PROP_CHANNELS, STATES, TOPICS, sampleProp, type Clip } from "./clip";
+import { REST_BODY } from "./geometry";
 import { CLIPS } from "./lab/clips";
 import { Player } from "./player";
 import { C, CHANNELS, restPose } from "./pose";
@@ -9,16 +10,16 @@ import { seeded } from "./testing";
 
 const FRAME = 1000 / 60;
 
-function stage() {
+function stage(size = 64) {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    return { svg, player: new Player(new Rig(svg, 64), { random: seeded(4) }) };
+    return { svg, player: new Player(new Rig(svg, size), { random: seeded(4) }) };
 }
 
 const visible = (clip: Clip, time: number) =>
     clip.props.filter((prop) => {
         const values = new Float64Array(PROP_CHANNELS.length);
         sampleProp(prop, time, values);
-        const drawn = prop.kind === "scribble" || prop.kind === "word" ? (values[6] as number) > 0.01 : true;
+        const drawn = LINES.has(prop.kind) ? (values[6] as number) > 0.01 : true;
         return drawn && (values[3] as number) * (values[5] as number) > 0.01;
     });
 
@@ -33,21 +34,82 @@ const LIMITS: Partial<Record<(typeof CHANNELS)[number], number>> = {
     dy: 6,
 };
 
-describe("pilot clips", () => {
-    it("has twelve distinct clips and only registered props", () => {
-        expect(CLIPS).toHaveLength(12);
-        expect(new Set(CLIPS.map((clip) => clip.id)).size).toBe(12);
+const LINES = new Set(["scribble", "word", "brick"]);
+const COMMON_STATES = STATES.filter((state) => state !== "idle");
+const OUTLINE = (REST_BODY.match(/-?\d+(\.\d+)?/g) ?? []).map(Number);
+
+const clipOf = (id: string) => CLIPS.find((entry) => entry.id === id) as Clip;
+
+function outside(player: Player): number {
+    const [left, top, right, bottom] = player.rig.frame;
+    const [a, b, c, d, e, f] = player.rig.matrix as unknown as readonly [number, number, number, number, number, number];
+    let worst = -Infinity;
+    for (let index = 0; index + 1 < OUTLINE.length; index += 2) {
+        const px = OUTLINE[index] as number;
+        const py = OUTLINE[index + 1] as number;
+        const x = a * px + c * py + e;
+        const y = b * px + d * py + f;
+        worst = Math.max(worst, left - x, top - y, x - right, y - bottom);
+    }
+    return worst;
+}
+
+const NAMED = CLIPS.map((clip) => [clip.id, clip] as const);
+
+describe("mascot clips", () => {
+    it("has the pilot and common sets, distinct and with only registered props", () => {
+        expect(CLIPS).toHaveLength(48);
+        expect(new Set(CLIPS.map((clip) => clip.id)).size).toBe(CLIPS.length);
         for (const clip of CLIPS) for (const prop of clip.props) expect(hasProp(prop.kind)).toBe(true);
     });
 
-    it.each(CLIPS.map((clip) => [clip.id, clip] as const))("%s starts and ends at rest with no props left", (_, clip) => {
+    it("covers every state and every topic", () => {
+        for (const state of COMMON_STATES) expect(CLIPS.some((clip) => clip.state === state), state).toBe(true);
+        for (const topic of TOPICS) expect(CLIPS.some((clip) => clip.topic === topic), topic).toBe(true);
+        expect(CLIPS.some((clip) => clip.state === "using" && clip.topic === null)).toBe(true);
+    });
+
+    it.each(NAMED)("%s starts and ends at rest with no props left", (_, clip) => {
         const rest = restPose();
         const pose = restPose();
+        const opens = clip.source.opens ?? "rest";
         expect(clip.duration).toBeGreaterThan(1200);
         for (const time of [0, clip.duration]) {
+            if (time === 0 && opens !== "rest") continue;
+            if (time > 0 && clip.source.holds === true) continue;
             clip.sample(time, pose);
             CHANNELS.forEach((name, slot) => expect(pose[slot], `${name} at ${time}`).toBeCloseTo(rest[slot] as number, 3));
             expect(visible(clip, time)).toEqual([]);
+        }
+    });
+
+    it("wakes up from exactly the pose it fell asleep in", () => {
+        const [nap, wake] = [clipOf("asleep.nap"), clipOf("waking.pop")];
+        const [before, after] = [restPose(), restPose()];
+        nap.sample(nap.duration, before);
+        wake.sample(0.001, after);
+        for (const name of ["x", "y", "rot", "k", "sy", "dx", "dy"] as const) {
+            expect(after[C[name]], name).toBeCloseTo(before[C[name]] as number, 2);
+        }
+        for (const prop of nap.props) {
+            const twin = wake.props.find((entry) => entry.id === prop.id && entry.kind === prop.kind);
+            const [a, b] = [new Float64Array(PROP_CHANNELS.length), new Float64Array(PROP_CHANNELS.length)];
+            sampleProp(prop, nap.duration, a);
+            sampleProp(twin as NonNullable<typeof twin>, 0, b);
+            PROP_CHANNELS.forEach((name, slot) => expect(b[slot], `${prop.id} ${name}`).toBeCloseTo(a[slot] as number, 2));
+        }
+    });
+
+    it.each(NAMED)("%s keeps the body and the props inside the frame at every size", (_, clip) => {
+        for (const size of [40, 64, 160]) {
+            const { player } = stage(size);
+            player.play(clip);
+            const until = clip.loop === null ? clip.duration : clip.loop[1];
+            for (let time = 0; time < until; time += FRAME * 2) {
+                player.advance(FRAME * 2);
+                expect(outside(player), `body at ${Math.round(player.time)} and ${size}px`).toBeLessThan(1);
+            }
+            expect(player.spill.amount, `${player.spill.prop} at ${player.spill.at} and ${size}px`).toBeLessThan(3);
         }
     });
 
@@ -68,8 +130,12 @@ describe("pilot clips", () => {
                 const shown = (values: Float64Array) => (values[3] as number) * (values[5] as number);
                 expect(shown(b)).toBeCloseTo(shown(a), 1);
                 if (shown(a) < 0.01) continue;
-                if (prop.kind === "word" && (a[6] as number) < 0.1 && (b[6] as number) < 0.1) continue;
-                PROP_CHANNELS.forEach((name, slot) => expect(b[slot], `${prop.id} ${name}`).toBeCloseTo(a[slot] as number, 0));
+                if (LINES.has(prop.kind) && (a[6] as number) < 0.1 && (b[6] as number) < 0.1) continue;
+                PROP_CHANNELS.forEach((name, slot) => {
+                    const turns = name === "rot" ? 360 : Infinity;
+                    const gap = Math.abs((b[slot] as number) - (a[slot] as number));
+                    expect(Math.min(gap % turns, turns - (gap % turns)), `${prop.id} ${name}`).toBeLessThan(0.5);
+                });
             }
         },
     );
@@ -88,6 +154,7 @@ describe("Player", () => {
             const before = Float64Array.from(player.pose);
             player.play(second);
             player.advance(FRAME);
+            expect(outside(player), `${first.id} to ${second.id}`).toBeLessThan(6);
             for (const [name, limit] of Object.entries(LIMITS)) {
                 const slot = C[name as keyof typeof C];
                 const jump = Math.abs((player.pose[slot] as number) - (before[slot] as number));
@@ -96,13 +163,35 @@ describe("Player", () => {
         }
     });
 
+    it("reacts to a look and a press at once without leaving the clip", () => {
+        const { player } = stage();
+        player.play(clipOf("writing.pencil"));
+        for (let time = 0; time < 1500; time += FRAME) player.advance(FRAME);
+        const calm = Float64Array.from(player.pose);
+        player.look({ x: -1, y: -1 });
+        player.press(1);
+        for (let time = 0; time < 120; time += FRAME) player.advance(FRAME);
+        expect(player.clip?.id).toBe("writing.pencil");
+        expect(player.pose[C.sy] as number).toBeLessThan((calm[C.sy] as number) - 0.03);
+        for (let time = 0; time < 400; time += FRAME) player.advance(FRAME);
+        expect(player.pose[C.dx] as number).toBeLessThan(-8);
+    });
+
+    it("asks for no more frames once it is fast asleep", () => {
+        const { player } = stage();
+        const nap = clipOf("asleep.nap");
+        player.play(nap);
+        let need = 0;
+        for (let time = 0; time < nap.duration + 1500; time += FRAME) need = player.advance(FRAME);
+        expect(need).toBe(Infinity);
+    });
+
     it("throws the old props away and removes them from the tree", () => {
         const { svg, player } = stage();
-        const clip = (id: string) => CLIPS.find((entry) => entry.id === id) as Clip;
-        player.play(clip("searching.magnifier"));
+        player.play(clipOf("searching.magnifier"));
         for (let time = 0; time < 2000; time += FRAME) player.advance(FRAME);
         expect(svg.querySelectorAll('[data-prop="magnifier"]')).toHaveLength(1);
-        player.play(clip("done.jump"));
+        player.play(clipOf("done.jump"));
         player.advance(FRAME);
         expect(svg.querySelectorAll('[data-prop="magnifier"]')).toHaveLength(1);
         for (let time = 0; time < 600; time += FRAME) player.advance(FRAME);

@@ -26,6 +26,12 @@
     --mascot-tan: #a9834f;
 }
 
+.mascot-seat {
+    display: inline-flex;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+}
+
 .mascot svg {
     display: block;
     overflow: visible;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { STATES, defineClip, type Clip, type MascotState } from "./clip";
-import { ACT_GAP_MS, Director, MIN_SWAP_MS, type Stage } from "./director";
+import { ACT_GAP_MS, Director, MIN_SWAP_MS, MOMENTS, PATIENCE_MS, SLEEP_AFTER_MS, type Stage } from "./director";
 import { createSeenStore, type SeenStore } from "./seen";
 import { memoryStorage, seeded } from "./testing";
 
@@ -12,8 +12,8 @@ const CLIPS: Clip[] = [
     make("idle.a", "idle"),
     make("idle.b", "idle"),
     ...STATES.filter((state) => state !== "idle").flatMap((state) => [
-        make(`${state}.a`, state, state === "done" || state === "error" ? {} : { loop: [500, 2500] }),
-        make(`${state}.b`, state, state === "done" || state === "error" ? {} : { loop: [500, 2500] }),
+        make(`${state}.a`, state, MOMENTS.has(state) || state === "asleep" ? {} : { loop: [500, 2500] }),
+        make(`${state}.b`, state, MOMENTS.has(state) || state === "asleep" ? {} : { loop: [500, 2500] }),
     ]),
 ];
 
@@ -113,7 +113,7 @@ describe("Director", () => {
 
     it("spaces idle actions between 8 and 20 seconds with irregular gaps", () => {
         const { run, swaps } = setup();
-        run(240000, 40);
+        run(230000, 40);
         const gaps = swaps
             .map((swap, index) => ({ swap, before: swaps[index - 1] }))
             .filter(({ swap, before }) => before?.id === "idle.base" && swap.id !== "idle.base")
@@ -130,8 +130,10 @@ describe("Director", () => {
         const { director, run, swaps } = setup();
         director.request("thinking");
         run(45000, 30);
-        const played = swaps.map((swap) => swap.id).filter((id) => id.startsWith("thinking"));
+        const played = swaps.map((swap) => swap.id).filter((id) => !id.startsWith("idle"));
         expect(played.length).toBeGreaterThan(2);
+        const patient = swaps.find((swap) => swap.id.startsWith("patience"));
+        expect(patient?.at).toBeGreaterThanOrEqual(PATIENCE_MS);
         for (let index = 1; index < played.length; index += 1) expect(played[index]).not.toBe(played[index - 1]);
     });
 
@@ -145,5 +147,68 @@ describe("Director", () => {
         clips.push(make("searching.late", "searching"));
         run(100);
         expect(swaps[swaps.length - 1]?.id).toBe("searching.late");
+    });
+
+    const kinds = (swaps: { id: string }[]) => swaps.map((swap) => swap.id.split(".")[0]);
+
+    it("falls asleep after minutes without use, stops there and wakes up before anything else", () => {
+        const { director, run, swaps } = setup();
+        run(SLEEP_AFTER_MS + 6000, 40);
+        expect(director.state).toBe("asleep");
+        const count = swaps.length;
+        run(60000, 40);
+        expect(swaps.length).toBe(count);
+        expect(director.advance(0)).toBe(Infinity);
+        director.request("thinking");
+        run(3000);
+        expect(kinds(swaps.slice(count))).toEqual(["waking", "thinking"]);
+    });
+
+    it("wakes up on a stir and finishes stretching before resting", () => {
+        const { director, run, swaps } = setup();
+        run(SLEEP_AFTER_MS + 6000, 40);
+        const count = swaps.length;
+        director.stir();
+        run(4000);
+        expect(kinds(swaps.slice(count))).toEqual(["waking", "idle"]);
+    });
+
+    it("ignores a hover and a click while there is work on screen", () => {
+        const { director, run, swaps } = setup();
+        director.request("writing");
+        run(1500);
+        director.request("noticed");
+        director.request("nudge");
+        run(4000);
+        expect(kinds(swaps)).not.toContain("nudge");
+        expect(kinds(swaps)).not.toContain("noticed");
+        director.request("idle");
+        run(1500);
+        director.request("nudge");
+        run(1200);
+        expect(director.state).toBe("nudge");
+    });
+
+    it("alternates a reminder with a calm rest while an approval is pending", () => {
+        const { director, run, swaps } = setup();
+        director.request("approval");
+        run(90000, 40);
+        const shown = kinds(swaps);
+        expect(shown.filter((kind) => kind === "approval").length).toBeGreaterThan(1);
+        expect(shown.filter((kind) => kind === "idle").length).toBeGreaterThan(1);
+        expect(new Set(shown)).toEqual(new Set(["approval", "idle"]));
+    });
+
+    it("shows a themed clip only on its own screen", () => {
+        const clips = [...CLIPS, make("using.channel", "using", { topic: "channel" })];
+        const generic = setup({ clips });
+        generic.director.request("using");
+        generic.run(40000, 40);
+        expect(generic.swaps.map((swap) => swap.id)).not.toContain("using.channel");
+        const themed = setup({ clips });
+        themed.director.topic = "channel";
+        themed.director.request("thinking");
+        themed.run(120000, 40);
+        expect(themed.swaps.map((swap) => swap.id)).toContain("using.channel");
     });
 });

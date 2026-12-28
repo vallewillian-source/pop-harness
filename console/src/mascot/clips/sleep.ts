@@ -112,7 +112,7 @@ export const wakingPop = defineClip({
     duration: 4300,
     autoBlink: false,
     faces: [
-        [0, "asleep", 1],
+        [-10, "asleep", 1],
         [POP, "notice", 80],
         [1150, "calm", 200],
         [1500, "yawn", 260],
@@ -120,7 +120,7 @@ export const wakingPop = defineClip({
         [3800, "hi", 260],
     ],
     gaze: [
-        [0, 0, 10, 1],
+        [-10, 0, 10, 1],
         [POP, 0, -8, 90],
         [900, -15, 0, 160],
         [1180, 15, 0, 200],

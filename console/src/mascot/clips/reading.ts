@@ -106,7 +106,7 @@ export const readingGlasses = defineClip({
             move: {
                 x: [[60, 0], ...counter],
                 y: [
-                    [260, -132],
+                    [260, -98],
                     [700, 1, "fall"],
                     [840, -11, "rise"],
                     [980, 6, "fall"],
@@ -322,6 +322,7 @@ export const readingScroll = defineClip({
             [6230, 0, "soft"],
         ],
         rot: [
+            [600, 0],
             [1100, -4, "soft"],
             [3300, 8, "sway"],
             [4000, 17, "soft"],

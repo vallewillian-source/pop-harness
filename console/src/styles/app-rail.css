@@ -557,6 +557,12 @@
     height: 16px;
 }
 
+.poph-navrail--collapsed .poph-navrail__mascot,
+.poph-navrail--collapsed .poph-navrail__mascot svg {
+    width: 28px;
+    height: 28px;
+}
+
 .poph-navrail--collapsed .poph-navrail__seal--department {
     width: 28px;
     height: 28px;
@@ -730,17 +736,15 @@
     outline-offset: -2px;
 }
 
-.poph-navrail__bot .poph-navrail__seal {
-    background: var(--poph-surface-hover);
-    color: var(--poph-text-secondary);
+.poph-navrail__mascot {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 22px;
+    height: 22px;
 }
 
 .poph-navrail__bot--open {
-    color: var(--poph-accent-ink);
-}
-
-.poph-navrail__bot--open .poph-navrail__seal {
-    background: var(--pop-accent-soft);
     color: var(--poph-accent-ink);
 }
 

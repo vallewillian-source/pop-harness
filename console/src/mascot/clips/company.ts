@@ -39,8 +39,8 @@ export const nudgeGiggle = defineClip({
     move: {
         sy: [
             [0, 1],
-            [110, 0.8, "enter"],
-            [280, 1.08, "enter"],
+            [140, 0.82, "soft"],
+            [290, 1.08, "soft"],
             ...GIGGLES.map((at, index): Key => [at + 70, index % 2 ? 1.045 : 0.93, "sway"]),
             [1700, 1, "settle"],
         ],
@@ -57,14 +57,14 @@ export const helloSlide = defineClip({
     opens: "hidden",
     duration: 3700,
     faces: [
-        [0, "notice", 10],
+        [-10, "notice", 1],
         [560, "effort", 100],
         [980, "bright", 180],
         [1750, "wink", 180],
         [2450, "bright", 200],
         [3250, "hi", 260],
     ],
-    gaze: [[0, 16, 0, 10], [700, 0, 0, 200]],
+    gaze: [[-10, 16, 0, 1], [700, 0, 0, 200]],
     blinks: [2420],
     autoBlink: false,
     move: {

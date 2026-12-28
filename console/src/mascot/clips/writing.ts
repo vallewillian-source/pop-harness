@@ -176,8 +176,8 @@ const SHOVE = 640;
 const BREAK = 860;
 const ROW = SHOVE * 3 + BREAK;
 const SHOVE_START = 760;
-const SHOVE_K = 0.64;
-const EDGE = -162;
+const SHOVE_K = 0.62;
+const EDGE = -160;
 const HALF = 67;
 const LENGTHS = [
     [48, 66, 34],

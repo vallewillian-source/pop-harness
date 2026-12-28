@@ -561,9 +561,9 @@ registerProp("bar", {
 });
 
 const LIFTS = [
-    { at: 900, x: -92, height: 40 },
+    { at: 900, x: -88, height: 40 },
     { at: 2100, x: 0, height: 80 },
-    { at: 3300, x: 90, height: 124 },
+    { at: 3300, x: 85, height: 124 },
 ] as const;
 const SINK = 5100;
 
@@ -601,12 +601,12 @@ export const usingBars = defineClip({
         k: [[100, 1], [560, 0.62, "soft"], [5450, 0.62], [5950, 1, "soft"]],
         x: [
             [100, 0],
-            [560, -92, "soft"],
-            [1760, -92],
+            [560, -88, "soft"],
+            [1760, -88],
             [2080, 0, "sway"],
             [2960, 0],
-            [3280, 90, "sway"],
-            [5400, 90],
+            [3280, 85, "sway"],
+            [SINK + 260, 85],
             [5900, 0, "soft"],
         ],
         y: [
@@ -630,7 +630,7 @@ export const usingBars = defineClip({
         sy: [
             ...LIFTS.flatMap(({ at }): Key[] => [
                 [at, 1],
-                [at + 110, 0.76, "enter"],
+                [at + 110, 0.8, "enter"],
                 [at + 320, 1.12, "soft"],
                 [at + 640, 1, "settle"],
                 [at + 690, 1],
@@ -638,7 +638,7 @@ export const usingBars = defineClip({
             [SINK, 1],
             [SINK + 180, 1.14, "soft"],
             [SINK + 330, 1.08, "soft"],
-            [SINK + 400, 0.72, "enter"],
+            [SINK + 400, 0.8, "enter"],
             [SINK + 850, 1, "settle"],
         ],
     },

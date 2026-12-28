@@ -1,5 +1,5 @@
-import { useEffect, useId, useRef, useState } from "react";
-import type { MascotState } from "./clip";
+import { useCallback, useEffect, useId, useRef, useState, type PointerEvent } from "react";
+import type { MascotState, MascotTopic } from "./clip";
 import type { MascotHandle } from "./engine";
 import { featureScale, viewBoxFor } from "./figure";
 import { AMBER_BASE, AMBER_TOP, INK, REST_BODY } from "./geometry";
@@ -8,13 +8,24 @@ import { claimLive, releaseLive, type LiveSeat } from "./live";
 import { MascotIcon } from "./MascotIcon";
 import "./mascot.css";
 
+export type MascotMoment = { readonly state: MascotState; readonly id: number };
+
 export type MascotProps = {
     state?: MascotState;
+    topic?: MascotTopic | null;
+    moment?: MascotMoment | null;
+    greet?: boolean;
+    playful?: boolean;
     size?: number;
     active?: boolean;
     label?: string;
     className?: string;
+    area?: string;
 };
+
+const FOLLOW_MS = 900;
+const STIR_GAP_MS = 1500;
+const STIRS = ["pointermove", "pointerdown", "keydown", "wheel"] as const;
 
 function prefersStill(): boolean {
     return typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -33,11 +44,17 @@ function useReducedMotion(): boolean {
     return reduced;
 }
 
-function StageFigure({ size }: { size: number }) {
+function StageFigure({ size, hidden }: { size: number; hidden: boolean }) {
     const paint = useId();
     const scale = featureScale(size);
     return (
-        <svg width={size} height={size} viewBox={viewBoxFor(size)} focusable="false">
+        <svg
+            width={size}
+            height={size}
+            viewBox={viewBoxFor(size)}
+            focusable="false"
+            style={hidden ? { visibility: "hidden" } : undefined}
+        >
             <defs>
                 <linearGradient id={paint} gradientUnits="userSpaceOnUse" x1="0" y1="-80" x2="0" y2="93">
                     <stop offset="0" stopColor={AMBER_TOP} />
@@ -59,15 +76,28 @@ function StageFigure({ size }: { size: number }) {
     );
 }
 
-function LiveMascot({ state = "idle", size = 40, active = true }: MascotProps) {
+function LiveMascot({
+    state = "idle",
+    topic = null,
+    moment = null,
+    greet = false,
+    playful = false,
+    size = 40,
+    active = true,
+    area,
+}: MascotProps) {
     const root = useRef<HTMLSpanElement | null>(null);
     const stage = useRef<SVGSVGElement | null>(null);
     const handle = useRef<MascotHandle | null>(null);
-    const latest = useRef(state);
+    const latest = useRef({ state, topic });
+    const played = useRef(moment?.id ?? null);
+    const follow = useRef(0);
+    const reduced = useReducedMotion();
     const [visible, setVisible] = useState(false);
     const [live, setLive] = useState(false);
     const [mounted, setMounted] = useState(false);
-    const reduced = useReducedMotion();
+    const [arriving, setArriving] = useState(greet && active && !reduced);
+    const greeting = useRef(arriving);
 
     useEffect(() => {
         const node = root.current;
@@ -96,38 +126,101 @@ function LiveMascot({ state = "idle", size = 40, active = true }: MascotProps) {
     }, [wants]);
 
     useEffect(() => {
-        latest.current = state;
+        latest.current = { state, topic };
+        handle.current?.topic(topic);
         handle.current?.request(state);
-    }, [state]);
+    }, [state, topic]);
+
+    useEffect(() => {
+        if (moment === null || moment.id === played.current) return;
+        played.current = moment.id;
+        handle.current?.request(moment.state);
+    }, [moment]);
 
     useEffect(() => {
         const svg = stage.current;
         if (!live || svg === null) return;
         let dropped = false;
         void import("./engine")
-            .then(({ mountMascot }) => mountMascot(svg, { size, state: latest.current, reduced }))
-            .then((created) => {
+            .then(async ({ mountMascot, warmMascot }) => {
+                const created = await mountMascot(svg, { size, ...latest.current, greet: greeting.current, reduced });
                 if (dropped) {
                     created.destroy();
                     return;
                 }
+                greeting.current = false;
                 handle.current = created;
-                created.request(latest.current);
+                created.topic(latest.current.topic);
+                created.request(latest.current.state);
                 created.run(true);
                 setMounted(true);
+                void warmMascot();
             })
-            .catch(() => undefined);
+            .catch(() => undefined)
+            .finally(() => {
+                if (!dropped) setArriving(false);
+            });
         return () => {
             dropped = true;
+            window.clearTimeout(follow.current);
             handle.current?.destroy();
             handle.current = null;
             setMounted(false);
         };
     }, [live, reduced, size]);
 
+    useEffect(() => {
+        const scope = area === undefined ? null : root.current?.closest(area);
+        if (!mounted || scope === null || scope === undefined) return;
+        let last = -Infinity;
+        const stir = () => {
+            const now = performance.now();
+            if (now - last < STIR_GAP_MS) return;
+            last = now;
+            handle.current?.stir();
+        };
+        for (const name of STIRS) scope.addEventListener(name, stir, { passive: true });
+        return () => {
+            for (const name of STIRS) scope.removeEventListener(name, stir);
+        };
+    }, [mounted, area]);
+
+    const aim = useCallback((event: PointerEvent<HTMLSpanElement>) => {
+        const box = event.currentTarget.getBoundingClientRect();
+        const reach = Math.max(1, box.width / 2);
+        return {
+            x: (event.clientX - box.left - reach) / reach,
+            y: (event.clientY - box.top - reach) / reach,
+        };
+    }, []);
+
+    const watch = (event: PointerEvent<HTMLSpanElement>) => {
+        window.clearTimeout(follow.current);
+        handle.current?.look(aim(event));
+    };
+    const release = () => {
+        window.clearTimeout(follow.current);
+        follow.current = window.setTimeout(() => handle.current?.look(null), FOLLOW_MS);
+    };
+    const play = playful
+        ? {
+              onPointerEnter: (event: PointerEvent<HTMLSpanElement>) => {
+                  if (event.pointerType === "touch") return;
+                  watch(event);
+                  handle.current?.request("noticed");
+              },
+              onPointerMove: watch,
+              onPointerLeave: release,
+              onPointerDown: (event: PointerEvent<HTMLSpanElement>) => {
+                  handle.current?.press(aim(event).x);
+                  if (event.pointerType === "touch") release();
+              },
+          }
+        : {};
+
     return (
-        <span ref={root}>
-            {!mounted && <StageFigure size={size} />}
+        <span ref={root} className="mascot-seat" {...play}>
+            {!mounted && <StageFigure size={size} hidden={arriving} />}
             <svg ref={stage} width={size} height={size} focusable="false" style={mounted ? undefined : { display: "none" }} />
         </span>
     );

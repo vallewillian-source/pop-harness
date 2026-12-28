@@ -1,18 +1,21 @@
 import { useEffect, useRef, useState } from "react";
 import { IconArrowRight } from "@sofacoding/sofa-ui";
 import { useI18n } from "../../i18n";
+import { Mascot, type MascotProps } from "../../mascot";
 import { AssistantMessage, type AssistantChatMessage } from "./AssistantMessage";
 
 export type AssistantThreadProps = {
     messages: AssistantChatMessage[];
     activityOpenId: string | null;
     onToggleActivity: (id: string) => void;
+    mascot?: MascotProps;
 };
 
 export function AssistantThread({
     messages,
     activityOpenId,
     onToggleActivity,
+    mascot,
 }: AssistantThreadProps) {
     const { translate: t } = useI18n();
     const area = useRef<HTMLDivElement | null>(null);
@@ -58,9 +61,14 @@ export function AssistantThread({
             >
                 {messages.length === 0 ? (
                     <div className="poph-assistant__empty">
-                        <span className="poph-assistant__empty-mark" aria-hidden="true">
-                            ✦
-                        </span>
+                        <Mascot
+                            {...mascot}
+                            size={76}
+                            greet
+                            playful
+                            area=".poph-assistant"
+                            className="poph-assistant__empty-mascot"
+                        />
                         <p className="poph-assistant__empty-title">{t("assistant.emptyTitle")}</p>
                         <p className="poph-assistant__empty-text">{t("assistant.emptyDescription")}</p>
                     </div>

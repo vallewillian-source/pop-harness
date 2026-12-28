@@ -32,6 +32,7 @@ import { useUiConfig } from "../../ui/UiConfigProvider";
 import { usePopFlow } from "../../extensions/popFlow";
 import { useModules } from "../../extensions/modules/ModuleProvider";
 import { useFocusModeOptional } from "./focusMode";
+import { MascotIcon } from "../../mascot/MascotIcon";
 import { DepartmentAvatar } from "../departments/DepartmentAvatar";
 import { GlobalSearch } from "./GlobalSearch";
 import { IconBotOutline, IconChevronsUpDown } from "./icons";
@@ -714,8 +715,8 @@ export function AppSidebarRail({
                         aria-pressed={assistantOpen}
                         onClick={onToggleAssistant}
                     >
-                        <span className="poph-navrail__seal" aria-hidden="true">
-                            <IconBotOutline size={13} />
+                        <span className="poph-navrail__mascot" aria-hidden="true">
+                            <MascotIcon size={22} />
                         </span>
                         <span className="poph-navrail__bot-label">{assistantLabel}</span>
                         <span className="poph-navrail__bot-aside" aria-hidden="true">
