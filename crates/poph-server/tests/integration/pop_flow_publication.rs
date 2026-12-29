@@ -11,9 +11,16 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use jsonwebtoken::{Algorithm, EncodingKey, Header as JwtHeader, encode};
 use poph_flows::sha256_of_source;
 use poph_server::ServerState;
-use poph_store::{ExecutionStart, ExecutionState, NewAuditEntry, NewRecord, Page, Status, Store};
+use poph_server::flow_service::{Actor, FlowError, FlowOperations, RevisionCache};
+use poph_store::{
+    DocumentReason, DocumentStatus, DocumentTemplateDraft, ExecutionStart, ExecutionState,
+    FlowFilter, NewAgent, NewAuditEntry, NewFlow, NewFlowRevisionDocument, NewLibraryFile,
+    NewRecord, Page, RevisionPublication, Status, Store,
+};
 use poph_types::config::{AuthLevel, AuthMode, ExternalAuthConfig, GlobalTokenConfig};
-use poph_types::{AgentId, EventActor, ExecutionStatus, FlowId, HarnessConfig, OrgId, RevisionId};
+use poph_types::{
+    AgentId, EventActor, ExecutionStatus, FileId, FlowId, HarnessConfig, OrgId, RevisionId,
+};
 use rand_core::OsRng;
 use reqwest::{Client, Method, StatusCode};
 use ring::signature::KeyPair as _;
@@ -488,6 +495,166 @@ impl Scenario {
             .list(org, flow, None, 50)
             .expect("reads the revisions")
     }
+
+    fn create_document(
+        &self,
+        org: &str,
+        name: &str,
+        mime: &str,
+        status: DocumentStatus,
+        reason: Option<DocumentReason>,
+        fields_json: &str,
+    ) -> (String, String) {
+        let org_id: OrgId = org.parse().expect("valid org");
+        let agent = self
+            .store
+            .agents()
+            .create(
+                org_id,
+                NewAgent {
+                    name: "Document agent".to_owned(),
+                    slug: format!("doc_{}", uuid::Uuid::now_v7().simple()),
+                    ..NewAgent::default()
+                },
+            )
+            .expect("creates the agent");
+        let file = self
+            .store
+            .library()
+            .create(
+                org_id,
+                NewLibraryFile {
+                    agent_id: agent.id,
+                    name: name.to_owned(),
+                    description: String::new(),
+                    mime: mime.to_owned(),
+                    size_bytes: 1024,
+                    sha256: DOCUMENT_SHA.to_owned(),
+                    blob_path: format!("orgs/{org_id}/files/{DOCUMENT_SHA}"),
+                },
+            )
+            .expect("creates the file");
+        self.store
+            .document_templates()
+            .save(
+                org_id,
+                file.id,
+                0,
+                DocumentTemplateDraft {
+                    status,
+                    reason,
+                    signed: false,
+                    pages_json: json!([{ "number": 1, "width": 595.0, "height": 842.0 }])
+                        .to_string(),
+                    fields_json: fields_json.to_owned(),
+                    updated_by: "tester".to_owned(),
+                },
+            )
+            .expect("saves the template");
+        (file.id.to_string(), agent.id.to_string())
+    }
+
+    fn save_document_fields(&self, org: &str, file: &str, expected: u64, fields_json: &str) {
+        let org_id: OrgId = org.parse().expect("valid org");
+        let file_id: FileId = file.parse().expect("valid file");
+        self.store
+            .document_templates()
+            .save(
+                org_id,
+                file_id,
+                expected,
+                DocumentTemplateDraft {
+                    status: DocumentStatus::Ready,
+                    reason: None,
+                    signed: false,
+                    pages_json: json!([{ "number": 1, "width": 595.0, "height": 842.0 }])
+                        .to_string(),
+                    fields_json: fields_json.to_owned(),
+                    updated_by: "tester".to_owned(),
+                },
+            )
+            .expect("saves the fields");
+    }
+
+    async fn delete_file(
+        &self,
+        org: &str,
+        token: &str,
+        agent: &str,
+        file: &str,
+    ) -> (StatusCode, Value) {
+        self.ask(
+            Method::DELETE,
+            &format!("/admin/v1/orgs/{org}/agents/{agent}/files/{file}"),
+            token,
+            None,
+            None,
+        )
+        .await
+    }
+}
+
+const DOCUMENT_SHA: &str = "0d88730353705d4d4896c6fc2c36d46eca3b146aa069b51be7cdd2a0bceac2b6";
+
+fn document_fields(keys: &[&str]) -> String {
+    let entries: Vec<Value> = keys
+        .iter()
+        .enumerate()
+        .map(|(index, key)| {
+            json!({
+                "key": key,
+                "label": format!("Field {key}"),
+                "type": "text",
+                "page": 1,
+                "x": 0.1,
+                "y": 0.1 + 0.1 * index as f64,
+                "w": 0.4,
+                "h": 0.03
+            })
+        })
+        .collect();
+    Value::Array(entries).to_string()
+}
+
+fn document_script(id: &str, document: &str, values: &[&str]) -> String {
+    let block = if values.is_empty() {
+        "values = [],".to_owned()
+    } else {
+        format!("values = [\n        {}\n    ],", values.join(",\n        "))
+    };
+    format!(
+        r#"flow(
+    id = "{id}",
+    name = "Send proposal",
+    start = "collect",
+    trigger = trigger(
+        when = "The customer wants the proposal.",
+        not_when = "The customer only wants the price.",
+        examples = ["send me the proposal"],
+    ),
+)
+
+step(
+    id = "collect",
+    name = "Collect",
+    instruction = "Ask for the address.",
+    fields = [
+        field("address", "Address", kind = "text", required = True),
+    ],
+    actions = [
+        action("next", "Next", requires = ["address"], goes_to = "send_proposal"),
+    ],
+)
+
+send_document(
+    id = "send_proposal",
+    name = "Send proposal",
+    document = "{document}",
+    {block}
+    goes_to = end("completed", result = "Proposal sent"),
+)
+"#
+    )
 }
 
 impl Drop for Scenario {
@@ -1471,6 +1638,675 @@ mod script_shape {
                 "the fixture script compiles: {:?}",
                 compiled.diagnostics
             );
+        }
+    }
+}
+
+#[tokio::test]
+async fn publication_freezes_hash_and_fields_and_republication_applies_edits() {
+    let scenario = Scenario::fresh("freeze").await;
+    let org = scenario.create_org("Org freeze", "org-freeze").await;
+    let token = scenario.create_token(&org, "author").await;
+    let original_fields = document_fields(&["name", "accept"]);
+    let (file, _) = scenario.create_document(
+        &org,
+        "Proposal.pdf",
+        "application/pdf",
+        DocumentStatus::Ready,
+        None,
+        &original_fields,
+    );
+    let source = document_script(
+        "document_flow",
+        &file,
+        &[
+            r#"document_value("name", source = "collect.address")"#,
+            r#"document_value("accept", blank = True)"#,
+        ],
+    );
+    let (status, receipt) = scenario
+        .submit_create(&org, &token, &unique_operation(), &source, "document_flow")
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "create: {receipt}");
+    let flow_id = receipt["flow"]["id"].as_str().expect("flow id").to_owned();
+    let revision_id: RevisionId = receipt["revision"]["id"]
+        .as_str()
+        .expect("revision id")
+        .parse()
+        .expect("revision id");
+    let org_id: OrgId = org.parse().expect("org id");
+    let file_id: FileId = file.parse().expect("file id");
+    let frozen = scenario
+        .store()
+        .flow_documents()
+        .get(org_id, revision_id, "send_proposal")
+        .expect("frozen document");
+    assert_eq!(frozen.file_id, file_id);
+    assert_eq!(frozen.sha256, DOCUMENT_SHA);
+    assert_eq!(frozen.name, "Proposal.pdf");
+    assert_eq!(frozen.fields_json, original_fields);
+
+    let updated_fields = document_fields(&["name", "accept", "extra"]);
+    scenario.save_document_fields(&org, &file, 1, &updated_fields);
+    let kept = scenario
+        .store()
+        .flow_documents()
+        .get(org_id, revision_id, "send_proposal")
+        .expect("frozen document after edit");
+    assert_eq!(kept.fields_json, original_fields);
+
+    let (status, body) = scenario
+        .submit(
+            &org,
+            &token,
+            &unique_operation(),
+            &source,
+            false,
+            Some((&flow_id, 1)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(code(&body), "invalid_flow");
+    assert!(
+        body["details"]["diagnostics"]
+            .as_array()
+            .is_some_and(|items| {
+                items.iter().any(|diagnostic| {
+                    diagnostic["code"] == "FLX32"
+                        && diagnostic["message"]
+                            .as_str()
+                            .is_some_and(|message| message.contains("`extra`"))
+                })
+            })
+    );
+    assert_eq!(scenario.revisions(&org, &flow_id).len(), 1);
+    let (_, flow_body) = scenario.flow(&org, &token, &flow_id).await;
+    assert_eq!(flow_body["version"], 1);
+
+    let updated_source = document_script(
+        "document_flow",
+        &file,
+        &[
+            r#"document_value("name", source = "collect.address")"#,
+            r#"document_value("accept", blank = True)"#,
+            r#"document_value("extra", blank = True)"#,
+        ],
+    );
+    let (status, second) = scenario
+        .submit(
+            &org,
+            &token,
+            &unique_operation(),
+            &updated_source,
+            false,
+            Some((&flow_id, 1)),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "second revision: {second}");
+    assert_eq!(second["revision"]["number"], 2);
+    let second_id: RevisionId = second["revision"]["id"]
+        .as_str()
+        .expect("second revision id")
+        .parse()
+        .expect("second revision id");
+    let second_document = scenario
+        .store()
+        .flow_documents()
+        .get(org_id, second_id, "send_proposal")
+        .expect("second frozen document");
+    assert_eq!(second_document.fields_json, updated_fields);
+    assert_eq!(second_document.sha256, DOCUMENT_SHA);
+    assert_eq!(second_document.name, "Proposal.pdf");
+    let first_after = scenario
+        .store()
+        .flow_documents()
+        .get(org_id, revision_id, "send_proposal")
+        .expect("first frozen document");
+    assert_eq!(first_after.fields_json, original_fields);
+}
+
+#[tokio::test]
+async fn cli_publication_applies_document_validation_and_freezes_documents() {
+    let scenario = Scenario::fresh("cli-documents").await;
+    let org = scenario.create_org("Org cli", "org-cli-documents").await;
+    let org_id: OrgId = org.parse().expect("org id");
+    let original_fields = document_fields(&["name"]);
+    let (file, _) = scenario.create_document(
+        &org,
+        "Proposal.pdf",
+        "application/pdf",
+        DocumentStatus::Ready,
+        None,
+        &original_fields,
+    );
+    let cache = RevisionCache::new(8);
+    let config = HarnessConfig::default();
+    let ops = FlowOperations::new(scenario.store(), &cache, &config);
+
+    let missing = poph_types::FileId::generate().to_string();
+    let invalid_source = document_script(
+        "document_flow",
+        &missing,
+        &[r#"document_value("name", source = "collect.address")"#],
+    );
+    let refused = ops.create(org_id, &invalid_source, true, &Actor::cli());
+    let diagnostics = match refused {
+        Err(FlowError::InvalidScript(diagnostics)) => diagnostics,
+        other => panic!("expected invalid script, got {other:?}"),
+    };
+    assert!(
+        diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.code.as_text() == "FLX31")
+    );
+    let flows = scenario
+        .store()
+        .flows()
+        .list(org_id, &FlowFilter { status: None }, Page::with_limit(10))
+        .expect("flows");
+    assert!(flows.is_empty());
+
+    let source = document_script(
+        "document_flow",
+        &file,
+        &[r#"document_value("name", source = "collect.address")"#],
+    );
+    let creation = ops
+        .create(org_id, &source, true, &Actor::cli())
+        .expect("cli create publishes");
+    let publication = creation.publication.expect("revision 1");
+    let frozen = scenario
+        .store()
+        .flow_documents()
+        .get(org_id, publication.revision.id, "send_proposal")
+        .expect("frozen document");
+    assert_eq!(frozen.fields_json, original_fields);
+    assert_eq!(frozen.sha256, DOCUMENT_SHA);
+
+    let updated_fields = document_fields(&["name", "accept"]);
+    scenario.save_document_fields(&org, &file, 1, &updated_fields);
+    let flow = scenario
+        .store()
+        .flows()
+        .get(org_id, creation.flow.id)
+        .expect("flow");
+    let stale = ops.publish(org_id, &flow, flow.version, &source, &Actor::cli());
+    assert!(matches!(stale, Err(FlowError::InvalidScript(_))));
+    let updated_source = document_script(
+        "document_flow",
+        &file,
+        &[
+            r#"document_value("name", source = "collect.address")"#,
+            r#"document_value("accept", blank = True)"#,
+        ],
+    );
+    let second = ops
+        .publish(org_id, &flow, flow.version, &updated_source, &Actor::cli())
+        .expect("cli update publishes");
+    assert_eq!(second.revision.number, 2);
+    let second_document = scenario
+        .store()
+        .flow_documents()
+        .get(org_id, second.revision.id, "send_proposal")
+        .expect("second frozen document");
+    assert_eq!(second_document.fields_json, updated_fields);
+    let first_document = scenario
+        .store()
+        .flow_documents()
+        .get(org_id, publication.revision.id, "send_proposal")
+        .expect("first frozen document");
+    assert_eq!(first_document.fields_json, original_fields);
+}
+
+#[tokio::test]
+async fn publication_rejects_absent_foreign_and_unreadable_documents_and_unmapped_fields() {
+    let scenario = Scenario::fresh("documents-errors").await;
+    let org = scenario.create_org("Org errors", "org-doc-errors").await;
+    let other = scenario
+        .create_org("Org other errors", "org-other-doc-errors")
+        .await;
+    let token = scenario.create_token(&org, "author").await;
+    let foreign_fields = document_fields(&["name"]);
+    let (foreign, _) = scenario.create_document(
+        &other,
+        "Foreign.pdf",
+        "application/pdf",
+        DocumentStatus::Ready,
+        None,
+        &foreign_fields,
+    );
+    let missing = poph_types::FileId::generate().to_string();
+    let image_fields = document_fields(&[]);
+    let (image, _) = scenario.create_document(
+        &org,
+        "Photo.png",
+        "image/png",
+        DocumentStatus::Ready,
+        None,
+        &image_fields,
+    );
+    let (unsupported, _) = scenario.create_document(
+        &org,
+        "Locked.pdf",
+        "application/pdf",
+        DocumentStatus::Unsupported,
+        Some(DocumentReason::Encrypted),
+        &image_fields,
+    );
+    let mapped_fields = document_fields(&["name", "accept"]);
+    let (document, _) = scenario.create_document(
+        &org,
+        "Proposal.pdf",
+        "application/pdf",
+        DocumentStatus::Ready,
+        None,
+        &mapped_fields,
+    );
+    let cases: Vec<(String, &str)> = vec![
+        (
+            document_script(
+                "document_flow",
+                &foreign,
+                &[r#"document_value("name", source = "collect.address")"#],
+            ),
+            "FLX31",
+        ),
+        (
+            document_script(
+                "document_flow",
+                &missing,
+                &[r#"document_value("name", source = "collect.address")"#],
+            ),
+            "FLX31",
+        ),
+        (document_script("document_flow", &image, &[]), "FLX31"),
+        (document_script("document_flow", &unsupported, &[]), "FLX31"),
+        (
+            document_script(
+                "document_flow",
+                &document,
+                &[r#"document_value("name", source = "collect.address")"#],
+            ),
+            "FLX32",
+        ),
+        (
+            document_script(
+                "document_flow",
+                &document,
+                &[
+                    r#"document_value("name", source = "collect.address")"#,
+                    r#"document_value("accept", blank = True)"#,
+                    r#"document_value("ghost", blank = True)"#,
+                ],
+            ),
+            "FLX32",
+        ),
+    ];
+    for (source, expected) in cases {
+        let (status, body) = scenario
+            .submit_create(&org, &token, &unique_operation(), &source, "document_flow")
+            .await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(code(&body), "invalid_flow");
+        let diagnostics = body["details"]["diagnostics"]
+            .as_array()
+            .expect("diagnostics");
+        assert!(
+            diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic["code"] == expected),
+            "expected {expected}: {diagnostics:?}"
+        );
+    }
+    let org_id: OrgId = org.parse().expect("org id");
+    let flows = scenario
+        .store()
+        .flows()
+        .list(org_id, &FlowFilter { status: None }, Page::with_limit(10))
+        .expect("flows");
+    assert!(flows.is_empty());
+
+    let valid = document_script(
+        "document_flow",
+        &document,
+        &[
+            r#"document_value("name", source = "collect.address")"#,
+            r#"document_value("accept", blank = True)"#,
+        ],
+    );
+    let (status, receipt) = scenario
+        .submit_create(&org, &token, &unique_operation(), &valid, "document_flow")
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{receipt}");
+}
+
+#[tokio::test]
+async fn delete_and_publish_in_either_order_never_leaves_revision_without_document() {
+    let scenario = Scenario::fresh("delete-order").await;
+    let org = scenario.create_org("Org order", "org-delete-order").await;
+    let token = scenario.create_token(&org, "author").await;
+    let org_id: OrgId = org.parse().expect("org id");
+
+    let (file, agent) = scenario.create_document(
+        &org,
+        "Proposal.pdf",
+        "application/pdf",
+        DocumentStatus::Ready,
+        None,
+        &document_fields(&["name"]),
+    );
+    let source = document_script(
+        "document_flow",
+        &file,
+        &[r#"document_value("name", source = "collect.address")"#],
+    );
+    let (status, draft) = scenario
+        .ask(
+            Method::POST,
+            &format!("/admin/v1/orgs/{org}/flows"),
+            &token,
+            Some(json!({ "source": source, "publish": false })),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "draft: {draft}");
+    let flow_id = draft["id"].as_str().expect("flow id");
+    let (status, deleted) = scenario.delete_file(&org, &token, &agent, &file).await;
+    assert_eq!(status, StatusCode::OK, "delete first: {deleted}");
+    let (status, refused) = scenario
+        .ask(
+            Method::POST,
+            &format!("/admin/v1/orgs/{org}/flows/{flow_id}/publish"),
+            &token,
+            None,
+            Some(1),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{refused}");
+    assert_eq!(code(&refused), "invalid_flow");
+    assert!(
+        refused["details"]["diagnostics"]
+            .as_array()
+            .is_some_and(|items| items.iter().any(|diagnostic| diagnostic["code"] == "FLX31"))
+    );
+    assert!(scenario.revisions(&org, flow_id).is_empty());
+
+    let (file, agent) = scenario.create_document(
+        &org,
+        "Proposal.pdf",
+        "application/pdf",
+        DocumentStatus::Ready,
+        None,
+        &document_fields(&["name"]),
+    );
+    let source = document_script(
+        "document_flow_second",
+        &file,
+        &[r#"document_value("name", source = "collect.address")"#],
+    );
+    let (status, receipt) = scenario
+        .submit_create(
+            &org,
+            &token,
+            &unique_operation(),
+            &source,
+            "document_flow_second",
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "publish first: {receipt}");
+    let revision_id: RevisionId = receipt["revision"]["id"]
+        .as_str()
+        .expect("revision id")
+        .parse()
+        .expect("revision id");
+    let (status, blocked) = scenario.delete_file(&org, &token, &agent, &file).await;
+    assert_eq!(status, StatusCode::CONFLICT, "publish first: {blocked}");
+    assert_eq!(code(&blocked), "document_in_use");
+    assert_eq!(
+        blocked["details"]["flows"][0]["flow_id"],
+        receipt["flow"]["id"]
+    );
+    let frozen = scenario
+        .store()
+        .flow_documents()
+        .list(org_id, revision_id)
+        .expect("frozen documents");
+    assert_eq!(frozen.len(), 1);
+    assert_eq!(frozen[0].file_id.to_string(), file);
+}
+
+#[tokio::test]
+async fn publication_transaction_rolls_back_when_the_document_disappears() {
+    let scenario = Scenario::fresh("delete-tx").await;
+    let org = scenario.create_org("Org tx", "org-delete-tx").await;
+    let org_id: OrgId = org.parse().expect("org id");
+    let fields = document_fields(&["name"]);
+    let (file, agent) = scenario.create_document(
+        &org,
+        "Proposal.pdf",
+        "application/pdf",
+        DocumentStatus::Ready,
+        None,
+        &fields,
+    );
+    let file_id: FileId = file.parse().expect("file id");
+    let agent_id: AgentId = agent.parse().expect("agent id");
+    let source = document_script(
+        "document_flow",
+        &file,
+        &[r#"document_value("name", source = "collect.address")"#],
+    );
+    let draft = scenario
+        .store()
+        .flows()
+        .create(
+            org_id,
+            NewFlow {
+                slug: "stale_flow".to_owned(),
+                name: "Stale flow".to_owned(),
+                description: String::new(),
+                draft_source: source.clone(),
+            },
+        )
+        .expect("draft flow");
+    scenario
+        .store()
+        .library()
+        .delete_audited(org_id, agent_id, file_id, "tester".to_owned())
+        .expect("deletes the document");
+    let snapshot = NewFlowRevisionDocument {
+        component_id: "send_proposal".to_owned(),
+        file_id,
+        sha256: DOCUMENT_SHA.to_owned(),
+        name: "Proposal.pdf".to_owned(),
+        fields_json: fields,
+    };
+    let refused = scenario
+        .store()
+        .revisions()
+        .publish_revision_with_documents(
+            org_id,
+            draft.id,
+            RevisionPublication {
+                expected: draft.version,
+                source: source.clone(),
+                definition_json: "{\"schema_version\":1}".to_owned(),
+                schema_version: Some(1),
+                resolutions_json: "{}".to_owned(),
+                actor_kind: "cli".to_owned(),
+                actor_id: None,
+            },
+            vec![snapshot.clone()],
+        );
+    assert!(refused.is_err(), "a deleted document cannot be frozen");
+    let reloaded = scenario
+        .store()
+        .flows()
+        .get(org_id, draft.id)
+        .expect("flow after refusal");
+    assert_eq!(reloaded.version, draft.version);
+    assert_eq!(reloaded.current_revision, draft.current_revision);
+    assert!(scenario.revisions(&org, &draft.id.to_string()).is_empty());
+
+    let (second_file, _) = scenario.create_document(
+        &org,
+        "Second.pdf",
+        "application/pdf",
+        DocumentStatus::Ready,
+        None,
+        &document_fields(&["name"]),
+    );
+    let second_id: FileId = second_file.parse().expect("second file id");
+    let second_agent: AgentId = scenario
+        .store()
+        .library()
+        .by_id(org_id, second_id)
+        .expect("second file")
+        .agent_id;
+    scenario
+        .store()
+        .library()
+        .delete_audited(org_id, second_agent, second_id, "tester".to_owned())
+        .expect("deletes the second document");
+    let publication = scenario.store().flow_publications().publish_with_documents(
+        org_id,
+        10,
+        poph_store::NewFlowPublication {
+            operation_id: unique_operation(),
+            request_digest: "digest".to_owned(),
+            source: source.clone(),
+            source_sha256: sha256_of_source(&source),
+            definition_json: "{\"schema_version\":1}".to_owned(),
+            schema_version: 1,
+            resolutions_json: "{}".to_owned(),
+            warnings_json: "[]".to_owned(),
+            name: "Stale flow".to_owned(),
+            description: String::new(),
+            actor_kind: "cli".to_owned(),
+            actor_id: None,
+            target: poph_store::PublicationTarget::Create {
+                slug: "stale_create_flow".to_owned(),
+            },
+        },
+        vec![NewFlowRevisionDocument {
+            component_id: "send_proposal".to_owned(),
+            file_id: second_id,
+            sha256: DOCUMENT_SHA.to_owned(),
+            name: "Second.pdf".to_owned(),
+            fields_json: document_fields(&["name"]),
+        }],
+    );
+    assert!(publication.is_err(), "the create rolls back as a whole");
+    let flows = scenario
+        .store()
+        .flows()
+        .list(org_id, &FlowFilter { status: None }, Page::with_limit(10))
+        .expect("flows");
+    assert_eq!(flows.len(), 1);
+}
+
+#[tokio::test]
+async fn concurrent_delete_and_publish_keep_every_revision_with_its_frozen_document() {
+    let scenario = Scenario::fresh("delete-race").await;
+    let org = scenario.create_org("Org race", "org-delete-race").await;
+    let org_id: OrgId = org.parse().expect("org id");
+    let fields = document_fields(&["name"]);
+    for index in 0..8 {
+        let (file, agent) = scenario.create_document(
+            &org,
+            "Proposal.pdf",
+            "application/pdf",
+            DocumentStatus::Ready,
+            None,
+            &fields,
+        );
+        let file_id: FileId = file.parse().expect("file id");
+        let agent_id: AgentId = agent.parse().expect("agent id");
+        let source = document_script(
+            "document_flow",
+            &file,
+            &[r#"document_value("name", source = "collect.address")"#],
+        );
+        let flow = scenario
+            .store()
+            .flows()
+            .create(
+                org_id,
+                NewFlow {
+                    slug: format!("race_{index}"),
+                    name: "Race flow".to_owned(),
+                    description: String::new(),
+                    draft_source: source.clone(),
+                },
+            )
+            .expect("flow");
+        let snapshot = NewFlowRevisionDocument {
+            component_id: "send_proposal".to_owned(),
+            file_id,
+            sha256: DOCUMENT_SHA.to_owned(),
+            name: "Proposal.pdf".to_owned(),
+            fields_json: fields.clone(),
+        };
+        let barrier = std::sync::Barrier::new(2);
+        let (published, deleted) = std::thread::scope(|scope| {
+            let publish = scope.spawn(|| {
+                barrier.wait();
+                scenario
+                    .store()
+                    .revisions()
+                    .publish_revision_with_documents(
+                        org_id,
+                        flow.id,
+                        RevisionPublication {
+                            expected: flow.version,
+                            source: source.clone(),
+                            definition_json: "{\"schema_version\":1}".to_owned(),
+                            schema_version: Some(1),
+                            resolutions_json: "{}".to_owned(),
+                            actor_kind: "cli".to_owned(),
+                            actor_id: None,
+                        },
+                        vec![snapshot.clone()],
+                    )
+            });
+            let delete = scope.spawn(|| {
+                barrier.wait();
+                scenario.store().library().delete_audited(
+                    org_id,
+                    agent_id,
+                    file_id,
+                    "tester".to_owned(),
+                )
+            });
+            (
+                publish.join().expect("publish thread"),
+                delete.join().expect("delete thread"),
+            )
+        });
+        assert!(deleted.is_ok(), "the delete thread finishes");
+        let revisions = scenario
+            .store()
+            .revisions()
+            .list(org_id, flow.id, None, 50)
+            .expect("revisions");
+        for revision in &revisions {
+            let frozen = scenario
+                .store()
+                .flow_documents()
+                .list(org_id, revision.id)
+                .expect("frozen documents");
+            assert_eq!(
+                frozen.len(),
+                1,
+                "revision {} published without its frozen document",
+                revision.number
+            );
+            assert_eq!(frozen[0].file_id, file_id);
+        }
+        if published.is_ok() {
+            assert_eq!(revisions.len(), 1);
+        } else {
+            assert!(revisions.is_empty());
         }
     }
 }

@@ -1,17 +1,20 @@
+use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::Arc;
 
+use poph_flows::ir::Component;
 use poph_flows::{
-    Compiled, Department, Ir, Limits, RevisionKey, compile, diff, format_with, resolve_departments,
-    sha256_of_source, stage_block, validate,
+    Code, Compiled, Department, Ir, Limits, RevisionKey, compile, diff, format_with,
+    resolve_departments, sha256_of_source, stage_block, validate,
 };
 
 pub use poph_flows::{Change, Diagnostic, Resolution, RevisionCache};
 use poph_store::{
-    Flow, FlowPublication, FlowRevision, NewAuditEntry, NewFlow, NewFlowPublication, Page,
-    PublicationTarget, RevisionPublication, Store, StoreError,
+    DocumentStatus, Flow, FlowPublication, FlowRevision, NewAuditEntry, NewFlow,
+    NewFlowPublication, NewFlowRevisionDocument, Page, PublicationTarget, RevisionPublication,
+    Store, StoreError,
 };
-use poph_types::{DomainError, FlowId, HarnessConfig, OrgId};
+use poph_types::{DomainError, FileId, FlowId, HarnessConfig, OrgId};
 use serde_json::{Value, json};
 
 const DEPARTMENT_LIMIT: u32 = 200;
@@ -251,6 +254,20 @@ impl<'a> FlowOperations<'a> {
         }
     }
 
+    fn publication_errors(
+        &self,
+        org: OrgId,
+        ir: &Ir,
+    ) -> Result<(Vec<Diagnostic>, Vec<NewFlowRevisionDocument>), StoreError> {
+        let mut errors: Vec<Diagnostic> = validate(ir)
+            .into_iter()
+            .filter(Diagnostic::is_error)
+            .collect();
+        let (documents, document_errors) = resolve_documents(self.store, org, ir)?;
+        errors.extend(document_errors);
+        Ok((errors, documents))
+    }
+
     pub fn validate(&self, org: Option<OrgId>, source: &str) -> Result<Validation, StoreError> {
         let compiled = self.compile(source);
         let mut diagnostics = compiled.diagnostics;
@@ -259,6 +276,8 @@ impl<'a> FlowOperations<'a> {
             let (found, warnings) = resolve_departments(ir, &self.departments(org)?);
             diagnostics.extend(warnings);
             resolutions = found;
+            let (_, document_errors) = resolve_documents(self.store, org, ir)?;
+            diagnostics.extend(document_errors);
         }
         Ok(Validation {
             ir: compiled.ir,
@@ -287,6 +306,12 @@ impl<'a> FlowOperations<'a> {
             tracing::error!("the compiler returned a script without error and without IR");
             return Err(FlowError::Internal);
         };
+        if publish {
+            let (errors, _) = self.publication_errors(org, &ir)?;
+            if !errors.is_empty() {
+                return Err(FlowError::InvalidScript(errors));
+            }
+        }
         let today = self.store.flows().count_rows(org)?;
         if today >= self.max_flows_per_org {
             return Err(FlowError::FlowLimit {
@@ -345,10 +370,9 @@ impl<'a> FlowOperations<'a> {
             tracing::error!("the compiler returned a script without error and without IR");
             return Err(FlowError::Internal);
         };
-        let ir_errors: Vec<Diagnostic> =
-            validate(&ir).into_iter().filter(|d| d.is_error()).collect();
-        if !ir_errors.is_empty() {
-            return Err(FlowError::InvalidScript(ir_errors));
+        let (errors, documents) = self.publication_errors(org, &ir)?;
+        if !errors.is_empty() {
+            return Err(FlowError::InvalidScript(errors));
         }
         let (resolutions, department_warnings) = resolve_departments(&ir, &self.departments(org)?);
         let definition_json = serde_json::to_string(&ir).map_err(|error| {
@@ -357,7 +381,7 @@ impl<'a> FlowOperations<'a> {
         })?;
         let resolutions_json = serde_json::to_string(&json!({ "departments": resolutions }))
             .map_err(|_| FlowError::Internal)?;
-        let revision = self.store.revisions().publish_revision(
+        let revision = self.store.revisions().publish_revision_with_documents(
             org,
             flow.id,
             RevisionPublication {
@@ -369,6 +393,7 @@ impl<'a> FlowOperations<'a> {
                 actor_kind: actor.kind.clone(),
                 actor_id: actor.id.clone(),
             },
+            documents,
         )?;
         let flow_version = self.store.flows().get(org, flow.id)?.version;
         let mut warnings: Vec<Diagnostic> = compiled
@@ -426,10 +451,9 @@ impl<'a> FlowOperations<'a> {
             tracing::error!("the compiler returned a script without error and without IR");
             return Err(FlowError::Internal);
         };
-        let ir_errors: Vec<Diagnostic> =
-            validate(&ir).into_iter().filter(|d| d.is_error()).collect();
-        if !ir_errors.is_empty() {
-            return Err(FlowError::InvalidScript(ir_errors));
+        let (errors, documents) = self.publication_errors(org, &ir)?;
+        if !errors.is_empty() {
+            return Err(FlowError::InvalidScript(errors));
         }
         let target = if request.create {
             let declared = request.slug.clone().unwrap_or_default();
@@ -472,7 +496,7 @@ impl<'a> FlowOperations<'a> {
             tracing::error!(error = %error, "the publication warnings do not serialize");
             FlowError::Internal
         })?;
-        let outcome = self.store.flow_publications().publish(
+        let outcome = self.store.flow_publications().publish_with_documents(
             org,
             self.max_flows_per_org,
             NewFlowPublication {
@@ -490,6 +514,7 @@ impl<'a> FlowOperations<'a> {
                 actor_id: actor.id.clone(),
                 target,
             },
+            documents,
         )?;
         Ok(AuthoredPublication {
             publication: outcome.publication,
@@ -579,6 +604,129 @@ impl<'a> FlowOperations<'a> {
             block,
         })
     }
+}
+
+fn is_pdf_mime(mime: &str) -> bool {
+    mime.split(';')
+        .next()
+        .unwrap_or_default()
+        .trim()
+        .eq_ignore_ascii_case("application/pdf")
+}
+
+fn document_field_keys(fields_json: &str) -> Option<Vec<String>> {
+    let parsed: Value = serde_json::from_str(fields_json).ok()?;
+    let entries = parsed.as_array()?;
+    let mut keys = Vec::with_capacity(entries.len());
+    for entry in entries {
+        keys.push(entry.get("key")?.as_str()?.to_owned());
+    }
+    Some(keys)
+}
+
+fn document_unavailable(reference: &str, path: String) -> Diagnostic {
+    Diagnostic::error_at(
+        Code::DocumentUnavailable,
+        format!("Document `{reference}` does not exist in this organisation or cannot be read."),
+        path,
+    )
+}
+
+fn resolve_documents(
+    store: &Store,
+    org: OrgId,
+    ir: &Ir,
+) -> Result<(Vec<NewFlowRevisionDocument>, Vec<Diagnostic>), StoreError> {
+    let mut documents = Vec::new();
+    let mut diagnostics = Vec::new();
+    for (index, component) in ir.components.iter().enumerate() {
+        let Component::SendDocument {
+            id,
+            document,
+            values,
+            ..
+        } = component;
+        let base = format!("components[{index}] (id \"{id}\")");
+        let reference = document.trim();
+        if reference.is_empty() {
+            continue;
+        }
+        let document_path = format!("{base} > document");
+        let Ok(file_id) = reference.parse::<FileId>() else {
+            diagnostics.push(document_unavailable(reference, document_path));
+            continue;
+        };
+        let file = match store.library().by_id(org, file_id) {
+            Ok(file) => file,
+            Err(StoreError::Domain(DomainError::NotFound { .. })) => {
+                diagnostics.push(document_unavailable(reference, document_path));
+                continue;
+            }
+            Err(error) => return Err(error),
+        };
+        if !is_pdf_mime(&file.mime) {
+            diagnostics.push(document_unavailable(reference, document_path));
+            continue;
+        }
+        let fields_json = match store.document_templates().get(org, file.id)? {
+            Some(template) => {
+                if template.status != DocumentStatus::Ready {
+                    diagnostics.push(document_unavailable(reference, document_path));
+                    continue;
+                }
+                template.fields_json
+            }
+            None => "[]".to_owned(),
+        };
+        let Some(keys) = document_field_keys(&fields_json) else {
+            diagnostics.push(document_unavailable(reference, document_path));
+            continue;
+        };
+        let mapped: BTreeSet<&str> = values.iter().map(|value| value.field.as_str()).collect();
+        for key in &keys {
+            if !mapped.contains(key.as_str()) {
+                diagnostics.push(Diagnostic::error_at(
+                    Code::DocumentFieldUnmapped,
+                    format!(
+                        "Document `{reference}` has field `{key}` without a mapping in component `{id}`."
+                    ),
+                    format!("{base} > values"),
+                ));
+            }
+        }
+        let available: BTreeSet<&str> = keys.iter().map(String::as_str).collect();
+        for (value_index, value) in values.iter().enumerate() {
+            if value.field.trim().is_empty() {
+                continue;
+            }
+            if !available.contains(value.field.as_str()) {
+                diagnostics.push(Diagnostic::error_at(
+                    Code::DocumentFieldUnmapped,
+                    format!(
+                        "Component `{id}` maps field `{}`, which document `{reference}` no longer has.",
+                        value.field
+                    ),
+                    format!("{base} > values[{value_index}]"),
+                ));
+            }
+        }
+        documents.push(NewFlowRevisionDocument {
+            component_id: id.clone(),
+            file_id: file.id,
+            sha256: file.sha256,
+            name: file.name,
+            fields_json,
+        });
+    }
+    Ok((documents, diagnostics))
+}
+
+pub fn document_diagnostics(
+    store: &Store,
+    org: OrgId,
+    ir: &Ir,
+) -> Result<Vec<Diagnostic>, StoreError> {
+    Ok(resolve_documents(store, org, ir)?.1)
 }
 
 fn publication_identity(request: &AuthoredRequest) -> String {

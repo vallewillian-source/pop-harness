@@ -1,7 +1,11 @@
 use poph_types::{AuditId, DomainError, FlowId, OrgId, RevisionId};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
-use super::{belongs, column_id, column_u32, column_u64, conflict_or_missing, require};
+use super::flow_documents::insert_documents;
+use super::{
+    NewFlowRevisionDocument, belongs, column_id, column_u32, column_u64, conflict_or_missing,
+    require,
+};
 use crate::Store;
 use crate::backup_document::sha256_hex;
 use crate::error::{StoreError, TransitionOutcome};
@@ -24,6 +28,16 @@ impl Revisions<'_> {
         org: OrgId,
         flow: FlowId,
         publication: RevisionPublication,
+    ) -> TransitionOutcome<FlowRevision> {
+        self.publish_revision_with_documents(org, flow, publication, Vec::new())
+    }
+
+    pub fn publish_revision_with_documents(
+        &self,
+        org: OrgId,
+        flow: FlowId,
+        publication: RevisionPublication,
+        documents: Vec<NewFlowRevisionDocument>,
     ) -> TransitionOutcome<FlowRevision> {
         if publication.source.trim().is_empty() {
             return Err(StoreError::Domain(DomainError::Validation {
@@ -87,9 +101,10 @@ impl Revisions<'_> {
                 .map_err(StoreError::from)?;
 
             let revision_id = RevisionId::generate();
+            let text_revision = revision_id.to_string();
             let detail = serde_json::json!({
                 "revisao": number,
-                "revision_id": revision_id.to_string(),
+                "revision_id": text_revision.clone(),
                 "schema_version": schema_version,
                 "source_sha256": source_sha256,
             });
@@ -119,7 +134,7 @@ impl Revisions<'_> {
                      schema_version, published_at, published_by, resolutions_json)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
                 params![
-                    revision_id.to_string(),
+                    text_revision,
                     text_org,
                     text_flow,
                     number,
@@ -133,6 +148,7 @@ impl Revisions<'_> {
                 ],
             )
             .map_err(|error| StoreError::from_write("number", error))?;
+            insert_documents(conn, &text_org, &text_revision, &documents, now)?;
 
             read_by_number(conn, &text_org, &text_flow, number)?.ok_or_else(|| {
                 StoreError::Internal(

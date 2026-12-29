@@ -7,7 +7,10 @@ use argon2::Argon2;
 use argon2::password_hash::{PasswordHasher, SaltString};
 use poph_flows::sha256_of_source;
 use poph_server::ServerState;
-use poph_store::{FlowFilter, Page, Store};
+use poph_store::{
+    DocumentReason, DocumentStatus, DocumentTemplateDraft, FlowFilter, NewAgent, NewLibraryFile,
+    Page, Store,
+};
 use poph_types::HarnessConfig;
 use poph_types::OrgId;
 use poph_types::config::GlobalTokenConfig;
@@ -199,6 +202,149 @@ impl Scenario {
         assert_eq!(status, StatusCode::CREATED, "create token: {body}");
         body["value"].as_str().expect("token value").to_owned()
     }
+
+    fn create_document(
+        &self,
+        org: &str,
+        name: &str,
+        mime: &str,
+        status: DocumentStatus,
+        reason: Option<DocumentReason>,
+        fields_json: &str,
+    ) -> String {
+        let org_id: OrgId = org.parse().expect("org id");
+        let agent = self
+            .store
+            .agents()
+            .create(
+                org_id,
+                NewAgent {
+                    name: "Document agent".to_owned(),
+                    slug: format!("doc_{}", uuid::Uuid::now_v7().simple()),
+                    ..NewAgent::default()
+                },
+            )
+            .expect("creates the agent");
+        let file = self
+            .store
+            .library()
+            .create(
+                org_id,
+                NewLibraryFile {
+                    agent_id: agent.id,
+                    name: name.to_owned(),
+                    description: String::new(),
+                    mime: mime.to_owned(),
+                    size_bytes: 1024,
+                    sha256: DOCUMENT_SHA.to_owned(),
+                    blob_path: format!("orgs/{org_id}/files/{DOCUMENT_SHA}"),
+                },
+            )
+            .expect("creates the file");
+        self.store
+            .document_templates()
+            .save(
+                org_id,
+                file.id,
+                0,
+                DocumentTemplateDraft {
+                    status,
+                    reason,
+                    signed: false,
+                    pages_json: json!([{ "number": 1, "width": 595.0, "height": 842.0 }])
+                        .to_string(),
+                    fields_json: fields_json.to_owned(),
+                    updated_by: "tester".to_owned(),
+                },
+            )
+            .expect("saves the template");
+        file.id.to_string()
+    }
+
+    fn save_fields(&self, org: &str, file: &str, expected: u64, fields_json: &str) {
+        let org_id: OrgId = org.parse().expect("org id");
+        let file_id = file.parse().expect("file id");
+        self.store
+            .document_templates()
+            .save(
+                org_id,
+                file_id,
+                expected,
+                DocumentTemplateDraft {
+                    status: DocumentStatus::Ready,
+                    reason: None,
+                    signed: false,
+                    pages_json: json!([{ "number": 1, "width": 595.0, "height": 842.0 }])
+                        .to_string(),
+                    fields_json: fields_json.to_owned(),
+                    updated_by: "tester".to_owned(),
+                },
+            )
+            .expect("saves the fields");
+    }
+}
+
+const DOCUMENT_SHA: &str = "0d88730353705d4d4896c6fc2c36d46eca3b146aa069b51be7cdd2a0bceac2b6";
+
+fn fields(keys: &[&str]) -> String {
+    let entries: Vec<Value> = keys
+        .iter()
+        .enumerate()
+        .map(|(index, key)| {
+            json!({
+                "key": key,
+                "label": format!("Field {key}"),
+                "type": "text",
+                "page": 1,
+                "x": 0.1,
+                "y": 0.1 + 0.1 * index as f64,
+                "w": 0.4,
+                "h": 0.03
+            })
+        })
+        .collect();
+    Value::Array(entries).to_string()
+}
+
+fn document_script(id: &str, document: &str, values: &[&str]) -> String {
+    let block = if values.is_empty() {
+        "values = [],".to_owned()
+    } else {
+        format!("values = [\n        {}\n    ],", values.join(",\n        "))
+    };
+    format!(
+        r#"flow(
+    id = "{id}",
+    name = "Send proposal",
+    start = "collect",
+    trigger = trigger(
+        when = "The customer wants the proposal.",
+        not_when = "The customer only wants the price.",
+        examples = ["send me the proposal"],
+    ),
+)
+
+step(
+    id = "collect",
+    name = "Collect",
+    instruction = "Ask for the address.",
+    fields = [
+        field("address", "Address", kind = "text", required = True),
+    ],
+    actions = [
+        action("next", "Next", requires = ["address"], goes_to = "send_proposal"),
+    ],
+)
+
+send_document(
+    id = "send_proposal",
+    name = "Send proposal",
+    document = "{document}",
+    {block}
+    goes_to = end("completed", result = "Proposal sent"),
+)
+"#
+    )
 }
 
 fn project_path(org_id: &str) -> String {
@@ -408,4 +554,232 @@ async fn openapi_publishes_the_projection_contract() {
         body["components"]["schemas"]["FlowProjectionDiagnostic"]["properties"]["code"]["type"],
         "string"
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn project_reports_flx31_for_foreign_non_pdf_and_unreadable_documents() {
+    let scenario = Scenario::new("flx31").await;
+    let org = scenario
+        .create_org("Projection Documents", "projection-documents")
+        .await;
+    let other = scenario
+        .create_org("Projection Other", "projection-other")
+        .await;
+    let token = scenario.create_token(&org, "projection").await;
+    let foreign = scenario.create_document(
+        &other,
+        "Foreign.pdf",
+        "application/pdf",
+        DocumentStatus::Ready,
+        None,
+        "[]",
+    );
+    let missing = poph_types::FileId::generate().to_string();
+    let image = scenario.create_document(
+        &org,
+        "Photo.png",
+        "image/png",
+        DocumentStatus::Ready,
+        None,
+        "[]",
+    );
+    let encrypted = scenario.create_document(
+        &org,
+        "Locked.pdf",
+        "application/pdf",
+        DocumentStatus::Unsupported,
+        Some(DocumentReason::Encrypted),
+        "[]",
+    );
+    let valid = scenario.create_document(
+        &org,
+        "Proposal.pdf",
+        "application/pdf",
+        DocumentStatus::Ready,
+        None,
+        "[]",
+    );
+
+    for document in [&foreign, &missing, &image, &encrypted] {
+        let source = document_script("document_flow", document, &[]);
+        let (status, body) = scenario
+            .ask(
+                Method::POST,
+                &project_path(&org),
+                Some(&token),
+                Some(json!({ "source": source })),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{document}: {body}");
+        assert_eq!(body["status"], "invalid", "{document}: {body}");
+        let diagnostics = body["diagnostics"].as_array().expect("diagnostics");
+        let found = diagnostics
+            .iter()
+            .find(|diagnostic| diagnostic["code"] == "FLX31")
+            .unwrap_or_else(|| panic!("no FLX31 for {document}: {diagnostics:?}"));
+        assert_eq!(found["severity"], "error");
+        assert_eq!(
+            found["message"],
+            format!("Document `{document}` does not exist in this organisation or cannot be read.")
+        );
+    }
+
+    let source = document_script("document_flow", &valid, &[]);
+    let (status, body) = scenario
+        .ask(
+            Method::POST,
+            &project_path(&org),
+            Some(&token),
+            Some(json!({ "source": source })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["status"], "valid", "{body}");
+    assert!(
+        body["diagnostics"]
+            .as_array()
+            .expect("diagnostics")
+            .iter()
+            .all(|diagnostic| diagnostic["code"] != "FLX31" && diagnostic["code"] != "FLX32")
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn project_reports_flx32_for_missing_and_unknown_field_mappings() {
+    let scenario = Scenario::new("flx32").await;
+    let org = scenario
+        .create_org("Projection Fields", "projection-fields")
+        .await;
+    let token = scenario.create_token(&org, "projection").await;
+    let document = scenario.create_document(
+        &org,
+        "Proposal.pdf",
+        "application/pdf",
+        DocumentStatus::Ready,
+        None,
+        &fields(&["name", "accept"]),
+    );
+    let project = |source: String| {
+        let scenario = &scenario;
+        let org = org.clone();
+        let token = token.clone();
+        async move {
+            let (status, body) = scenario
+                .ask(
+                    Method::POST,
+                    &project_path(&org),
+                    Some(&token),
+                    Some(json!({ "source": source })),
+                )
+                .await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            body
+        }
+    };
+
+    let missing = project(document_script(
+        "document_flow",
+        &document,
+        &[r#"document_value("name", source = "collect.address")"#],
+    ))
+    .await;
+    assert_eq!(missing["status"], "invalid", "{missing}");
+    let diagnostics = missing["diagnostics"].as_array().expect("diagnostics");
+    let unmapped = diagnostics
+        .iter()
+        .find(|diagnostic| diagnostic["code"] == "FLX32")
+        .expect("FLX32 for unmapped field");
+    assert_eq!(unmapped["severity"], "error");
+    assert_eq!(
+        unmapped["message"],
+        format!(
+            "Document `{document}` has field `accept` without a mapping in component `send_proposal`."
+        )
+    );
+    assert_eq!(
+        unmapped["path"],
+        "components[0] (id \"send_proposal\") > values"
+    );
+
+    let unknown = project(document_script(
+        "document_flow",
+        &document,
+        &[
+            r#"document_value("name", source = "collect.address")"#,
+            r#"document_value("accept", blank = True)"#,
+            r#"document_value("ghost", blank = True)"#,
+        ],
+    ))
+    .await;
+    assert_eq!(unknown["status"], "invalid", "{unknown}");
+    let ghost = unknown["diagnostics"]
+        .as_array()
+        .expect("diagnostics")
+        .iter()
+        .find(|diagnostic| diagnostic["code"] == "FLX32")
+        .expect("FLX32 for unknown field");
+    assert_eq!(
+        ghost["message"],
+        format!(
+            "Component `send_proposal` maps field `ghost`, which document `{document}` no longer has."
+        )
+    );
+    assert_eq!(
+        ghost["path"],
+        "components[0] (id \"send_proposal\") > values[2]"
+    );
+
+    let complete = project(document_script(
+        "document_flow",
+        &document,
+        &[
+            r#"document_value("name", source = "collect.address")"#,
+            r#"document_value("accept", blank = True)"#,
+        ],
+    ))
+    .await;
+    assert_eq!(complete["status"], "valid", "{complete}");
+    assert!(
+        complete["diagnostics"]
+            .as_array()
+            .expect("diagnostics")
+            .iter()
+            .all(|diagnostic| diagnostic["code"] != "FLX31" && diagnostic["code"] != "FLX32")
+    );
+
+    scenario.save_fields(&org, &document, 1, &fields(&["name", "accept", "extra"]));
+    let edited = project(document_script(
+        "document_flow",
+        &document,
+        &[
+            r#"document_value("name", source = "collect.address")"#,
+            r#"document_value("accept", blank = True)"#,
+        ],
+    ))
+    .await;
+    assert_eq!(edited["status"], "invalid", "{edited}");
+    assert!(
+        edited["diagnostics"]
+            .as_array()
+            .expect("diagnostics")
+            .iter()
+            .any(|diagnostic| {
+                diagnostic["code"] == "FLX32"
+                    && diagnostic["message"]
+                        .as_str()
+                        .is_some_and(|message| message.contains("`extra`"))
+            })
+    );
+
+    let updated = project(document_script(
+        "document_flow",
+        &document,
+        &[
+            r#"document_value("name", source = "collect.address")"#,
+            r#"document_value("accept", blank = True)"#,
+            r#"document_value("extra", blank = True)"#,
+        ],
+    ))
+    .await;
+    assert_eq!(updated["status"], "valid", "{updated}");
 }
