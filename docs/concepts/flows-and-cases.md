@@ -156,7 +156,7 @@ failure does not bring the process down: the execution goes to failure (`poph-fl
 ## 4. Effects
 
 Effects are what leaves the service towards outside the conversation. The engine only **produces** effects; the
-delivery is done by a loop of the server. There are four types:
+delivery is done by a loop of the server. There are five types:
 
 | Effect | What it does | Where it goes out |
 |---|---|---|
@@ -164,6 +164,20 @@ delivery is done by a loop of the server. There are four types:
 | `notify_whatsapp(to, message)` | Notice to another number (team) | WhatsApp integration of the Case's agent. It does not use the conversation queue. |
 | `forward(department)` | Transfers the conversation to the department by name | Transfer through the turn operation. The Case stays open and the agent stops answering. |
 | `sync_calendar(operation, ...)` | Creates, updates or removes the Case's event in the calendar | Effect queue of the flow (`flow_effects`), delivered by HTTP to the calendar service configured for the organisation: the private **pop-calendar** service is the current target, and a deployment may still configure the legacy target. The engine only resolves the variables and enqueues; it does not call CalDAV. |
+| `send_document` (component) | Fills a PDF from collected, fixed or blank values and sends it to the customer | The conversation: a file message when the channel accepts files (the Console test chat included, with no outbox item), otherwise a message with a public link (`/d/<code>`). The engine only records the effect; the filling runs in the isolated `poph-extractor`. |
+
+**Sent document.** Crossing a `send_document` component writes the effect in the same transition, with the
+component id, the frozen document and the resolved values, keyed by `component:<id>:<content digest>` — the same
+content is not sent twice in one execution, and corrected data produces a new key. Publication freezes the PDF
+hash and fields into the revision (`flow_revision_documents`), in the same transaction as the revision, also on
+the CLI path; later field edits apply only on republish, and deleting a PDF in use by an active flow or execution
+is refused. Delivery waits for the turn reply to finish, fills a copy with `poph-extractor document-fill` (the
+original is never changed), and records blob, attachment, message and outbox item in one transaction keyed by
+the effect, so a retry after a crash does not duplicate any of them. The file-or-link decision is taken before
+sending, from the channel capability, size and type; adapter conversations always receive the link, whose
+256-bit code is stored as a hash only. Text that does not fit even at the minimum size fails permanently with
+the field name (`text_does_not_fit`) instead of being truncated, and the flow advances regardless: the failure
+is the `effect_failed` event. Operator view: [Variable documents](../guides/variable-documents.md).
 
 **Calendar.** `sync_calendar` stores `operation` (`create`, `update`, `remove`), `start`, `end`, `title`,
 `location` and `executor` in the effect payload, with the optional ones as `null` when absent (schema version 1, an
@@ -365,6 +379,7 @@ The step by step to discover the reason is in [README.md](../guides/operations/R
 | Backup | backup tests in `poph-store` (19), `poph-server/tests/backup_http.rs` (9) and `poph/tests/cli_backup.rs` (6) |
 | Retention and cluster | `poph-retention/tests/database.rs`, `poph/tests/cli_retention.rs`, `poph-server/tests/cluster_forwarding.rs` |
 | End-to-end proof | `poph-server/tests/flows_e2e.rs` (7 tests) |
+| Sent document (variable PDF) | `poph-server/tests/integration/document_flow_e2e.rs`, `document_delivery.rs`, `document_link_delivery.rs`, `public_document_links.rs` |
 | Execution counters | `poph-server/tests/flows_counters.rs` (7 tests) and the counters case in `flows_e2e.rs` |
 | Performance | section [Measurements](#measurements) below |
 

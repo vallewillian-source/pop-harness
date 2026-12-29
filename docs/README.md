@@ -92,6 +92,8 @@ How-to pages for operators and integrators.
 - [Channel plugin example](guides/channel-plugin-example.md) — a worked example of a channel plugin.
 - [Matrix local environment](guides/matrix-local-environment.md) — an isolated development Synapse with two
   Application Services.
+- [Variable documents](guides/variable-documents.md) — marking PDF fields in the Files tab, the Send document
+  element, the publication freeze, file-or-link delivery, public links and limits.
 
 ### Reference
 

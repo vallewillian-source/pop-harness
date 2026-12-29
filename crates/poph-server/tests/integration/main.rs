@@ -42,6 +42,7 @@ mod department_invites;
 mod device_media_echo;
 mod document_delivery;
 mod document_fields;
+mod document_flow_e2e;
 mod document_link_delivery;
 mod evolution_websocket;
 mod example_org;
