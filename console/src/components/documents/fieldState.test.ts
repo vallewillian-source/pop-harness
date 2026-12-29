@@ -12,6 +12,7 @@ import {
     isValidFieldKey,
     labelError,
     pageSizeFor,
+    prepareFieldsForSave,
     type DocumentField,
     type FieldsAction,
     type FieldsState,
@@ -86,6 +87,109 @@ describe("field keys", () => {
         state = apply(state, { type: "rename", key: firstKey, label: "Client Name" });
         state = withField(state, "Full Name");
         expect(state.fields.map((field) => field.key)).toEqual(["full_name", "full_name_2"]);
+    });
+
+    it("derives keys from the final names on first persist and keeps persisted keys", () => {
+        const persisted: DocumentField = {
+            key: "campo_1",
+            label: "Nome",
+            type: "text",
+            page: 1,
+            x: 0.1,
+            y: 0.2,
+            w: 0.3,
+            h: 0.1,
+        };
+        const created = withField(createFieldsState(PAGES, [persisted]), "Field 1");
+        let state = apply(created, {
+            type: "rename",
+            key: "field_1",
+            label: "Nome do cliente",
+        });
+        const second = withField(state, "Field 2");
+        state = apply(second, { type: "rename", key: "field_2", label: "Data" });
+        const third = withField(state, "Field 3");
+        state = apply(third, { type: "rename", key: "field_3", label: "Aceite" });
+
+        const prepared = prepareFieldsForSave(state.fields, state.persistedKeys);
+        expect(prepared.fields.map((field) => [field.key, field.label])).toEqual([
+            ["campo_1", "Nome"],
+            ["nome_do_cliente", "Nome do cliente"],
+            ["data", "Data"],
+            ["aceite", "Aceite"],
+        ]);
+        expect(prepared.mapping).toEqual({
+            ["campo_1"]: "campo_1",
+            field_1: "nome_do_cliente",
+            field_2: "data",
+            field_3: "aceite",
+        });
+
+        state = apply(state, { type: "persist", mapping: prepared.mapping });
+        expect(state.fields.map((field) => field.key)).toEqual([
+            "campo_1",
+            "nome_do_cliente",
+            "data",
+            "aceite",
+        ]);
+        expect(state.persistedKeys).toEqual(
+            expect.arrayContaining(["campo_1", "nome_do_cliente", "data", "aceite"]),
+        );
+
+        const renamed = apply(state, {
+            type: "rename",
+            key: "nome_do_cliente",
+            label: "Cliente",
+        });
+        const again = prepareFieldsForSave(renamed.fields, renamed.persistedKeys);
+        expect(again.fields.find((field) => field.label === "Cliente")?.key).toBe(
+            "nome_do_cliente",
+        );
+        expect(again.mapping["campo_1"]).toBe("campo_1");
+    });
+
+    it("suffixes a new key colliding with a persisted key", () => {
+        const persisted: DocumentField = {
+            key: "nome",
+            label: "Client name",
+            type: "text",
+            page: 1,
+            x: 0.1,
+            y: 0.2,
+            w: 0.3,
+            h: 0.1,
+        };
+        let state = createFieldsState(PAGES, [persisted]);
+        state = apply(state, {
+            type: "create",
+            field: {
+                label: "Nome",
+                type: "text",
+                page: 1,
+                rect: { x: 0.1, y: 0.4, w: 0.3, h: 0.1 },
+            },
+        });
+        const prepared = prepareFieldsForSave(state.fields, state.persistedKeys);
+        expect(prepared.fields.map((field) => field.key)).toEqual(["nome", "nome_2"]);
+    });
+
+    it("keeps selection and history coherent after keys are persisted", () => {
+        let state = withField(createFieldsState(PAGES), "Field 1");
+        state = apply(state, { type: "rename", key: "field_1", label: "Nome" });
+        state = apply(state, { type: "move", key: "field_1", x: 0.4, y: 0.5 });
+        const prepared = prepareFieldsForSave(state.fields, state.persistedKeys);
+        state = apply(state, { type: "persist", mapping: prepared.mapping });
+
+        expect(state.selectedKey).toBe("nome");
+        expect(state.fields[0]?.key).toBe("nome");
+        state = apply(state, { type: "undo" });
+        expect(state.selectedKey).toBe("nome");
+        expect(state.fields[0]?.key).toBe("nome");
+        expect(state.fields[0]?.label).toBe("Nome");
+        expectRectClose(fieldRect(state.fields[0]!), { x: 0.1, y: 0.2, w: 0.3, h: 0.1 });
+        state = apply(state, { type: "redo" });
+        expect(state.selectedKey).toBe("nome");
+        expectRectClose(fieldRect(state.fields[0]!), { x: 0.4, y: 0.5, w: 0.3, h: 0.1 });
     });
 });
 

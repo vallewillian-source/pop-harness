@@ -28,10 +28,12 @@ In the editor:
   the box, or stays empty. You can move, resize, rename, change the type and delete fields by mouse or
   keyboard only; undo/redo is in the toolbar.
 - Give each field a name (1 to 80 characters, unique in the document ignoring case). The name is the label;
-  a stable key is generated from it once and never changes, so renaming a field does not break flows that
-  already map it.
-- **Preview** fills the document on the server with sample values — the same PDF the customer receives.
-  Text that does not fit is reported by field name.
+  a stable key is generated from the field's name on the first save and never changes after that, so
+  renaming a field does not break flows that already map it. A field already saved with an older key keeps
+  that key, and new fields created before the first save take keys from their final names.
+- **Preview** fills the document on the server with sample values — the same PDF the customer receives —
+  using the fields and sample values as they are in the editor, even before saving. Text that does not fit
+  is reported by field name.
 - **Save** stores the fields with a version. If someone saved first, your edits stay on screen and a
   **Reload** button offers the newer version instead of overwriting it.
 

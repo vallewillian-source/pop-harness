@@ -60,6 +60,7 @@ export function FieldBox({
         "poph-doc-fields__field",
         `poph-doc-fields__field--${field.type}`,
         selected ? "poph-doc-fields__field--selected" : "",
+        rect.y < 0.07 ? "poph-doc-fields__field--label-below" : "",
     ]
         .filter(Boolean)
         .join(" ");

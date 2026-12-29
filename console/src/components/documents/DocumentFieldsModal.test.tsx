@@ -338,7 +338,7 @@ describe("DocumentFieldsModal", () => {
         expect(api.readDocumentFields).toHaveBeenCalledTimes(2);
     });
 
-    it("runs the preview route with editable sample values and keeps the edits on close", async () => {
+    it("runs the preview route with the current unsaved edits and editable sample values", async () => {
         const previewBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31]);
         api.previewDocumentFields.mockResolvedValue(previewBytes);
         const user = userEvent.setup();
@@ -353,12 +353,13 @@ describe("DocumentFieldsModal", () => {
                 ORG,
                 AGENT,
                 FILE.id,
-                READY.fields,
-                { name: "Name", consent: true },
+                [{ ...READY.fields[0]!, label: "Client" }, READY.fields[1]!],
+                { name: "Client", consent: true },
             );
         });
-        const sampleInput = within(preview).getByLabelText("Name");
-        expect(sampleInput).toHaveValue("Name");
+        expect(api.saveDocumentFields).not.toHaveBeenCalled();
+        const sampleInput = within(preview).getByLabelText("Client");
+        expect(sampleInput).toHaveValue("Client");
         expect(within(preview).getByLabelText("Accept")).toBeChecked();
         await waitFor(() => {
             expect(document.querySelector(".poph-doc-preview__pages")).not.toBeNull();
@@ -378,6 +379,41 @@ describe("DocumentFieldsModal", () => {
             expect(screen.queryByRole("dialog", { name: "Document preview" })).toBeNull();
         });
         expect(nameInput()).toHaveValue("Client");
+        expect(api.saveDocumentFields).not.toHaveBeenCalled();
+    });
+
+    it("previews a new unsaved field with its key derived from the name and does not save", async () => {
+        const previewBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d, 0x31]);
+        api.previewDocumentFields.mockResolvedValue(previewBytes);
+        const user = userEvent.setup();
+        renderModal();
+        await waitForEditor();
+
+        fireEvent.keyDown(document.activeElement ?? document.body, { key: "t" });
+        fireEvent.keyDown(document.activeElement ?? document.body, { key: "Enter" });
+        await waitFor(() => {
+            expect(document.querySelectorAll(".poph-doc-fields__field")).toHaveLength(3);
+        });
+        expect(nameInput()).toHaveFocus();
+        fireEvent.change(nameInput(), { target: { value: "Nome" } });
+
+        await user.click(screen.getByRole("button", { name: "Preview" }));
+        await screen.findByRole("dialog", { name: "Document preview" });
+        await waitFor(() => {
+            const call = api.previewDocumentFields.mock.calls.at(-1);
+            expect(call?.[0]).toBe(ORG);
+            expect(call?.[1]).toBe(AGENT);
+            expect(call?.[2]).toBe(FILE.id);
+            const fields = call?.[3] as Array<{ key: string; label: string; type: string }>;
+            expect(fields.find((field) => field.label === "Nome")).toMatchObject({
+                key: "nome",
+                label: "Nome",
+                type: "text",
+                page: 1,
+            });
+            expect(call?.[4]).toMatchObject({ name: "Name", consent: true, ["nome"]: "Nome" });
+        });
+        expect(api.saveDocumentFields).not.toHaveBeenCalled();
     });
 
     it("names the field that does not fit in the preview", async () => {

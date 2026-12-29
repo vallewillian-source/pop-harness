@@ -795,6 +795,135 @@ describe("FieldsEditor", () => {
         ).toBeInTheDocument();
     });
 
+    it("derives keys from the final names on the first save and keeps them afterwards", async () => {
+        const onSave = vi.fn();
+        render(<FieldsEditor {...baseProps({ onSave, initialFields: [] })} />);
+        await waitForPages();
+
+        fireEvent.click(screen.getByRole("button", { name: "Add text field" }));
+        await waitFor(() => expect(fieldBoxes()).toHaveLength(1));
+        expect(nameInput()).toHaveFocus();
+        fireEvent.change(nameInput(), { target: { value: "Nome" } });
+
+        nameInput().blur();
+        fireEvent.keyDown(document.activeElement ?? document.body, { key: "t" });
+        fireEvent.keyDown(document.activeElement ?? document.body, { key: "Enter" });
+        await waitFor(() => expect(fieldBoxes()).toHaveLength(2));
+        expect(nameInput()).toHaveFocus();
+        fireEvent.change(nameInput(), { target: { value: "Data" } });
+
+        nameInput().blur();
+        fireEvent.keyDown(document.activeElement ?? document.body, { key: "t" });
+        fireEvent.keyDown(document.activeElement ?? document.body, { key: "Enter" });
+        await waitFor(() => expect(fieldBoxes()).toHaveLength(3));
+        expect(nameInput()).toHaveFocus();
+        fireEvent.change(nameInput(), { target: { value: "Aceite" } });
+
+        let saved = savePayload(onSave).fields;
+        expect(saved.map((field) => [field.key, field.label])).toEqual([
+            ["nome", "Nome"],
+            ["data", "Data"],
+            ["aceite", "Aceite"],
+        ]);
+
+        fireEvent.click(listItem("nome"));
+        fireEvent.change(nameInput(), { target: { value: "Cliente" } });
+        saved = savePayload(onSave).fields;
+        expect(saved.find((field) => field.label === "Cliente")).toMatchObject({
+            key: "nome",
+            label: "Cliente",
+        });
+    });
+
+    it("keeps the saved key of a persisted field when it is renamed", async () => {
+        const onSave = vi.fn();
+        render(
+            <FieldsEditor
+                {...baseProps({
+                    onSave,
+                    initialFields: [
+                        {
+                            key: "campo_1",
+                            label: "Nome",
+                            type: "text",
+                            page: 1,
+                            x: 0.1,
+                            y: 0.1,
+                            w: 0.3,
+                            h: 0.05,
+                        },
+                    ],
+                })}
+            />,
+        );
+        await waitForEditor();
+
+        fireEvent.click(listItem("campo_1"));
+        fireEvent.change(nameInput(), { target: { value: "Cliente" } });
+        const saved = savePayload(onSave).fields;
+        expect(saved).toHaveLength(1);
+        expect(saved[0]).toMatchObject({ key: "campo_1", label: "Cliente" });
+    });
+
+    it("keeps undo, redo, selection and name focus while deriving keys", async () => {
+        const onSave = vi.fn();
+        render(<FieldsEditor {...baseProps({ onSave, initialFields: [] })} />);
+        await waitForPages();
+
+        fireEvent.click(screen.getByRole("button", { name: "Add text field" }));
+        await waitFor(() => expect(fieldBoxes()).toHaveLength(1));
+        expect(nameInput()).toHaveFocus();
+        fireEvent.change(nameInput(), { target: { value: "Nome" } });
+
+        fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+        expect(nameInput()).toHaveValue("Field 1");
+        fireEvent.click(screen.getByRole("button", { name: "Redo" }));
+        expect(nameInput()).toHaveValue("Nome");
+
+        const saved = savePayload(onSave).fields;
+        expect(byKey(saved, "nome")).toMatchObject({ key: "nome", label: "Nome" });
+        expect(listItem("nome")).toHaveAttribute("aria-pressed", "true");
+        expect(nameInput()).toHaveFocus();
+    });
+
+    it("previews the current unsaved fields without saving", async () => {
+        const onSave = vi.fn();
+        const onPreview = vi.fn();
+        render(<FieldsEditor {...baseProps({ onSave, onPreview })} />);
+        await waitForEditor();
+
+        fireEvent.click(listItem("nome"));
+        fireEvent.change(nameInput(), { target: { value: "Client" } });
+        fireEvent.keyDown(fieldBox("nome"), { key: "ArrowRight" });
+        fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+
+        expect(onPreview).toHaveBeenCalledTimes(1);
+        const previewed = byKey(onPreview.mock.calls[0]?.[0] as DocumentField[], "nome");
+        expect(previewed.label).toBe("Client");
+        expect(previewed.x).toBeCloseTo(0.1 + 1 / 600, 6);
+        expect(onSave).not.toHaveBeenCalled();
+    });
+
+    it("derives the preview key from the current name of a new field", async () => {
+        const onPreview = vi.fn();
+        render(
+            <FieldsEditor
+                {...baseProps({ onPreview, initialFields: [] })}
+            />,
+        );
+        await waitForPages();
+
+        fireEvent.click(screen.getByRole("button", { name: "Add text field" }));
+        await waitFor(() => expect(fieldBoxes()).toHaveLength(1));
+        expect(nameInput()).toHaveFocus();
+        fireEvent.change(nameInput(), { target: { value: "Nome" } });
+        fireEvent.click(screen.getByRole("button", { name: "Preview" }));
+
+        const previewed = onPreview.mock.calls[0]?.[0] as DocumentField[];
+        expect(previewed).toHaveLength(1);
+        expect(previewed[0]).toMatchObject({ key: "nome", label: "Nome" });
+    });
+
     it("renders the Portuguese catalogue texts", async () => {
         forceLocale("pt-BR");
         render(<FieldsEditor {...baseProps({ initialFields: [] })} />);
