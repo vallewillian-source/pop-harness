@@ -304,6 +304,50 @@ async fn pwa_manifest_and_service_worker_are_served_from_the_root() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn public_document_link_is_not_the_console() {
+    let scenario = Scenario::new().await;
+    let response = scenario.get("/d/unknown-token").await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    assert!(kind(&response).starts_with("text/html"));
+    let headers = response.headers().clone();
+    assert_eq!(
+        headers
+            .get("cache-control")
+            .and_then(|value| value.to_str().ok()),
+        Some("no-store")
+    );
+    assert_eq!(
+        headers
+            .get("x-robots-tag")
+            .and_then(|value| value.to_str().ok()),
+        Some("noindex")
+    );
+    let body = response.text().await.expect("corpo");
+    assert!(body.contains("Link indispon\u{ed}vel"), "{body}");
+    assert!(body.contains("Link unavailable"), "{body}");
+    assert!(
+        !body.contains("<div id=\"root\">"),
+        "the Console index answered the link route: {body}"
+    );
+    assert!(
+        !body.contains("Console not compiled"),
+        "the Console notice answered the link route: {body}"
+    );
+
+    for route in ["/d/", "/d/unknown-token/extra"] {
+        let response = scenario.get(route).await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "route {route}");
+        assert!(
+            kind(&response).starts_with("application/json"),
+            "route {route} fell into the Console page: `{}`",
+            kind(&response)
+        );
+        let body: serde_json::Value = response.json().await.expect("error JSON");
+        assert_eq!(body["code"], "not_found", "route {route}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn head_returns_same_headers_without_body() {
     let scenario = Scenario::new().await;
     let response = scenario

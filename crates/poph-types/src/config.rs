@@ -53,6 +53,8 @@ pub struct HarnessConfig {
     pub auto_close: AutoCloseConfig,
     #[serde(default)]
     pub mcp: McpConfig,
+    #[serde(default)]
+    pub documents: DocumentsConfig,
 }
 
 pub const AVATAR_MAX_AGE_DAYS_CAP: u32 = 20;
@@ -1083,6 +1085,45 @@ impl McpConfig {
     }
 }
 
+pub const DOCUMENTS_LINK_TTL_MIN_DAYS: u32 = 1;
+pub const DOCUMENTS_LINK_TTL_MAX_DAYS: u32 = 30;
+pub const DOCUMENTS_LINK_TTL_DEFAULT_DAYS: u32 = 7;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct DocumentsConfig {
+    pub public_base_url: String,
+    pub link_ttl_days: u32,
+}
+
+impl Default for DocumentsConfig {
+    fn default() -> Self {
+        Self {
+            public_base_url: String::new(),
+            link_ttl_days: DOCUMENTS_LINK_TTL_DEFAULT_DAYS,
+        }
+    }
+}
+
+impl DocumentsConfig {
+    pub fn validate(&self) -> DomainResult<()> {
+        validate_documents(self)
+    }
+
+    pub fn public_base(&self) -> Option<&str> {
+        let base = self.public_base_url.trim().trim_end_matches('/');
+        (!base.is_empty()).then_some(base)
+    }
+
+    pub fn link_ttl_ms(&self) -> i64 {
+        i64::from(self.link_ttl_days)
+            .saturating_mul(24)
+            .saturating_mul(60)
+            .saturating_mul(60)
+            .saturating_mul(1000)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Default)]
 pub struct JevGates {
     pub g1: bool,
@@ -1414,6 +1455,7 @@ impl HarnessConfig {
             validate_transcription(transcription)?;
         }
         validate_auto_close(&self.auto_close)?;
+        validate_documents(&self.documents)?;
         Ok(())
     }
 
@@ -2925,6 +2967,29 @@ fn validate_mcp(mcp: &McpConfig) -> DomainResult<()> {
     Ok(())
 }
 
+fn validate_documents(documents: &DocumentsConfig) -> DomainResult<()> {
+    if !documents.public_base_url.is_empty() {
+        let value = documents.public_base_url.trim();
+        if value != documents.public_base_url || !valid_mcp_base_url(value) {
+            return Err(invalid(
+                "documents.public_base_url",
+                "use an http(s) base URL without user information, query or fragment",
+            ));
+        }
+    }
+    if !(DOCUMENTS_LINK_TTL_MIN_DAYS..=DOCUMENTS_LINK_TTL_MAX_DAYS)
+        .contains(&documents.link_ttl_days)
+    {
+        return Err(invalid(
+            "documents.link_ttl_days",
+            format!(
+                "must be between {DOCUMENTS_LINK_TTL_MIN_DAYS} and {DOCUMENTS_LINK_TTL_MAX_DAYS} days"
+            ),
+        ));
+    }
+    Ok(())
+}
+
 fn valid_mcp_base_url(value: &str) -> bool {
     if value.is_empty()
         || value
@@ -4108,6 +4173,101 @@ mod tests {
             mcp.validate(),
             Err(DomainError::Validation { field, .. }) if field == "mcp.max_result_chars"
         ));
+    }
+
+    #[test]
+    fn documents_defaults_have_no_public_base_and_seven_day_links() {
+        let documents = DocumentsConfig::default();
+        assert!(documents.public_base_url.is_empty());
+        assert_eq!(documents.link_ttl_days, 7);
+        assert_eq!(documents.public_base(), None);
+        assert_eq!(documents.link_ttl_ms(), 7 * 24 * 60 * 60 * 1000);
+        assert_eq!(documents.validate(), Ok(()));
+        assert_eq!(HarnessConfig::default().documents, documents);
+    }
+
+    #[test]
+    fn documents_partial_table_keeps_the_other_defaults() {
+        let config: DocumentsConfig = serde_json::from_value(serde_json::json!({
+            "link_ttl_days": 3
+        }))
+        .expect("partial documents table");
+        assert!(config.public_base_url.is_empty());
+        assert_eq!(config.link_ttl_days, 3);
+        let config: DocumentsConfig = serde_json::from_value(serde_json::json!({
+            "public_base_url": "https://app.example.test"
+        }))
+        .expect("documents table with only the base");
+        assert_eq!(config.public_base_url, "https://app.example.test");
+        assert_eq!(config.link_ttl_days, 7);
+        assert_eq!(config.public_base(), Some("https://app.example.test"));
+    }
+
+    #[test]
+    fn documents_base_url_is_normalized_and_invalid_values_are_refused() {
+        let mut config = DocumentsConfig::default();
+        for base in [
+            "http://127.0.0.1:18491",
+            "https://app.example.test",
+            "https://app.example.test/app/",
+        ] {
+            config.public_base_url = base.to_owned();
+            assert_eq!(config.validate(), Ok(()), "{base}");
+        }
+        config.public_base_url = "https://app.example.test/app/".to_owned();
+        assert_eq!(config.public_base(), Some("https://app.example.test/app"));
+        for base in [
+            "ftp://app.example.test",
+            "https://user:pass@app.example.test",
+            "app.example.test",
+            "https://app.example.test?x=1",
+            "https://app.example.test#frag",
+            " https://app.example.test",
+        ] {
+            config.public_base_url = base.to_owned();
+            assert!(
+                matches!(
+                    config.validate(),
+                    Err(DomainError::Validation { field, .. }) if field == "documents.public_base_url"
+                ),
+                "{base}: {:?}",
+                config.validate()
+            );
+        }
+    }
+
+    #[test]
+    fn documents_link_ttl_accepts_one_to_thirty_days_only() {
+        for days in [1, 7, 30] {
+            let mut cfg = HarnessConfig::default();
+            cfg.documents.link_ttl_days = days;
+            assert_eq!(cfg.validate(), Ok(()), "{days}");
+        }
+        for days in [0, 31, u32::MAX] {
+            let mut cfg = HarnessConfig::default();
+            cfg.documents.link_ttl_days = days;
+            match cfg.validate() {
+                Err(DomainError::Validation { field, reason }) => {
+                    assert_eq!(field, "documents.link_ttl_days");
+                    assert!(reason.contains("1 and 30"), "{reason}");
+                }
+                other => panic!("expected a validation error for {days}, got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn documents_unknown_key_and_old_config_without_section_are_handled() {
+        let unknown = serde_json::from_value::<DocumentsConfig>(serde_json::json!({
+            "public_base": "https://app.example.test"
+        }));
+        assert!(unknown.is_err(), "an unknown documents key must be refused");
+        let whole = serde_json::from_value::<serde_json::Value>(serde_json::json!({}));
+        assert!(whole.is_ok());
+        let config: HarnessConfig =
+            serde_json::from_value(serde_json::json!({})).expect("config without documents");
+        assert_eq!(config.documents, DocumentsConfig::default());
+        assert_eq!(config.validate(), Ok(()));
     }
 
     fn external_config() -> HarnessConfig {

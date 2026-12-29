@@ -25,6 +25,7 @@ mod conversations;
 mod department_invites;
 mod departments;
 mod document_fields;
+pub mod document_links;
 mod documents;
 mod example_org;
 pub(crate) mod files;
@@ -538,6 +539,7 @@ pub(crate) fn rest_router(state: ServerState) -> Router {
     Router::new()
         .merge(admin)
         .merge(matrix_as::routes())
+        .merge(document_links::routes())
         .route("/healthz", get(health::healthz))
         .route("/metrics", get(health::metrics))
         .route(

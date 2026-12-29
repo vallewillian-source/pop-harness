@@ -2334,6 +2334,27 @@ nonce
 - An instance that receives a request with any peer header without a shared secret configured answers `401
   assinatura_invalida`.
 
+## Public document link (`GET /d/{token}`)
+
+`GET /d/{token}` **is not part of** the administrative API: it needs no token, does not appear in the OpenAPI
+(`/admin/v1/openapi.json`), stays outside the inventory above and the isolation and audit tests generated
+from it, and has no CLI or MCP command (an exception like the authoring routes). It is the public route that
+serves a customer document. The token is a random 256-bit value; only its SHA-256 hash is kept in
+`document_links`, and the code never appears in the log. The configuration is `[documents]` (`public_base_url`
+and `link_ttl_days`; see [`configuration.md`](configuration.md#public-document-links-documents)).
+
+| Case | Answer |
+| --- | --- |
+| Valid link | `200` with the stored PDF bytes as `application/pdf` and `Content-Disposition: inline` with the attachment name. The object is read from the local blob or from the S3 media store on every access, with no server-side file cache; opening the same link again works, because the messenger preview also fetches it |
+| Expired link, nonexistent token, missing attachment or removed file | the same short bilingual page (pt-BR and en-US; "Link unavailable" in English) with status `404`; same bytes in every case, without organization, token, attachment or hash in the body |
+| Above the rate limit | `429` with `Retry-After` and the same unavailable page |
+
+Every answer, success or unavailable, carries `Cache-Control: no-store`, `X-Robots-Tag: noindex`,
+`X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`. The rate limit is a token bucket per
+source origin (the client IP address; from a private proxy peer the last valid address of `X-Forwarded-For`
+is used), 60 requests per minute. The route never falls back to the Console SPA: `/d/` and unknown subpaths
+answer `404 not_found` in JSON.
+
 ## Public route outside the admin: Evolution webhook
 
 `POST /webhook/evolution/{org_id}/{instance}` **is not part of** the administrative API: it uses no administration
