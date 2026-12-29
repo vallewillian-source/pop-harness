@@ -78,10 +78,15 @@ export type AssistantStreamEvent =
       }
     | { type: "error"; code: string; message: string };
 
+export type AssistantToolEvent =
+    | { type: "tool.start"; id: string; tool: string }
+    | { type: "tool.end"; id: string; tool: string; state: string };
+
 export type SendMessageOptions = {
     "signal"?: AbortSignal;
     "context"?: string;
     "onEvent": (event: AssistantStreamEvent) => void;
+    "onTool"?: (event: AssistantToolEvent) => void;
 };
 
 const THREAD_LIMIT = 50;
@@ -224,7 +229,9 @@ export function newClientMessageId(): string {
     return `msg-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-export function parseAssistantFrame(frame: string): AssistantStreamEvent | null {
+type AssistantFrame = { name: string; data: Record<string, unknown> };
+
+function readFrame(frame: string): AssistantFrame | null {
     let name = "message";
     const dataLines: string[] = [];
     for (const line of frame.split("\n")) {
@@ -238,12 +245,27 @@ export function parseAssistantFrame(frame: string): AssistantStreamEvent | null 
     }
     const raw = dataLines.join("\n");
     if (raw === "") return null;
-    let data: Record<string, unknown>;
     try {
-        data = JSON.parse(raw) as Record<string, unknown>;
+        return { name, data: JSON.parse(raw) as Record<string, unknown> };
     } catch {
         return null;
     }
+}
+
+export function parseAssistantToolFrame(frame: string): AssistantToolEvent | null {
+    const read = readFrame(frame);
+    if (read === null) return null;
+    const id = String(read.data["id"] ?? "");
+    const tool = String(read.data["tool"] ?? "");
+    if (read.name === "tool.start") return { type: "tool.start", id, tool };
+    if (read.name === "tool.end") return { type: "tool.end", id, tool, state: String(read.data["state"] ?? "") };
+    return null;
+}
+
+export function parseAssistantFrame(frame: string): AssistantStreamEvent | null {
+    const read = readFrame(frame);
+    if (read === null) return null;
+    const { name, data } = read;
     switch (name) {
         case "message.start":
             return {
@@ -293,6 +315,7 @@ export async function readAssistantFlow(
     body: ReadableStream<Uint8Array>,
     onEvent: (event: AssistantStreamEvent) => void,
     signal?: AbortSignal,
+    onTool?: (event: AssistantToolEvent) => void,
 ): Promise<void> {
     const reader = body.getReader();
     const decoder = new TextDecoder();
@@ -300,7 +323,12 @@ export async function readAssistantFlow(
 
     const deliver = (frame: string) => {
         const event = parseAssistantFrame(frame);
-        if (event) onEvent(event);
+        if (event) {
+            onEvent(event);
+            return;
+        }
+        const tool = onTool === undefined ? null : parseAssistantToolFrame(frame);
+        if (tool !== null) onTool?.(tool);
     };
 
     for (;;) {
@@ -342,7 +370,7 @@ export async function sendMessage(
     if (!response.body) {
         throw new ApiError(response.status, "without_flow", "the assistant answered without a stream");
     }
-    await readAssistantFlow(response.body, options["onEvent"], options["signal"]);
+    await readAssistantFlow(response.body, options["onEvent"], options["signal"], options["onTool"]);
 }
 
 export async function cancelTurn(org: string, turnId: string): Promise<void> {

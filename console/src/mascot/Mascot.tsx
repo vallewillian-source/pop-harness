@@ -47,7 +47,7 @@ function useReducedMotion(): boolean {
 }
 
 function StageFigure({ size, hidden }: { size: number; hidden: boolean }) {
-    const paint = useId();
+    const paint = `mascot-figure-${useId()}`;
     const scale = featureScale(size);
     return (
         <svg

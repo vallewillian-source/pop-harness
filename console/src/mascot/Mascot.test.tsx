@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useId } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as engine from "./engine";
 import { claimLive, releaseLive } from "./live";
@@ -24,6 +25,28 @@ describe("MascotIcon", () => {
         };
         expect(eye(16)).toBeGreaterThan(eye(24));
         expect(eye(24)).toBeGreaterThan(eye(64));
+    });
+});
+
+describe("gradient of the body", () => {
+    const gradient = (node: HTMLElement) => node.querySelector("linearGradient")?.id ?? "";
+
+    it("does not share its id with another tree that starts counting from the same place", () => {
+        const Stranger = () => <i id={useId()} />;
+        const stranger = render(<Stranger />).container.querySelector("i")?.id ?? "";
+        const icon = render(<MascotIcon size={22} />).container;
+        expect(stranger).not.toBe("");
+        expect(gradient(icon)).toMatch(/^mascot-icon-./);
+        expect(gradient(icon)).not.toBe(stranger);
+        expect(icon.querySelector("path")).toHaveAttribute("fill", `url(#${gradient(icon)})`);
+    });
+
+    it("tells the icon from the still figure", () => {
+        const icon = render(<MascotIcon size={22} />).container;
+        const figure = render(<Mascot size={64} active={false} />).container;
+        expect(gradient(figure)).toMatch(/^mascot-figure-./);
+        expect(gradient(figure)).not.toBe(gradient(icon));
+        expect(figure.querySelector("path")).toHaveAttribute("fill", `url(#${gradient(figure)})`);
     });
 });
 

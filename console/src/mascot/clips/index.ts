@@ -42,6 +42,7 @@ const DATES: Shelf = () => import("./more/dates");
 const WARM_ORDER: readonly MascotState[] = [
     "thinking",
     "writing",
+    "searching",
     "listening",
     "done",
     "error",
