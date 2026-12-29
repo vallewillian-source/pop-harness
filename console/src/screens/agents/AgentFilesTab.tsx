@@ -1,35 +1,65 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
     IconUpload,
     SofaBanner,
     SofaButton,
     SofaConfirmDialog,
+    SofaModal,
 } from "@sofacoding/sofa-ui";
 import { ApiError, requestBytes } from "../../api/client";
 import {
-    deleteFile,
-    listFiles,
-    type LibraryFile,
-} from "../../api/files";
+    deleteDocument,
+    documentInUseFlows,
+    type DocumentUsage,
+} from "../../api/documentFields";
+import { listFiles, type LibraryFile } from "../../api/files";
 import { useI18n } from "../../i18n";
+import { useSession } from "../../session/Session";
 import { useAgentWorkspace } from "../../components/agents/agentData";
 import { FilesTable } from "../../components/agents/files/FilesTable";
 import { UploadFileDialog } from "../../components/agents/files/UploadFileDialog";
+import { DocumentFieldsModal } from "../../components/documents/DocumentFieldsModal";
 import "../../styles/agent-files.css";
 
 type Notice = { tone: "success" | "danger"; title: string; body?: string };
 
+type BlockedDelete = {
+    file: LibraryFile;
+    flows: DocumentUsage[];
+};
+
 export function AgentFilesTab() {
     const { orgId, agentId, files, replaceFiles } = useAgentWorkspace();
+    const { canWrite } = useSession();
     const { translate: t } = useI18n();
 
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [uploadOpen, setUploadOpen] = useState(false);
     const [deleteTarget, setDeleteTarget] = useState<LibraryFile | null>(null);
+    const [deleteBlocked, setDeleteBlocked] = useState<BlockedDelete | null>(null);
     const [deleting, setDeleting] = useState(false);
     const [downloadingId, setDownloadingId] = useState<string | null>(null);
+    const [documentFile, setDocumentFile] = useState<LibraryFile | null>(null);
     const [notice, setNotice] = useState<Notice | null>(null);
+    const documentTriggerRef = useRef<HTMLElement | null>(null);
+    const pendingFocusIdRef = useRef<string | null>(null);
+
+    useEffect(() => {
+        if (documentFile !== null) return;
+        const pendingId = pendingFocusIdRef.current;
+        pendingFocusIdRef.current = null;
+        let target: HTMLElement | null = null;
+        if (pendingId !== null) {
+            target =
+                Array.from(document.querySelectorAll<HTMLElement>("[data-document-fields]")).find(
+                    (element) => element.dataset.documentFields === pendingId,
+                ) ?? null;
+        }
+        if (target === null) target = documentTriggerRef.current;
+        documentTriggerRef.current = null;
+        if (target !== null && target.isConnected) target.focus();
+    }, [documentFile]);
 
     const describe = (failure: unknown): string => {
         if (failure instanceof ApiError) {
@@ -80,17 +110,30 @@ export function AgentFilesTab() {
         }
     };
 
+    const openDocumentFields = (file: LibraryFile) => {
+        documentTriggerRef.current =
+            document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        pendingFocusIdRef.current = file.id;
+        setDocumentFile(file);
+    };
+
     const remove = async () => {
-        if (deleteTarget === null) return;
+        const target = deleteTarget;
+        if (target === null) return;
         setDeleting(true);
         setNotice(null);
         try {
-            await deleteFile(orgId, agentId, deleteTarget.id);
-            replaceFiles(files.filter((file) => file.id !== deleteTarget.id));
+            await deleteDocument(orgId, agentId, target.id);
+            replaceFiles(files.filter((file) => file.id !== target.id));
             setDeleteTarget(null);
             setNotice({ tone: "success", title: t("agentFilesTab.deletedNotice") });
         } catch (failure) {
+            const flows = documentInUseFlows(failure);
             setDeleteTarget(null);
+            if (flows !== null) {
+                setDeleteBlocked({ file: target, flows });
+                return;
+            }
             setNotice({
                 tone: "danger",
                 title: t("agentFilesTab.deleteFailed", { message: describe(failure) }),
@@ -139,6 +182,7 @@ export function AgentFilesTab() {
                 onUpload={() => setUploadOpen(true)}
                 onDelete={setDeleteTarget}
                 onDownload={(file) => void download(file)}
+                onDocumentFields={openDocumentFields}
             />
 
             <UploadFileDialog
@@ -168,6 +212,51 @@ export function AgentFilesTab() {
                 loading={deleting}
                 onConfirm={() => void remove()}
             />
+
+            <SofaModal
+                open={deleteBlocked !== null}
+                onOpenChange={(next) => {
+                    if (!next) setDeleteBlocked(null);
+                }}
+                title={t("agentFilesTab.documentDeleteBlockedTitle")}
+                description={deleteBlocked?.file.name}
+                closeLabel={t("agentFilesTab.documentDeleteBlockedClose")}
+                size="md"
+                id="poph-files-delete-blocked"
+                className="poph-files__blocked-modal"
+                footer={
+                    <SofaButton variant="secondary" onClick={() => setDeleteBlocked(null)}>
+                        {t("agentFilesTab.documentDeleteBlockedClose")}
+                    </SofaButton>
+                }
+            >
+                <div className="poph-files__blocked">
+                    <p className="poph-files__blocked-body">
+                        {t("agentFilesTab.documentDeleteBlockedBody")}
+                    </p>
+                    <ul
+                        className="poph-files__blocked-flows"
+                        aria-label={t("agentFilesTab.documentDeleteBlockedFlowsLabel")}
+                    >
+                        {deleteBlocked?.flows.map((flow) => (
+                            <li key={flow.flow_id} className="poph-files__blocked-flow">
+                                {flow.name}
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+            </SofaModal>
+
+            {documentFile !== null ? (
+                <DocumentFieldsModal
+                    open
+                    orgId={orgId}
+                    agentId={agentId}
+                    file={documentFile}
+                    readOnly={!canWrite}
+                    onClose={() => setDocumentFile(null)}
+                />
+            ) : null}
         </div>
     );
 }

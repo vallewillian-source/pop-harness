@@ -2,6 +2,7 @@ import {
     IconFile,
     IconPencil,
     IconPlus,
+    IconSliders,
     IconTrash,
     SofaButton,
     SofaCard,
@@ -25,7 +26,12 @@ export type FilesTableProps = {
     onUpload: () => void;
     onDelete: (file: LibraryFile) => void;
     onDownload: (file: LibraryFile) => void;
+    onDocumentFields?: (file: LibraryFile) => void;
 };
+
+function isPdf(mime: string): boolean {
+    return mime.split(";")[0]?.trim().toLowerCase() === "application/pdf";
+}
 
 export function FilesTable({
     files,
@@ -36,6 +42,7 @@ export function FilesTable({
     onUpload,
     onDelete,
     onDownload,
+    onDocumentFields,
 }: FilesTableProps) {
     const { translate: t } = useI18n();
     const { advanced } = useConsoleMode();
@@ -165,6 +172,22 @@ export function FilesTable({
                                 </td>
                                 <td>
                                     <div className="poph-files__actions">
+                                        {isPdf(file.mime) && onDocumentFields !== undefined ? (
+                                            <SofaIconButton
+                                                label={t("agentFilesTab.documentFieldsLabel", {
+                                                    name: file.name,
+                                                })}
+                                                size={32}
+                                                className="poph-files__icon-document"
+                                                title={t("agentFilesTab.documentFieldsLabel", {
+                                                    name: file.name,
+                                                })}
+                                                data-document-fields={file.id}
+                                                onClick={() => onDocumentFields(file)}
+                                            >
+                                                <IconSliders size={15} aria-hidden="true" />
+                                            </SofaIconButton>
+                                        ) : null}
                                         <SofaIconButton
                                             label={editExplanation}
                                             size={32}

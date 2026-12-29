@@ -1,19 +1,22 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useState } from "react";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { ConsoleModeProvider } from "../../components/shell/mode";
+import { SessionProvider } from "../../session/Session";
 import {
     AgentWorkspaceProvider,
     type AgentWorkspaceValue,
 } from "../../components/agents/agentData";
 import { setLocale } from "../../i18n";
+import { ApiError } from "../../api/client";
 import type { LibraryFile } from "../../api/files";
 import { AgentFilesTab } from "./AgentFilesTab";
 
 const ORG = "org_1";
 const AGENT = "ag_1";
+const SESSION_KEY = "poph-console.sessao";
 
 function file(partial: Partial<LibraryFile> & { id: string; name: string }): LibraryFile {
     return {
@@ -29,7 +32,7 @@ function file(partial: Partial<LibraryFile> & { id: string; name: string }): Lib
 }
 
 const mocks = vi.hoisted(() => ({
-    deleteFile: vi.fn(async (_org: string, _agent: string, _id: string) => undefined),
+    deleteDocument: vi.fn(async (_org: string, _agent: string, _id: string) => undefined),
 }));
 
 vi.mock("../../api/files", async (importOriginal) => {
@@ -37,9 +40,54 @@ vi.mock("../../api/files", async (importOriginal) => {
     return {
         ...actual,
         listFiles: vi.fn(async () => []),
-        deleteFile: mocks.deleteFile,
     };
 });
+
+vi.mock("../../api/documentFields", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("../../api/documentFields")>();
+    return {
+        ...actual,
+        deleteDocument: mocks.deleteDocument,
+    };
+});
+
+vi.mock("../../components/documents/DocumentFieldsModal", () => ({
+    DocumentFieldsModal: ({
+        open,
+        file: target,
+        readOnly,
+        onClose,
+    }: {
+        open: boolean;
+        file: { id: string; name: string } | null;
+        readOnly?: boolean;
+        onClose: () => void;
+    }) =>
+        open && target !== null ? (
+            <div role="dialog" aria-label="Variable data">
+                <span>{target.name}</span>
+                <span>{readOnly ? "Read only" : "Editable"}</span>
+                <button type="button" onClick={onClose}>
+                    Close variable data
+                </button>
+            </div>
+        ) : null,
+}));
+
+function prepareSession(level: "admin" | "read"): void {
+    window.sessionStorage.setItem(
+        SESSION_KEY,
+        JSON.stringify({
+            token: "pophg_test",
+            scope: "global",
+            orgs: [{ id: ORG, name: "Example" }],
+            kind: "token",
+            role: null,
+            level,
+            user: null,
+        }),
+    );
+}
 
 function workspace(
     files: LibraryFile[],
@@ -93,20 +141,26 @@ function Harness({ initial }: { initial: LibraryFile[] }) {
     );
 }
 
-function build(initial: LibraryFile[]) {
+function build(initial: LibraryFile[], level: "admin" | "read" = "admin") {
+    prepareSession(level);
     return render(
-        <MemoryRouter initialEntries={[`/orgs/${ORG}/agents/${AGENT}/files`]}>
-            <ConsoleModeProvider>
-                <Harness initial={initial} />
-            </ConsoleModeProvider>
-        </MemoryRouter>,
+        <SessionProvider>
+            <MemoryRouter initialEntries={[`/orgs/${ORG}/agents/${AGENT}/files`]}>
+                <ConsoleModeProvider>
+                    <Harness initial={initial} />
+                </ConsoleModeProvider>
+            </MemoryRouter>
+        </SessionProvider>,
     );
 }
 
 describe("AgentFilesTab", () => {
     beforeEach(() => {
+        window.sessionStorage.clear();
+        window.localStorage.clear();
         setLocale("en-US");
-        mocks.deleteFile.mockClear();
+        mocks.deleteDocument.mockReset();
+        mocks.deleteDocument.mockResolvedValue(undefined);
     });
 
     it("shows the banner, the table and the file size", () => {
@@ -132,6 +186,46 @@ describe("AgentFilesTab", () => {
         ).toBe(true);
     });
 
+    it("shows the variable data action only for PDF files", () => {
+        build([
+            file({ id: "arq_pdf", name: "proposal.pdf" }),
+            file({ id: "arq_png", name: "photo.png", mime: "image/png" }),
+        ]);
+        expect(
+            screen.getByRole("button", { name: "Variable data for proposal.pdf" }),
+        ).toBeDefined();
+        expect(
+            screen.queryByRole("button", { name: "Variable data for photo.png" }),
+        ).toBeNull();
+    });
+
+    it("opens variable data in edit mode for writers and returns focus to the row", async () => {
+        const user = userEvent.setup();
+        build([file({ id: "arq_1", name: "proposal.pdf" })], "admin");
+        const trigger = screen.getByRole("button", { name: "Variable data for proposal.pdf" });
+        await user.click(trigger);
+
+        const dialog = screen.getByRole("dialog", { name: "Variable data" });
+        expect(within(dialog).getByText("proposal.pdf")).toBeDefined();
+        expect(within(dialog).getByText("Editable")).toBeDefined();
+
+        await user.click(within(dialog).getByRole("button", { name: "Close variable data" }));
+        await waitFor(() => {
+            expect(screen.queryByRole("dialog", { name: "Variable data" })).toBeNull();
+        });
+        await waitFor(() => {
+            expect(trigger).toHaveFocus();
+        });
+    });
+
+    it("opens variable data in read-only mode for readers", async () => {
+        const user = userEvent.setup();
+        build([file({ id: "arq_1", name: "proposal.pdf" })], "read");
+        await user.click(screen.getByRole("button", { name: "Variable data for proposal.pdf" }));
+        const dialog = screen.getByRole("dialog", { name: "Variable data" });
+        expect(within(dialog).getByText("Read only")).toBeDefined();
+    });
+
     it("deletes the file after confirmation", async () => {
         const user = userEvent.setup();
         build([file({ id: "arq_1", name: "preparo-jejum.pdf" })]);
@@ -141,12 +235,31 @@ describe("AgentFilesTab", () => {
         });
         await user.click(screen.getByRole("button", { name: "Delete file" }));
         await waitFor(() => {
-            expect(mocks.deleteFile).toHaveBeenCalledWith(ORG, AGENT, "arq_1");
+            expect(mocks.deleteDocument).toHaveBeenCalledWith(ORG, AGENT, "arq_1");
         });
         await waitFor(() => {
             expect(screen.queryByText("preparo-jejum.pdf")).toBeNull();
         });
         expect(screen.getByText("File deleted.")).toBeDefined();
+    });
+
+    it("blocks deletion and lists the flows using the document", async () => {
+        mocks.deleteDocument.mockRejectedValueOnce(
+            new ApiError(409, "document_in_use", "this document is used by an active flow or execution", {
+                flows: [{ flow_id: "flow_1", name: "Proposal follow-up" }],
+            }),
+        );
+        const user = userEvent.setup();
+        build([file({ id: "arq_1", name: "proposal.pdf" })]);
+        await user.click(screen.getByRole("button", { name: "Delete proposal.pdf" }));
+        await waitFor(() => {
+            expect(screen.getByText("Delete this file?")).toBeDefined();
+        });
+        await user.click(screen.getByRole("button", { name: "Delete file" }));
+        const dialog = await screen.findByRole("dialog", { name: "This document is in use" });
+        expect(within(dialog).getByText("Proposal follow-up")).toBeDefined();
+        expect(screen.getAllByText("proposal.pdf").length).toBeGreaterThan(0);
+        expect(screen.queryByText("File deleted.")).toBeNull();
     });
 
     it("shows the empty state when there are no files", () => {
