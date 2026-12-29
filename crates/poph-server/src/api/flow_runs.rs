@@ -541,11 +541,7 @@ fn document_modes(
     {
         return modes;
     }
-    let Ok(messages) = state
-        .store
-        .messages()
-        .last_set(org, conversation_id, 1000)
-    else {
+    let Ok(messages) = state.store.messages().last_set(org, conversation_id, 1000) else {
         return modes;
     };
     let mut by_external: BTreeMap<String, &'static str> = BTreeMap::new();
@@ -658,7 +654,10 @@ fn project_events(
             visited.decisions.push(decision.clone());
         }
         if event.kind == RecordEventKind::EffectCreated
-            && let Some(component) = entry.effect.as_ref().and_then(|effect| effect.component.as_ref())
+            && let Some(component) = entry
+                .effect
+                .as_ref()
+                .and_then(|effect| effect.component.as_ref())
             && !visited.components.contains(component)
         {
             visited.components.push(component.clone());
@@ -1190,7 +1189,10 @@ send_document(
         for (key, kind) in [
             ("component:send_proposal:0123", "send_document"),
             ("component:unknown:0123456789abcdef", "send_document"),
-            ("component:send_proposal:0123456789abcdef", "message_to_customer"),
+            (
+                "component:send_proposal:0123456789abcdef",
+                "message_to_customer",
+            ),
         ] {
             let projected = project_event(
                 &event(
@@ -1241,21 +1243,22 @@ send_document(
             "no_file_output"
         );
         assert_eq!(
-            reason_code("the document link cannot be sent: configure `[documents] public_base_url`"),
+            reason_code(
+                "the document link cannot be sent: configure `[documents] public_base_url`"
+            ),
             "no_public_base_url"
         );
-        assert_eq!(reason_code("effect delivery attempts exhausted"), "attempts_exhausted");
+        assert_eq!(
+            reason_code("effect delivery attempts exhausted"),
+            "attempts_exhausted"
+        );
         assert_eq!(reason_code("something else entirely"), "delivery_failed");
     }
 
     #[test]
     fn pending_document_effect_has_component_without_mode_or_reason() {
         let graph = document_graph();
-        let outcome = effect_json(
-            &document_effect(EffectState::Pending, None),
-            &graph,
-            None,
-        );
+        let outcome = effect_json(&document_effect(EffectState::Pending, None), &graph, None);
         let value = serde_json::to_value(&outcome).expect("json");
         let object = value.as_object().expect("object");
         assert!(!object.contains_key("reason"));

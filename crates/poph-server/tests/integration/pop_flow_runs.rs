@@ -936,9 +936,15 @@ async fn run_detail_pins_the_exact_revision_and_redacts_freeform_fields() {
         }
         assert!(object.get("payload").is_none());
         assert!(object.get("last_error").is_none());
-        assert!(object.get("component").is_none(), "legacy effect gained a component");
+        assert!(
+            object.get("component").is_none(),
+            "legacy effect gained a component"
+        );
         assert!(object.get("mode").is_none(), "legacy effect gained a mode");
-        assert!(object.get("reason").is_none(), "legacy effect gained a reason");
+        assert!(
+            object.get("reason").is_none(),
+            "legacy effect gained a reason"
+        );
     }
 
     let events = body["events"]["items"].as_array().expect("events");
@@ -1725,7 +1731,10 @@ async fn document_run_exposes_component_mode_and_closed_reason() {
         "does not fit in the fields",
         "peer-doc",
     ] {
-        assert!(!text.contains(marker), "document detail leaked `{marker}`: {text}");
+        assert!(
+            !text.contains(marker),
+            "document detail leaked `{marker}`: {text}"
+        );
     }
     assert_eq!(body["visited"]["components"], json!(["send_proposal"]));
 
@@ -1743,11 +1752,17 @@ async fn document_run_exposes_component_mode_and_closed_reason() {
     assert_eq!(file["kind"], "send_document");
     assert_eq!(file["component"], "send_proposal");
     assert_eq!(file["mode"], "file");
-    assert!(file.get("reason").is_none(), "sent file effect gained a reason");
+    assert!(
+        file.get("reason").is_none(),
+        "sent file effect gained a reason"
+    );
     let link = by_id(&effect_ids[1]);
     assert_eq!(link["component"], "send_proposal");
     assert_eq!(link["mode"], "link");
-    assert!(link.get("reason").is_none(), "sent link effect gained a reason");
+    assert!(
+        link.get("reason").is_none(),
+        "sent link effect gained a reason"
+    );
     let failed = by_id(&effect_ids[2]);
     assert_eq!(failed["component"], "send_proposal");
     assert_eq!(failed["reason"], "text_does_not_fit");

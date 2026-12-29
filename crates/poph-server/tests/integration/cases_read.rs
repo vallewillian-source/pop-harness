@@ -883,7 +883,9 @@ async fn document_effect_payload_stays_out_of_case_history() {
         .expect("opens the execution with a document effect");
     assert_eq!(stored.execution.case_id, case);
 
-    let (status, detail) = c.get(&format!("/admin/v1/orgs/{org}/cases/{case}"), &token).await;
+    let (status, detail) = c
+        .get(&format!("/admin/v1/orgs/{org}/cases/{case}"), &token)
+        .await;
     assert_eq!(status, StatusCode::OK, "detail: {detail}");
     assert!(
         !detail.to_string().contains("CUSTOMER-DOC-VALUE"),
@@ -891,10 +893,7 @@ async fn document_effect_payload_stays_out_of_case_history() {
     );
 
     let (status, events) = c
-        .get(
-            &format!("/admin/v1/orgs/{org}/cases/{case}/events"),
-            &token,
-        )
+        .get(&format!("/admin/v1/orgs/{org}/cases/{case}/events"), &token)
         .await;
     assert_eq!(status, StatusCode::OK, "events: {events}");
     assert!(

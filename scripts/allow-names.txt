@@ -426,7 +426,9 @@ name	code_hash	published column: code_hash
 name	column	published json field: column
 name	command	published plugin protocol: command
 name	completed_at	published column: completed_at
+name	component	published json field: component
 name	component_id	published column: component_id
+name	components	published json field: components
 name	concurrency	published toml key: concurrency
 name	conditions	published column: conditions
 name	config	published route: config
@@ -1119,6 +1121,7 @@ name	min	flow language word, frozen by P6
 name	min_minutes	published json field: min_minutes
 name	mine	published json field: mine
 name	missing	published json field: missing
+name	mode	published json field: mode
 name	model	published column: model
 name	model_failure_attempts	published toml key: model_failure_attempts
 name	model_failure_delay_ms	published toml key: model_failure_delay_ms
