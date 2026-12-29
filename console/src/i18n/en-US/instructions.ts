@@ -83,6 +83,15 @@ export const instructions: Record<keyof typeof ptBRInstructions, string> = {
     toolCartSummaryDescription: "Shows the quote total, computed by the server.",
     toolCartClear: "Cart: clear",
     toolCartClearDescription: "Empties the quote in progress.",
+    toolStartFlow: "Start service flow",
+    toolStartFlowDescription:
+        "Starts a service flow released to the assistant when the customer asks for it.",
+    toolRunFlowAction: "Run flow action",
+    toolRunFlowActionDescription:
+        "Records the customer's answers and advances the current step of the flow in progress.",
+    toolAbandonFlow: "Abandon flow",
+    toolAbandonFlowDescription:
+        "Ends the flow in progress when the conversation changes subject or the customer gives up.",
     validationNameRequired: "enter the assistant name",
     validationPrinciplesRequired: "fill in the rule of every principle or remove the empty ones",
     loadErrorTitle: "Could not load the instructions",

@@ -80,6 +80,14 @@ export const instructions = {
     toolCartSummaryDescription: "Mostra o total do orçamento, calculado pelo servidor.",
     toolCartClear: "Carrinho: limpar",
     toolCartClearDescription: "Esvazia o orçamento em andamento.",
+    toolStartFlow: "Iniciar fluxo de atendimento",
+    toolStartFlowDescription: "Inicia um fluxo de atendimento liberado para o assistente quando o cliente pede.",
+    toolRunFlowAction: "Executar ação do fluxo",
+    toolRunFlowActionDescription:
+        "Registra as respostas do cliente e avança a etapa atual do fluxo em andamento.",
+    toolAbandonFlow: "Abandonar fluxo",
+    toolAbandonFlowDescription:
+        "Encerra o fluxo em andamento quando o atendimento muda de assunto ou o cliente desiste.",
     validationNameRequired: "informe o nome do assistente",
     validationPrinciplesRequired:
         "preencha a regra de todos os princípios ou remova os que ficaram vazios",

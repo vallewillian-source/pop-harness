@@ -129,6 +129,21 @@ export const TOOLS: { name: string; labelKey: TranslationKey; descriptionKey: Tr
         labelKey: "instructions.toolCartClear",
         descriptionKey: "instructions.toolCartClearDescription",
     },
+    {
+        name: "fluxo_iniciar",
+        labelKey: "instructions.toolStartFlow",
+        descriptionKey: "instructions.toolStartFlowDescription",
+    },
+    {
+        name: "fluxo_executar_acao",
+        labelKey: "instructions.toolRunFlowAction",
+        descriptionKey: "instructions.toolRunFlowActionDescription",
+    },
+    {
+        name: "fluxo_abandonar",
+        labelKey: "instructions.toolAbandonFlow",
+        descriptionKey: "instructions.toolAbandonFlowDescription",
+    },
 ];
 
 export const TOOL_NAMES = TOOLS.map((tool) => tool.name);
