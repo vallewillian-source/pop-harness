@@ -66,6 +66,7 @@ export function DocumentFieldsModal({
     const [saveState, setSaveState] = useState<FieldsSaveState>("idle");
     const [saveError, setSaveError] = useState<string | null>(null);
     const [previewOpen, setPreviewOpen] = useState(false);
+    const [previewFields, setPreviewFields] = useState<DocumentField[] | null>(null);
     const [loadTick, setLoadTick] = useState(0);
     const loadRef = useRef(0);
     const saveRef = useRef(0);
@@ -98,6 +99,7 @@ export function DocumentFieldsModal({
             setSaveState("idle");
             setSaveError(null);
             setPreviewOpen(false);
+            setPreviewFields(null);
             retryRef.current = null;
             return;
         }
@@ -110,6 +112,7 @@ export function DocumentFieldsModal({
         setSaveState("idle");
         setSaveError(null);
         setPreviewOpen(false);
+        setPreviewFields(null);
         retryRef.current = null;
         (async () => {
             try {
@@ -146,6 +149,7 @@ export function DocumentFieldsModal({
             if (loadRef.current !== token) return;
             setData(next);
             if (next.status !== "ready") setContent(null);
+            setPreviewFields(null);
             setSaveState("idle");
             setSaveError(null);
         } catch (failure) {
@@ -171,6 +175,7 @@ export function DocumentFieldsModal({
             );
             if (saveRef.current !== token) return;
             setData(saved);
+            setPreviewFields(null);
             setSaveState("saved");
             setSaveError(null);
             retryRef.current = null;
@@ -246,7 +251,10 @@ export function DocumentFieldsModal({
                     const action = retryRef.current;
                     action?.();
                 }}
-                onPreview={() => setPreviewOpen(true)}
+                onPreview={(fields) => {
+                    setPreviewFields(fields);
+                    setPreviewOpen(true);
+                }}
                 onClose={onClose}
             />
             {previewOpen && record !== null && ready ? (
@@ -255,9 +263,12 @@ export function DocumentFieldsModal({
                     orgId={orgId}
                     agentId={agentId}
                     file={file}
-                    fields={record.fields}
+                    fields={previewFields ?? record.fields}
                     pages={record.pages}
-                    onClose={() => setPreviewOpen(false)}
+                    onClose={() => {
+                        setPreviewOpen(false);
+                        setPreviewFields(null);
+                    }}
                 />
             ) : null}
         </>

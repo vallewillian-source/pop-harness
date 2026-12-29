@@ -29,6 +29,14 @@
 
 .poph-doc-fields {
     --poph-doc-page-accent: #6e4806;
+    --poph-doc-field-fill: color-mix(in srgb, var(--poph-doc-page-accent) 10%, transparent);
+    --poph-doc-field-fill-selected: color-mix(
+        in srgb,
+        var(--poph-doc-page-accent) 18%,
+        transparent
+    );
+    --poph-doc-field-label-bg: var(--poph-doc-page-accent);
+    --poph-doc-field-label-ink: #ffffff;
     --poph-doc-handle-size: 32px;
     display: flex;
     flex: 1 1 auto;
@@ -385,7 +393,7 @@
     z-index: 5;
     border: 2px dashed var(--poph-doc-page-accent);
     border-radius: 2px;
-    background: var(--pop-accent-soft);
+    background: var(--poph-doc-field-fill);
     pointer-events: none;
 }
 
@@ -393,9 +401,8 @@
     position: absolute;
     z-index: 1;
     border-radius: 2px;
-    background: var(--pop-accent-soft);
+    background: var(--poph-doc-field-fill);
     box-shadow: inset 0 0 0 2px var(--poph-doc-page-accent);
-    color: var(--pop-warn-text);
     cursor: move;
     outline-offset: 2px;
     touch-action: none;
@@ -404,9 +411,10 @@
 
 .poph-doc-fields__field--selected {
     z-index: 2;
+    background: var(--poph-doc-field-fill-selected);
     box-shadow:
         inset 0 0 0 2px var(--poph-doc-page-accent),
-        0 0 0 1px var(--poph-doc-page-accent);
+        0 0 0 2px color-mix(in srgb, var(--poph-doc-page-accent) 40%, transparent);
 }
 
 .poph-doc-fields .poph-doc-fields__field:focus-visible {
@@ -415,18 +423,30 @@
 }
 
 .poph-doc-fields__field-label {
-    display: flex;
-    align-items: center;
-    width: 100%;
-    height: 100%;
-    padding: 0 4px;
-    overflow: hidden;
-    color: var(--pop-warn-text);
+    position: absolute;
+    top: auto;
+    bottom: calc(100% + 3px);
+    left: 0;
+    display: block;
+    width: max-content;
+    max-width: 220px;
+    height: auto;
+    padding: 1px 5px;
+    border-radius: 3px;
+    background: var(--poph-doc-field-label-bg);
+    color: var(--poph-doc-field-label-ink);
     font-size: 11px;
-    line-height: 1.2;
+    font-weight: 600;
+    line-height: 1.3;
+    overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     pointer-events: none;
+}
+
+.poph-doc-fields__field--label-below .poph-doc-fields__field-label {
+    top: calc(100% + 3px);
+    bottom: auto;
 }
 
 .poph-doc-fields__handle {

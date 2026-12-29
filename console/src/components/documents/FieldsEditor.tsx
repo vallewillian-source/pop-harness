@@ -48,6 +48,7 @@ import {
     fieldRect,
     fieldsReducer,
     pageSizeFor,
+    prepareFieldsForSave,
     type DocumentField,
     type FieldLabelError,
     type FieldType,
@@ -85,7 +86,7 @@ export type FieldsEditorProps = {
     onSave?: (request: FieldsSaveRequest) => void;
     onReload?: () => void;
     onRetry?: () => void;
-    onPreview?: () => void;
+    onPreview?: (fields: DocumentField[]) => void;
     onClose?: () => void;
 };
 
@@ -641,10 +642,10 @@ export function FieldsEditor({
         if (page === null) return;
         if (stateRef.current.fields.length >= MAX_FIELDS) return;
         const label = nextDefaultLabel();
-        const key = fieldKeyFromLabel(
-            label,
-            stateRef.current.fields.map((field) => field.key),
-        );
+        const key = fieldKeyFromLabel(label, [
+            ...stateRef.current.fields.map((field) => field.key),
+            ...stateRef.current.persistedKeys,
+        ]);
         dispatch({
             type: "create",
             field: { label, type, page: pageNumber, rect: clampFractionRect(rect, MIN_FIELD_SIZE[type], page) },
@@ -797,6 +798,19 @@ export function FieldsEditor({
         );
     }
 
+    function currentFields(): DocumentField[] {
+        return state.fields.map((field) => ({
+            ...field,
+            label: displayLabelFor(field, labelDrafts),
+        }));
+    }
+
+    function handlePreview() {
+        if (readOnly || loading || isUnsupported || locked) return;
+        const prepared = prepareFieldsForSave(currentFields(), state.persistedKeys);
+        onPreview?.(prepared.fields);
+    }
+
     function handleSave() {
         if (
             readOnly ||
@@ -816,11 +830,23 @@ export function FieldsEditor({
             requestNameFocus(firstError.key);
             return;
         }
-        const fields = state.fields.map((field) => ({
-            ...field,
-            label: displayLabelFor(field, labelDrafts),
-        }));
-        onSave({ fields, version });
+        const prepared = prepareFieldsForSave(currentFields(), state.persistedKeys);
+        onSave({ fields: prepared.fields, version });
+        dispatch({ type: "persist", mapping: prepared.mapping });
+        setLabelDrafts((drafts) => {
+            let changed = false;
+            const next: Record<string, string> = {};
+            for (const [key, value] of Object.entries(drafts)) {
+                const target = prepared.mapping[key] ?? key;
+                if (target !== key) changed = true;
+                next[target] = value;
+            }
+            return changed ? next : drafts;
+        });
+        const pendingKey = pendingFocusKeyRef.current;
+        if (pendingKey !== null) {
+            pendingFocusKeyRef.current = prepared.mapping[pendingKey] ?? pendingKey;
+        }
     }
 
     function handleRetry() {
@@ -1329,7 +1355,7 @@ export function FieldsEditor({
                                     variant="subtle"
                                     size="sm"
                                     disabled={!canPreview}
-                                    onClick={() => onPreview?.()}
+                                    onClick={handlePreview}
                                 >
                                     {t("documentFields.preview")}
                                 </SofaButton>

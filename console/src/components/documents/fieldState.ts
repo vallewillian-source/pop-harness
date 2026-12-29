@@ -31,6 +31,7 @@ export type FieldLabelError = "empty" | "too_long" | "duplicate";
 export type FieldsState = {
   pages: PageInfo[];
   fields: DocumentField[];
+  persistedKeys: string[];
   selectedKey: string | null;
   past: DocumentField[][];
   future: DocumentField[][];
@@ -53,6 +54,7 @@ export type FieldsAction =
   | { type: "rename"; key: string; label: string }
   | { type: "changeType"; key: string; fieldType: FieldType }
   | { type: "delete"; key: string }
+  | { type: "persist"; mapping: Record<string, string> }
   | { type: "undo" }
   | { type: "redo" };
 
@@ -97,6 +99,29 @@ export function fieldKeyFromLabel(label: string, existingKeys: Iterable<string> 
   return candidate;
 }
 
+export function prepareFieldsForSave(
+  fields: readonly DocumentField[],
+  persistedKeys: Iterable<string>,
+): { fields: DocumentField[]; mapping: Record<string, string> } {
+  const persisted = new Set(persistedKeys);
+  const taken = new Set<string>();
+  for (const field of fields) {
+    if (persisted.has(field.key)) taken.add(field.key);
+  }
+  const mapping: Record<string, string> = {};
+  const prepared = fields.map((field) => {
+    if (persisted.has(field.key)) {
+      mapping[field.key] = field.key;
+      return field;
+    }
+    const key = fieldKeyFromLabel(field.label, taken);
+    taken.add(key);
+    mapping[field.key] = key;
+    return key === field.key ? field : { ...field, key };
+  });
+  return { fields: prepared, mapping };
+}
+
 export function labelError(
   fields: readonly DocumentField[],
   label: string,
@@ -135,6 +160,7 @@ export function createFieldsState(
   return {
     pages: [...pages],
     fields: [...fields],
+    persistedKeys: fields.map((field) => field.key),
     selectedKey: null,
     past: [],
     future: [],
@@ -178,10 +204,10 @@ export function fieldsReducer(state: FieldsState, action: FieldsAction): FieldsS
       if (pageInfo === null) return state;
       const label = action.field.label.trim();
       if (labelError(state.fields, label) !== null) return state;
-      const key = fieldKeyFromLabel(
-        label,
-        state.fields.map((field) => field.key),
-      );
+      const key = fieldKeyFromLabel(label, [
+        ...state.fields.map((field) => field.key),
+        ...state.persistedKeys,
+      ]);
       const rect = clampFractionRect(
         action.field.rect,
         MIN_FIELD_SIZE[action.field.type],
@@ -278,6 +304,24 @@ export function fieldsReducer(state: FieldsState, action: FieldsAction): FieldsS
       const fields = state.fields.filter((field) => field.key !== action.key);
       const next = commit(state, fields);
       return state.selectedKey === action.key ? { ...next, selectedKey: null } : next;
+    }
+    case "persist": {
+      const mapping = action.mapping;
+      const remap = (field: DocumentField): DocumentField => {
+        const key = mapping[field.key] ?? field.key;
+        return key === field.key ? field : { ...field, key };
+      };
+      const fields = state.fields.map(remap);
+      const past = state.past.map((snapshot) => snapshot.map(remap));
+      const future = state.future.map((snapshot) => snapshot.map(remap));
+      const selectedKey =
+        state.selectedKey === null
+          ? null
+          : (mapping[state.selectedKey] ?? state.selectedKey);
+      const persistedKeys = Array.from(
+        new Set([...state.persistedKeys, ...fields.map((field) => field.key)]),
+      );
+      return { ...state, fields, persistedKeys, selectedKey, past, future };
     }
     case "undo": {
       const previous = state.past[state.past.length - 1];

@@ -140,6 +140,7 @@ describe("document fields client", () => {
         const call = server.callsFor("POST", `${FIELDS_PATH}/preview`)[0];
         expect(call?.headers["content-type"]).toBe("application/json");
         expect(call?.body).toEqual({ fields: [FIELD], values: { name: "Ada" } });
+        expect(server.callsFor("PUT", FIELDS_PATH)).toHaveLength(0);
         expect(new TextDecoder().decode(bytes)).toBe("%PDF-1.4 preview");
     });
 
