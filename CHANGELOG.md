@@ -10,6 +10,11 @@ change; it is always marked **Breaking** in the notes.
 
 ### Added
 
+- **The assistant has a face.** In the Console it is now an animated mascot that shows what it is
+  doing: waiting, listening, thinking, writing, using the screen, asking for approval, done or in
+  trouble. It stands still when the system asks for reduced motion and stops drawing while the tab is
+  hidden. The Console menu and the app use the same figure as a still icon. How to add an animation is
+  in [`console/src/mascot/README.md`](console/src/mascot/README.md).
 - **Message replies (quoting) end to end.** A message can quote one earlier message of the same
   conversation, in customer chats (WhatsApp through Evolution, both directions), on the personal
   line and in internal chats. The quoted summary is stored in the new `message_replies` table
