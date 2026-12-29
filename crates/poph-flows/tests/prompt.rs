@@ -1,6 +1,9 @@
 use poph_flows::engine::{Context, Fields, State, execute_action, start};
-use poph_flows::ir::{Action, Destination, End, Field, Flow, Ir, Step, Trigger};
-use poph_flows::prompt::{BLOCK_CAP, render_block, stage_block};
+use poph_flows::ir::{
+    Action, Component, Destination, DocumentSource, DocumentValue, End, Field, Flow, Ir, Step,
+    Trigger,
+};
+use poph_flows::prompt::{BLOCK_CAP, document_label, render_block, stage_block};
 use poph_flows::rules::RuleEvaluator;
 use poph_types::{ActionActor, DomainError, ExecutionStatus, FieldKind};
 use serde_json::{Map, Value as Json, json};
@@ -660,6 +663,173 @@ fn action_that_closes_service_says_this_in_words() {
     assert!(text.contains(
         "- complete (Complete): does not require fields. Who runs: agent. Ends the flow with the result \"Order approved\" and the service.\n"
     ));
+}
+
+fn ir_with_send_document(component_name: &str) -> Ir {
+    let mut ir = ir_with(
+        "Proposal",
+        "collect",
+        vec![
+            step(
+                "collect",
+                "Collect",
+                Some("Ask for the name."),
+                &[ActionActor::Agent],
+                vec![field("name", "Name", FieldKind::Text, true, &[])],
+                vec![action(
+                    "next",
+                    "Next",
+                    Some(ActionActor::Agent),
+                    Destination::Component {
+                        id: "send_proposal".to_owned(),
+                    },
+                )],
+            ),
+            step(
+                "confirm",
+                "Confirm",
+                None,
+                &[ActionActor::Agent],
+                Vec::new(),
+                vec![action(
+                    "done",
+                    "Done",
+                    Some(ActionActor::Agent),
+                    Destination::End {
+                        id: "ok".to_owned(),
+                        result: Some("Proposal sent".to_owned()),
+                        ends_service: false,
+                    },
+                )],
+            ),
+        ],
+    );
+    ir.components = vec![Component::SendDocument {
+        id: "send_proposal".to_owned(),
+        name: component_name.to_owned(),
+        document: "file_proposal".to_owned(),
+        message: None,
+        values: vec![DocumentValue {
+            field: "name".to_owned(),
+            source: DocumentSource::Collected {
+                path: "collect.name".to_owned(),
+            },
+        }],
+        goes_to: ir_for_step("confirm"),
+    }];
+    ir
+}
+
+#[test]
+fn step_leading_to_send_document_explains_the_system_delivery() {
+    let ir = ir_with_send_document("Send proposal");
+    let state = state_in(&ir, "collect", json!({ "collect": { "name": "Ana" } }));
+    let text = render_block(&ir, &state);
+    assert!(
+        text.contains(
+            "The system will send the document \"Send proposal\" (send_proposal) after your reply. Do not create a link, do not paste the document content, and do not promise another delivery.\n"
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains(
+            "- next (Next): does not require fields. Who runs: the agent. Goes to component \"Send proposal\" (send_proposal), which sends the document after your reply.\n"
+        ),
+        "{text}"
+    );
+    assert!(!text.contains("not supported in this version"), "{text}");
+}
+
+#[test]
+fn step_leading_to_unnamed_send_document_uses_the_component_id() {
+    let ir = ir_with_send_document("");
+    let state = state_in(&ir, "collect", json!({}));
+    let text = render_block(&ir, &state);
+    assert_eq!(document_label(&ir, "send_proposal"), "`send_proposal`");
+    assert!(
+        text.contains(
+            "The system will send the document `send_proposal` after your reply. Do not create a link, do not paste the document content, and do not promise another delivery.\n"
+        ),
+        "{text}"
+    );
+}
+
+#[test]
+fn send_document_reached_through_a_decision_is_announced() {
+    let mut ir = ir_with_send_document("Send proposal");
+    ir.steps[0].actions[0].goes_to = Destination::Decision {
+        id: "route".to_owned(),
+    };
+    ir.decisions.push(poph_flows::ir::Decision {
+        id: "route".to_owned(),
+        condition: poph_flows::ir::Rule::Empty {
+            field: "collect.name".to_owned(),
+        },
+        then: Destination::Component {
+            id: "send_proposal".to_owned(),
+        },
+        otherwise: Destination::Step {
+            id: "confirm".to_owned(),
+        },
+    });
+    let state = state_in(&ir, "collect", json!({}));
+    let text = render_block(&ir, &state);
+    assert!(
+        text.contains(
+            "The system will send the document \"Send proposal\" (send_proposal) after your reply."
+        ),
+        "{text}"
+    );
+    assert!(text.contains("Goes to decision route"), "{text}");
+}
+
+#[test]
+fn execution_at_component_has_no_action_to_execute() {
+    let ir = ir_with_send_document("Send proposal");
+    let mut state = state_in(&ir, "collect", json!({}));
+    state.current_node = Destination::Component {
+        id: "send_proposal".to_owned(),
+    };
+    let text = render_block(&ir, &state);
+    assert!(
+        text.contains(
+            "Situation: the execution is at component \"Send proposal\" (send_proposal), which the system resolves before any action. There is no action to execute now."
+        ),
+        "{text}"
+    );
+}
+
+#[test]
+fn flow_without_component_keeps_the_exact_prompt_text() {
+    let ir = ir_golden_schedule_visit();
+    let state = state_in(
+        &ir,
+        "collect",
+        json!({ "collect": { "address": "10 Flowers Street", "period": "morning" } }),
+    );
+    let expected_json = format!(
+        r#"Flow in progress: Schedule a visit.
+{NOTICE}
+
+Current step: Collect the details (collect).
+Instruction: Ask for the address and the preferred period. One question at a time.
+
+Fields in this step:
+- address (Full address): text, required. Filled: "10 Flowers Street".
+- period (Period): option (morning, afternoon), required. Filled: "morning".
+
+Actions in this step:
+- confirm (Details complete): requires address, period. Who runs: agent. Goes to step "Confirm the visit" (confirmation).
+- withdraw (Customer gave up): does not require fields. Who runs: agent. Ends the flow with the result "Customer gave up".
+
+Flow map:
+- Collect the details (collect), current step
+- Confirm the visit (confirmation)
+"#
+    );
+    let text = render_block(&ir, &state);
+    assert_eq!(text, expected_json);
+    assert!(!text.contains("The system will send the document"));
 }
 
 #[test]

@@ -260,12 +260,9 @@ fn state_of_execution(
         .iter()
         .any(|component| component.id() == execution.current_node)
     {
-        tracing::warn!(
-            no = %execution.current_node,
-            execution = %execution.id,
-            "the flow component is not supported in this version"
-        );
-        return None;
+        poph_flows::ir::Destination::Component {
+            id: execution.current_node.clone(),
+        }
     } else {
         tracing::warn!(
             no = %execution.current_node,
@@ -762,7 +759,27 @@ mod tests {
     use poph_store::{NewAgent, NewConversation, NewFlow, NewOrg, RevisionPublication, Store};
     use poph_types::{AgentId, EventActor, FlowsConfig, OrgId};
 
-    use super::{AdjustmentsFlow, Beginning, Initiator, start};
+    use super::{AdjustmentsFlow, Beginning, Initiator, start, state_of_execution};
+
+    const SCRIPT_WITH_COMPONENT: &str = r#"flow(
+    id = "send_document",
+    name = "Send document",
+    start = "collect",
+)
+
+step(
+    id = "collect",
+    name = "Collect",
+    actions = [action("next", "Next", goes_to = "send_proposal")],
+)
+
+send_document(
+    id = "send_proposal",
+    name = "Send proposal",
+    document = "file_proposal",
+    goes_to = end("done"),
+)
+"#;
 
     const SCRIPT: &str = r#"flow(
     id = "schedule_visit",
@@ -1080,6 +1097,34 @@ step(
         assert!(
             reason.contains("does not have a published revision"),
             "{reason}"
+        );
+    }
+
+    #[test]
+    fn execution_stopped_at_component_keeps_the_component_node() {
+        let compiled = compile(SCRIPT_WITH_COMPONENT, &Limits::default());
+        let ir = compiled.ir().expect("the test flow compiles");
+        let execution = poph_store::Execution {
+            id: poph_types::ExecutionId::generate(),
+            org_id: OrgId::generate(),
+            case_id: poph_types::RecordId::generate(),
+            flow_id: poph_types::FlowId::generate(),
+            revision_id: poph_types::RevisionId::generate(),
+            status: poph_types::ExecutionStatus::Active,
+            current_node: "send_proposal".to_owned(),
+            data_json: "{}".to_owned(),
+            result: None,
+            end_reason: None,
+            started_at: 0,
+            finished_at: None,
+            version: 1,
+        };
+        let state = state_of_execution(ir, &execution, Vec::new()).expect("the component exists");
+        assert_eq!(
+            state.current_node,
+            poph_flows::ir::Destination::Component {
+                id: "send_proposal".to_owned(),
+            }
         );
     }
 

@@ -7,7 +7,7 @@ use poph_types::{
 };
 
 use crate::engine::{State, required_actors, step_data};
-use crate::ir::{Action, Destination, Field, Ir, Step};
+use crate::ir::{Action, Component, Destination, Field, Ir, Step};
 use crate::locales::FlowsText;
 use crate::rules::preenchido;
 
@@ -38,7 +38,7 @@ pub fn render_block_with_locale(ir: &Ir, state: &State, locale: PromptLocale) ->
         Destination::Decision { id } => line(&mut out, &fill(text.decision_at, &[id])),
         Destination::Component { id } => line(
             &mut out,
-            &format!("the flow component `{id}` is not supported in this version"),
+            &fill(text.component_at, &[&document_label(ir, id)]),
         ),
         Destination::End { id, result, .. } => match result {
             Some(result_text) => line(&mut out, &fill(text.end_with_result, &[id, result_text])),
@@ -90,6 +90,12 @@ fn step_section(out: &mut String, text: &FlowsText, ir: &Ir, step: &Step, state:
         if !missing.is_empty() {
             line(out, &fill(text.still_to_act, &[&missing.join(", ")]));
         }
+    }
+    for component in send_documents_of_step(ir, step) {
+        line(
+            out,
+            &fill(text.document_delivery, &[&component_label(component)]),
+        );
     }
     line(out, "");
 
@@ -198,9 +204,13 @@ fn destination_in_words(text: &FlowsText, ir: &Ir, destination: &Destination) ->
             None => fill(text.goes_step_id, &[id]),
         },
         Destination::Decision { id } => fill(text.goes_decision, &[id]),
-        Destination::Component { id } => {
-            format!("component `{id}` (not supported in this version)")
-        }
+        Destination::Component { id } => match ir.components.iter().find(|c| c.id() == id) {
+            Some(component) => fill(
+                text.goes_component_send_document,
+                &[&component_label(component)],
+            ),
+            None => fill(text.goes_component, &[&format!("`{id}`")]),
+        },
         Destination::End {
             result,
             ends_service,
@@ -321,4 +331,69 @@ fn line(out: &mut String, text: &str) {
 
 fn step_by_id<'a>(ir: &'a Ir, id: &str) -> Option<&'a Step> {
     ir.steps.iter().find(|step| step.id == id)
+}
+
+pub fn document_label(ir: &Ir, component_id: &str) -> String {
+    match ir
+        .components
+        .iter()
+        .find(|component| component.id() == component_id)
+    {
+        Some(component) => component_label(component),
+        None => format!("`{component_id}`"),
+    }
+}
+
+fn component_label(component: &Component) -> String {
+    let name = component.name().trim();
+    if name.is_empty() {
+        format!("`{}`", component.id())
+    } else {
+        format!("\"{name}\" ({})", component.id())
+    }
+}
+
+fn send_documents_of_step<'a>(ir: &'a Ir, step: &Step) -> Vec<&'a Component> {
+    let mut found: Vec<&'a Component> = Vec::new();
+    let mut visited: Vec<String> = Vec::new();
+    for action in &step.actions {
+        collect_send_documents(ir, &action.goes_to, &mut visited, &mut found);
+    }
+    found
+}
+
+fn collect_send_documents<'a>(
+    ir: &'a Ir,
+    destination: &Destination,
+    visited: &mut Vec<String>,
+    found: &mut Vec<&'a Component>,
+) {
+    match destination {
+        Destination::Step { .. } | Destination::End { .. } => {}
+        Destination::Decision { id } => {
+            let key = format!("decision:{id}");
+            if visited.contains(&key) {
+                return;
+            }
+            visited.push(key);
+            if let Some(decision) = ir.decisions.iter().find(|decision| decision.id == *id) {
+                collect_send_documents(ir, &decision.then, visited, found);
+                collect_send_documents(ir, &decision.otherwise, visited, found);
+            }
+        }
+        Destination::Component { id } => {
+            let key = format!("component:{id}");
+            if visited.contains(&key) {
+                return;
+            }
+            visited.push(key);
+            if let Some(component) = ir.components.iter().find(|component| component.id() == id) {
+                if !found.iter().any(|seen| seen.id() == component.id()) {
+                    found.push(component);
+                }
+                let Component::SendDocument { goes_to, .. } = component;
+                collect_send_documents(ir, goes_to, visited, found);
+            }
+        }
+    }
 }

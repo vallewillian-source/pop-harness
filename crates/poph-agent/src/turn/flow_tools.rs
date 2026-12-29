@@ -4,7 +4,9 @@ use std::sync::Arc;
 
 use poph_core::llm::Tool;
 use poph_flows::engine::{self, Context as ContextEngine, State as StateEngine, execute_action};
-use poph_flows::ir::{Destination, Ir};
+use poph_flows::ir::{Destination, Effect, Ir};
+use poph_flows::locales::FlowsText;
+use poph_flows::prompt::document_label;
 use poph_store::{Case, Execution, Store, StoreError, TransitionExtras};
 use poph_types::{ActionActor, FlowsConfig, PromptLocale, RecordStatus};
 use serde_json::{Map, Value};
@@ -189,7 +191,12 @@ impl FlowTurn {
             Some(&key),
             &engine_context,
         )
-        .map_err(|error| format!("error: {error}\n{}", describe(&load.ir, &load.state, text)))?;
+        .map_err(|error| {
+            format!(
+                "error: {error}\n{}",
+                describe(&load.ir, &load.state, text, context.locale)
+            )
+        })?;
         let stored = self
             .store
             .executions()
@@ -212,6 +219,7 @@ impl FlowTurn {
             &result,
             stored.repeated,
             text,
+            context.locale,
         ))
     }
 
@@ -234,7 +242,7 @@ impl FlowTurn {
         else {
             return Ok(Some(String::new()));
         };
-        Ok(Some(describe(&load.ir, &load.state, text)))
+        Ok(Some(describe(&load.ir, &load.state, text, context.locale)))
     }
 
     fn case_execution(
@@ -435,7 +443,7 @@ impl FlowTurn {
                 let mut response = format!(
                     "{}\n{}",
                     fill(text.flow_started, &[&load.ir.flow.name]),
-                    describe(&load.ir, &load.state, text)
+                    describe(&load.ir, &load.state, text, context.locale)
                 );
                 if effects > 0 {
                     response.push_str(&note_of_effect(text));
@@ -489,6 +497,7 @@ fn response_of_action(
     result: &engine::TransitionOutcome,
     repeated: bool,
     text: &ToolsText,
+    locale: PromptLocale,
 ) -> String {
     let mut output = String::new();
     if repeated {
@@ -508,19 +517,33 @@ fn response_of_action(
             output.push_str(&fill(text.flow_reached_outcome, &[&ir.flow.name]));
         }
         Destination::Component { id } => {
-            output.push_str(&format!(
-                "the flow component `{id}` is not supported in this version"
+            output.push_str(&fill(
+                FlowsText::of(locale).component_at,
+                &[&document_label(ir, id)],
             ));
         }
     }
-    output.push_str(&describe(ir, new, text));
-    if !result.effects.is_empty() {
+    output.push_str(&describe(ir, new, text, locale));
+    let mut other_effects = false;
+    for produced in &result.effects {
+        match &produced.effect {
+            Effect::SendDocument { component, .. } => {
+                output.push('\n');
+                output.push_str(&fill(
+                    FlowsText::of(locale).document_result_note,
+                    &[&document_label(ir, component)],
+                ));
+            }
+            _ => other_effects = true,
+        }
+    }
+    if other_effects {
         output.push_str(&note_of_effect(text));
     }
     output
 }
 
-fn describe(ir: &Ir, state: &StateEngine, text: &ToolsText) -> String {
+fn describe(ir: &Ir, state: &StateEngine, text: &ToolsText, locale: PromptLocale) -> String {
     let mut output = String::new();
     match &state.current_node {
         Destination::Step { id } => {
@@ -552,8 +575,9 @@ fn describe(ir: &Ir, state: &StateEngine, text: &ToolsText) -> String {
             output.push_str(text.flow_decision);
         }
         Destination::Component { id } => {
-            output.push_str(&format!(
-                "the flow component `{id}` is not supported in this version"
+            output.push_str(&fill(
+                FlowsText::of(locale).component_at,
+                &[&document_label(ir, id)],
             ));
         }
         Destination::End { result, .. } => {
@@ -674,10 +698,11 @@ fn could_not_read_the_flow(text: &ToolsText) -> String {
 
 #[cfg(test)]
 mod tests {
-    use poph_flows::engine::{self, start as engine_start};
+    use poph_flows::engine::{self, Context, start as engine_start};
     use poph_flows::{Limits, compile};
     use poph_store::StoreError;
     use poph_types::{DomainError, ExecutionId, PromptLocale};
+    use serde_json::json;
 
     use super::{
         describe, error_of_transition, fill, key_derived, note_of_effect, response_of_action,
@@ -700,6 +725,52 @@ step(
     ],
 )
 "#;
+
+    const SCRIPT_WITH_DOCUMENT: &str = r#"flow(
+    id = "localized_flow",
+    name = "Schedule visit",
+    start = "collect",
+)
+
+step(
+    id = "collect",
+    name = "Collection",
+    instruction = "Ask for the client name.",
+    fields = [field("name", "Name", required = True)],
+    actions = [
+        action("next", "Next", requires = ["name"], goes_to = "send_proposal"),
+    ],
+)
+
+step(
+    id = "confirm",
+    name = "Confirm",
+    actions = [
+        action("done", "Done", goes_to = end("done", result = "Proposal sent")),
+    ],
+)
+
+send_document(
+    id = "send_proposal",
+    name = "Send proposal",
+    document = "file_proposal",
+    values = [document_value("name", source = "collect.name")],
+    goes_to = "confirm",
+)
+"#;
+
+    fn rule_evaluator() -> poph_flows::rules::RuleEvaluator {
+        poph_flows::rules::RuleEvaluator::without_functions()
+    }
+
+    fn fields_of(
+        items: &[(&str, serde_json::Value)],
+    ) -> serde_json::Map<String, serde_json::Value> {
+        items
+            .iter()
+            .map(|(key, value)| ((*key).to_owned(), value.clone()))
+            .collect()
+    }
 
     fn execution() -> poph_store::Execution {
         poph_store::Execution {
@@ -765,7 +836,12 @@ step(
         let compiled = compile(SCRIPT, &Limits::default());
         let ir = compiled.ir().expect("the test flow compiles");
         let state = engine_start(ir).expect("the flow starts");
-        let english = describe(ir, &state, ToolsText::of(PromptLocale::En));
+        let english = describe(
+            ir,
+            &state,
+            ToolsText::of(PromptLocale::En),
+            PromptLocale::En,
+        );
         assert!(
             english.contains("Current step: \"Collection\"."),
             "{english}"
@@ -777,7 +853,7 @@ step(
         assert!(english.contains("Valid actions: `seguir`"), "{english}");
         for locale in [PromptLocale::PtBr, PromptLocale::Es] {
             let text = ToolsText::of(locale);
-            let localized = describe(ir, &state, text);
+            let localized = describe(ir, &state, text, locale);
             assert!(
                 localized.contains(&fill(text.flow_current_step, &["Collection"])),
                 "{localized}"
@@ -808,22 +884,155 @@ step(
             ends_service: false,
             rule_error: false,
         };
-        let english =
-            response_of_action(ir, &state, &outcome, false, ToolsText::of(PromptLocale::En));
+        let english = response_of_action(
+            ir,
+            &state,
+            &outcome,
+            false,
+            ToolsText::of(PromptLocale::En),
+            PromptLocale::En,
+        );
         assert!(english.contains("stays in the same step"), "{english}");
         for locale in [PromptLocale::PtBr, PromptLocale::Es] {
             let text = ToolsText::of(locale);
-            let localized = response_of_action(ir, &state, &outcome, false, text);
+            let localized = response_of_action(ir, &state, &outcome, false, text, locale);
             assert!(
                 localized.contains(&fill(text.flow_same_step, &[&ir.flow.name])),
                 "{localized}"
             );
-            let repeated = response_of_action(ir, &state, &outcome, true, text);
+            let repeated = response_of_action(ir, &state, &outcome, true, text, locale);
             assert!(
                 repeated.starts_with(text.flow_already_recorded),
                 "{repeated}"
             );
         }
+    }
+
+    #[test]
+    fn flow_without_component_keeps_the_result_note_unchanged() {
+        let compiled = compile(SCRIPT, &Limits::default());
+        let ir = compiled.ir().expect("the test flow compiles");
+        let state = engine_start(ir).expect("the flow starts");
+        let evaluator = rule_evaluator();
+        let context = Context::new(&evaluator);
+        let outcome = engine::execute_action(
+            ir,
+            &state,
+            "seguir",
+            &fields_of(&[("name", json!("Ana"))]),
+            poph_types::ActionActor::Agent,
+            None,
+            &context,
+        )
+        .expect("the action reaches the end");
+        let text = response_of_action(
+            ir,
+            &state,
+            &outcome,
+            false,
+            ToolsText::of(PromptLocale::En),
+            PromptLocale::En,
+        );
+        assert_eq!(
+            text,
+            "Action recorded: the flow \"Schedule visit\" reached the outcome.\nThe execution reached the end. There is no more action to execute in this flow."
+        );
+    }
+
+    #[test]
+    fn response_of_action_notes_the_document_without_customer_values() {
+        let compiled = compile(SCRIPT_WITH_DOCUMENT, &Limits::default());
+        let ir = compiled.ir().expect("the test flow compiles");
+        let state = engine_start(ir).expect("the flow starts");
+        let evaluator = rule_evaluator();
+        let context = Context::new(&evaluator);
+        let outcome = engine::execute_action(
+            ir,
+            &state,
+            "next",
+            &fields_of(&[("name", json!("Ana Ficticia"))]),
+            poph_types::ActionActor::Agent,
+            None,
+            &context,
+        )
+        .expect("the action crosses the component");
+        assert_eq!(outcome.effects.len(), 1);
+        assert!(matches!(
+            outcome.effects[0].effect,
+            poph_flows::ir::Effect::SendDocument { .. }
+        ));
+        let english = response_of_action(
+            ir,
+            &state,
+            &outcome,
+            false,
+            ToolsText::of(PromptLocale::En),
+            PromptLocale::En,
+        );
+        assert!(
+            english.contains(
+                "The system will send the document \"Send proposal\" (send_proposal) after your reply; do not promise another delivery."
+            ),
+            "{english}"
+        );
+        assert!(english.contains("Current step: \"Confirm\"."), "{english}");
+        assert!(!english.contains("Ana Ficticia"), "{english}");
+        assert!(!english.contains("scheduled a message"), "{english}");
+        for locale in [PromptLocale::PtBr, PromptLocale::Es] {
+            let text = ToolsText::of(locale);
+            let localized = response_of_action(ir, &state, &outcome, false, text, locale);
+            let flows = poph_flows::locales::FlowsText::of(locale);
+            let expected = fill(
+                flows.document_result_note,
+                &["\"Send proposal\" (send_proposal)"],
+            );
+            assert!(localized.contains(&expected), "{localized}");
+            assert!(!localized.contains("Ana Ficticia"), "{localized}");
+            assert_ne!(localized, english);
+        }
+    }
+
+    #[test]
+    fn message_effects_keep_the_generic_note() {
+        let compiled = compile(SCRIPT, &Limits::default());
+        let ir = compiled.ir().expect("the test flow compiles");
+        let mut state = engine_start(ir).expect("the flow starts");
+        let previous = state.clone();
+        state.current_node = poph_flows::ir::Destination::Step {
+            id: "confirmation".to_owned(),
+        };
+        let outcome = engine::TransitionOutcome {
+            new_state: state,
+            events: Vec::new(),
+            effects: vec![poph_flows::ProducedEffect {
+                key: "step:collect/0".to_owned(),
+                no: "step:collect".to_owned(),
+                index: 0,
+                effect: poph_flows::ir::Effect::MessageToCustomer {
+                    text: "I will confirm your visit shortly.".to_owned(),
+                },
+            }],
+            waiting: Vec::new(),
+            repeated: false,
+            ends_service: false,
+            rule_error: false,
+        };
+        let text = response_of_action(
+            ir,
+            &previous,
+            &outcome,
+            false,
+            ToolsText::of(PromptLocale::En),
+            PromptLocale::En,
+        );
+        assert!(
+            text.ends_with(&note_of_effect(ToolsText::of(PromptLocale::En))),
+            "{text}"
+        );
+        assert!(
+            !text.contains("The system will send the document"),
+            "{text}"
+        );
     }
 
     #[test]
