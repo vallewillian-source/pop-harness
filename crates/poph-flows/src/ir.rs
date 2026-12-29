@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use poph_types::{ActionActor, FieldKind};
@@ -213,6 +215,17 @@ pub enum Rule {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
+pub enum DocumentFieldValue {
+    Text { value: String },
+    Date { value: String },
+    Number { value: String },
+    YesNo { value: bool },
+    Mark { value: bool },
+    Blank,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Effect {
     MessageToCustomer {
         text: String,
@@ -238,6 +251,12 @@ pub enum Effect {
         #[serde(default)]
         executor: Option<String>,
     },
+    SendDocument {
+        component: String,
+        document: String,
+        message: Option<String>,
+        values: BTreeMap<String, DocumentFieldValue>,
+    },
 }
 
 impl Effect {
@@ -247,8 +266,32 @@ impl Effect {
             Self::NotifyWhatsApp { .. } => "notify_whatsapp",
             Self::Forward { .. } => "forward",
             Self::SyncCalendar { .. } => "sync_calendar",
+            Self::SendDocument { .. } => "send_document",
         }
     }
+}
+
+#[derive(Serialize)]
+struct SendDocumentPayload<'a> {
+    component: &'a str,
+    document: &'a str,
+    message: Option<&'a str>,
+    values: &'a BTreeMap<String, DocumentFieldValue>,
+}
+
+pub fn send_document_payload_json(
+    component: &str,
+    document: &str,
+    message: Option<&str>,
+    values: &BTreeMap<String, DocumentFieldValue>,
+) -> String {
+    serde_json::to_string(&SendDocumentPayload {
+        component,
+        document,
+        message,
+        values,
+    })
+    .expect("the send_document payload is serializable")
 }
 
 impl Ir {

@@ -2918,7 +2918,7 @@ impl<'a> Form<'a> {
                 Effect::MessageToCustomer { .. } => "message to the customer",
                 Effect::NotifyWhatsApp { .. } => "notification to the team",
                 Effect::SyncCalendar { .. } => "calendar sync",
-                Effect::Forward { .. } => continue,
+                Effect::Forward { .. } | Effect::SendDocument { .. } => continue,
             };
             for (text, text_pos) in &collectdo.texts {
                 pending.push((

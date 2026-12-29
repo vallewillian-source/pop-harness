@@ -1065,6 +1065,7 @@ fn effect_texts(effect: &Effect) -> Vec<(&'static str, &str, &'static str)> {
         })
         .collect(),
         Effect::Forward { .. } => Vec::new(),
+        Effect::SendDocument { .. } => Vec::new(),
     }
 }
 

@@ -535,6 +535,21 @@ fn effect_value(effect: &Effect) -> Value {
             }
             call("sync_calendar", args)
         }
+        Effect::SendDocument {
+            component,
+            document,
+            message,
+            ..
+        } => {
+            let mut args = vec![
+                named("id", literal(component)),
+                named("document", literal(document)),
+            ];
+            if let Some(message) = message {
+                args.push(named("message", literal(message)));
+            }
+            call("send_document", args)
+        }
     }
 }
 

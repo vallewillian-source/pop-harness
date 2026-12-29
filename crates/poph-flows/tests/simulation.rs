@@ -1,6 +1,8 @@
 use std::time::Duration;
 
-use poph_flows::ir::Effect;
+use std::collections::BTreeMap;
+
+use poph_flows::ir::{DocumentFieldValue, Effect};
 use poph_flows::{
     SimulationAction, SimulationError, SimulationOptions, SimulationRequest, SimulationStatus,
     SimulationStop, SimulationStopStatus, TimelineEntry, simulate,
@@ -881,4 +883,162 @@ fn simulation_never_touches_an_execution_state_and_is_deterministic() {
         first.state.data["collect"]["address"],
         json!("3 Third Street")
     );
+}
+
+const COMPONENT: &str = r#"flow(
+    id = "send_document_flow",
+    name = "Send document flow",
+    start = "collect",
+    trigger = trigger(
+        when = "The customer wants the proposal.",
+        not_when = "The customer only asks the price.",
+        examples = ["send me the proposal"],
+    ),
+)
+
+step(
+    id = "collect",
+    name = "Collect",
+    fields = [
+        field("name", "Name", kind = "text", required = True),
+        field("plan", "Plan", kind = "option", options = ["annual", "monthly"], required = True),
+        field("day", "Day", kind = "data", required = True),
+        field("amount", "Amount", kind = "number", required = True),
+        field("agree", "Agree", kind = "boolean", required = True),
+    ],
+    actions = [
+        action(
+            "next",
+            "Next",
+            requires = ["name", "plan", "day", "amount", "agree"],
+            goes_to = "send_proposal",
+        ),
+    ],
+)
+
+step(
+    id = "confirm",
+    name = "Confirm",
+    actions = [
+        action("done", "Done", goes_to = end("sent", result = "Proposal sent", ends_service = True)),
+    ],
+)
+
+send_document(
+    id = "send_proposal",
+    name = "Send proposal",
+    document = "file_proposal",
+    message = "Here is your proposal.",
+    values = [
+        document_value("name", source = "collect.name"),
+        document_value("plan", source = "collect.plan", equals = "annual"),
+        document_value("validity", fixed = "30 days"),
+        document_value("accepted", fixed = True),
+        document_value("notes", blank = True),
+    ],
+    goes_to = "confirm",
+)
+"#;
+
+fn component_action() -> SimulationAction {
+    with_fields(
+        "next",
+        json!({
+            "name": "Ana",
+            "plan": "annual",
+            "day": "2026-12-28",
+            "amount": 12.5,
+            "agree": true,
+        }),
+    )
+}
+
+#[test]
+fn component_trace_shows_the_component_document_and_resolved_values() {
+    let simulation = run(COMPONENT, vec![component_action(), by("done")]);
+    assert_eq!(simulation.status, SimulationStatus::Completed);
+    assert_eq!(simulation.state.node, "sent");
+    assert_eq!(simulation.effects.len(), 1);
+    let intent = &simulation.effects[0];
+    assert_eq!(intent.node, "component:send_proposal");
+    assert_eq!(intent.index, 0);
+    assert_eq!(intent.kind(), "send_document");
+    assert!(intent.key.starts_with("component:send_proposal:"));
+    assert_eq!(intent.key.len(), "component:send_proposal:".len() + 16);
+    let expected_values = BTreeMap::from([
+        (
+            "accepted".to_owned(),
+            DocumentFieldValue::Mark { value: true },
+        ),
+        (
+            "name".to_owned(),
+            DocumentFieldValue::Text {
+                value: "Ana".to_owned(),
+            },
+        ),
+        ("notes".to_owned(), DocumentFieldValue::Blank),
+        ("plan".to_owned(), DocumentFieldValue::Mark { value: true }),
+        (
+            "validity".to_owned(),
+            DocumentFieldValue::Text {
+                value: "30 days".to_owned(),
+            },
+        ),
+    ]);
+    assert_eq!(
+        intent.effect,
+        Effect::SendDocument {
+            component: "send_proposal".to_owned(),
+            document: "file_proposal".to_owned(),
+            message: Some("Here is your proposal.".to_owned()),
+            values: expected_values,
+        }
+    );
+    let entry = simulation
+        .timeline
+        .iter()
+        .find(|entry| matches!(entry, TimelineEntry::EffectCreated { .. }))
+        .expect("the component appears in the timeline");
+    match entry {
+        TimelineEntry::EffectCreated { effect } => {
+            assert_eq!(effect.node, "component:send_proposal");
+            assert_eq!(effect.kind(), "send_document");
+            assert_eq!(effect.effect, intent.effect);
+        }
+        _ => unreachable!(),
+    }
+    assert!(simulation.visited.contains(&"send_proposal".to_owned()));
+    assert!(simulation.visited.contains(&"confirm".to_owned()));
+    let serialized = serde_json::to_value(intent).expect("intent JSON");
+    assert_eq!(serialized["effect"]["kind"], json!("send_document"));
+    assert_eq!(serialized["effect"]["component"], json!("send_proposal"));
+    assert_eq!(serialized["effect"]["document"], json!("file_proposal"));
+    assert_eq!(
+        serialized["effect"]["values"]["name"],
+        json!({"kind": "text", "value": "Ana"})
+    );
+}
+
+#[test]
+fn stop_on_a_component_keeps_the_effect_and_the_component_as_the_current_node() {
+    let mut request = trace(COMPONENT, vec![component_action()]);
+    request.stop = Some(SimulationStop {
+        node: "send_proposal".to_owned(),
+    });
+    let simulation = simulate(&request, &SimulationOptions::default())
+        .expect("the trace stops at the component");
+    assert_eq!(simulation.status, SimulationStatus::Stopped);
+    let stop = simulation.stop.expect("stop result");
+    assert_eq!(stop.node, "send_proposal");
+    assert_eq!(stop.status, SimulationStopStatus::Reached);
+    assert_eq!(stop.kind.as_deref(), Some("component"));
+    assert_eq!(simulation.state.node, "send_proposal");
+    assert_eq!(simulation.state.node_kind, "component");
+    assert_eq!(simulation.state.status, ExecutionStatus::Active);
+    assert_eq!(simulation.effects.len(), 1);
+    assert_eq!(simulation.effects[0].kind(), "send_document");
+    assert!(matches!(
+        simulation.timeline.last(),
+        Some(TimelineEntry::EffectCreated { .. })
+    ));
 }
