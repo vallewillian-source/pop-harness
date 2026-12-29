@@ -139,7 +139,7 @@ Where the document lands depends on the channel:
   limits): the filled PDF arrives as a file message in the conversation, after the assistant's reply. In
   the Console **test chat**, the file arrives the same way, with no outbox item.
 - **Channel without file output, file above the limit or of a refused type, or an adapter conversation**
-  (email, POP Bot and other external adapters): the customer receives the configured message (if any) plus
+  (email and other external adapters): the customer receives the configured message (if any) plus
   a public link line — see below. Adapter conversations have no file output by design, so they always
   receive the link.
 
