@@ -230,17 +230,18 @@ describe("Player", () => {
         expect(svg.querySelectorAll('[data-prop="magnifier"]')).toHaveLength(0);
     });
 
-    it("never mirrors the body nor moves the eyes apart", () => {
+    it.each(NAMED)("%s never mirrors the body", (_, clip) => {
         const { player } = stage();
-        for (const clip of CLIPS) {
-            player.play(clip);
-            for (let time = 0; time < clip.duration; time += FRAME) {
-                player.advance(FRAME);
-                const [a, b, c, d] = player.rig.matrix;
-                expect(a * d - b * c).toBeGreaterThan(0);
-                expect(a).toBeGreaterThan(0);
-            }
+        player.play(clip);
+        let [area, width] = [Infinity, Infinity];
+        for (let time = 0; time < clip.duration; time += FRAME) {
+            player.advance(FRAME);
+            const [a, b, c, d] = player.rig.matrix;
+            area = Math.min(area, a * d - b * c);
+            width = Math.min(width, a);
         }
+        expect(area).toBeGreaterThan(0);
+        expect(width).toBeGreaterThan(0);
     });
 });
 
