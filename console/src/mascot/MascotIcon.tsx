@@ -8,7 +8,7 @@ export type MascotIconProps = {
 };
 
 export function MascotIcon({ size = 24, label, className }: MascotIconProps) {
-    const paint = useId();
+    const paint = `mascot-icon-${useId()}`;
     const { eye, eyeY, mouth, stroke } = iconFeatures(size);
     return (
         <svg
