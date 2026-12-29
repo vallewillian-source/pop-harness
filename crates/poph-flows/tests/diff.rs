@@ -1,5 +1,6 @@
 use poph_flows::ir::{
-    Action, Decision, Def, Destination, Effect, End, Field, Flow, Ir, Rule, Step, Trigger,
+    Action, Component, Decision, Def, Destination, DocumentSource, DocumentValue, Effect, End,
+    Field, Flow, Ir, Rule, Step, Trigger,
 };
 use poph_flows::{Change, ChangeType, Impact, diff};
 use poph_types::{ActionActor, FieldKind};
@@ -124,7 +125,7 @@ fn kinds(list: &[Change]) -> Vec<ChangeType> {
     list.iter().map(|change| change.kind).collect()
 }
 
-const ALL_KINDS: [ChangeType; 27] = [
+const ALL_KINDS: [ChangeType; 31] = [
     ChangeType::NewStage,
     ChangeType::RemovedStage,
     ChangeType::InstructionChanged,
@@ -152,6 +153,10 @@ const ALL_KINDS: [ChangeType; 27] = [
     ChangeType::TriggerChanged,
     ChangeType::StartChanged,
     ChangeType::TextChanged,
+    ChangeType::NewComponent,
+    ChangeType::RemovedComponent,
+    ChangeType::DocumentChanged,
+    ChangeType::ValuesChanged,
 ];
 
 #[test]
@@ -1010,4 +1015,142 @@ fn list_order_in_large_change_is_always_same() {
         ]
     );
     assert_eq!(list, diff(&a, &b), "two calls give the same list");
+}
+
+fn send_component(id: &str) -> Component {
+    Component::SendDocument {
+        id: id.to_owned(),
+        name: "Send document".to_owned(),
+        document: "file_proposal".to_owned(),
+        message: Some("Here it is.".to_owned()),
+        values: vec![
+            DocumentValue {
+                field: "name".to_owned(),
+                source: DocumentSource::Collected {
+                    path: "collect.address".to_owned(),
+                },
+            },
+            DocumentValue {
+                field: "plan".to_owned(),
+                source: DocumentSource::CollectedEquals {
+                    path: "collect.period".to_owned(),
+                    value: "morning".to_owned(),
+                },
+            },
+            DocumentValue {
+                field: "validity".to_owned(),
+                source: DocumentSource::Fixed {
+                    value: "30 days".to_owned(),
+                },
+            },
+            DocumentValue {
+                field: "accepted".to_owned(),
+                source: DocumentSource::FixedMark { value: true },
+            },
+            DocumentValue {
+                field: "notes".to_owned(),
+                source: DocumentSource::Blank,
+            },
+        ],
+        goes_to: step("confirmation"),
+    }
+}
+
+#[test]
+fn new_component_without_arrival_does_not_change_conversation() {
+    let a = base();
+    let b = with(&a, |ir| {
+        ir.components.push(send_component("send_proposal"));
+    });
+    let list = diff(&a, &b);
+    assert_eq!(list.len(), 1, "{list:#?}");
+    let change = single(&list, ChangeType::NewComponent);
+    assert_eq!(change.impact, Impact::None);
+    assert_eq!(change.target, "component:send_proposal");
+    assert_eq!(
+        change.text,
+        "component `send_proposal` (Send document) is new, but no action, decision or component leads to it: nothing changes in the conversation."
+    );
+}
+
+#[test]
+fn new_component_receiving_arrival_changes_route() {
+    let a = base();
+    let b = with(&a, |ir| {
+        ir.components.push(send_component("send_proposal"));
+        in_action(ir, "collect", "confirm").goes_to = Destination::Component {
+            id: "send_proposal".to_owned(),
+        };
+    });
+    let list = diff(&a, &b);
+    let change = single(&list, ChangeType::NewComponent);
+    assert_eq!(change.impact, Impact::RouteChanged);
+    assert_eq!(
+        change.text,
+        "component `send_proposal` (Send document) is new and is already the destination of some action, decision or component: new conversations go through it."
+    );
+    let destination = single(&list, ChangeType::DestinationChanged);
+    assert_eq!(destination.impact, Impact::RouteChanged);
+    assert!(destination.text.contains("component `send_proposal`"));
+}
+
+#[test]
+fn component_changes_document_message_values_and_destination() {
+    let a = with(&base(), |ir| {
+        ir.components.push(send_component("send_proposal"));
+    });
+    let b = with(&a, |ir| {
+        let Component::SendDocument {
+            name,
+            document,
+            message,
+            values,
+            goes_to,
+            ..
+        } = &mut ir.components[0];
+        *name = "Send proposal".to_owned();
+        *document = "file_other".to_owned();
+        *message = Some("New message.".to_owned());
+        values[2].source = DocumentSource::Fixed {
+            value: "60 days".to_owned(),
+        };
+        *goes_to = end("completed", Some("Visit scheduled"), false);
+    });
+    let list = diff(&a, &b);
+    let kinds: Vec<ChangeType> = kinds(&list);
+    assert_eq!(
+        kinds,
+        vec![
+            ChangeType::TextChanged,
+            ChangeType::DocumentChanged,
+            ChangeType::TextChanged,
+            ChangeType::ValuesChanged,
+            ChangeType::DestinationChanged,
+        ],
+        "{list:#?}"
+    );
+    assert_eq!(list[0].impact, Impact::None);
+    assert_eq!(list[1].impact, Impact::EffectTriggered);
+    assert_eq!(list[1].target, "component:send_proposal/document");
+    assert_eq!(list[2].impact, Impact::EffectTriggered);
+    assert_eq!(list[2].target, "component:send_proposal/message");
+    assert_eq!(list[3].impact, Impact::EffectTriggered);
+    assert_eq!(list[3].target, "component:send_proposal/values");
+    assert_eq!(list[4].impact, Impact::RouteChanged);
+    assert_eq!(list[4].target, "component:send_proposal");
+    assert!(list[4].text.contains("end `completed`"));
+}
+
+#[test]
+fn components_round_trip_through_json_without_a_change() {
+    let a = with(&base(), |ir| {
+        ir.components.push(send_component("send_proposal"));
+    });
+    let restored = Ir::from_json(&a.to_json()).expect("the stored IR reads back");
+    assert_eq!(a, restored);
+    assert!(diff(&a, &restored).is_empty());
+    let json = a.to_json();
+    assert!(json.contains("\"components\":[{"));
+    assert!(json.contains("\"kind\":\"send_document\""));
+    assert!(json.contains("\"kind\":\"fixed_mark\",\"value\":true"));
 }

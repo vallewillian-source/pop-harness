@@ -365,6 +365,14 @@ pub fn simulate(
     let Some(ir) = ir else {
         return Err(SimulationError::InvalidSource { diagnostics });
     };
+    if let Some(component) = ir.components.first() {
+        return Err(SimulationError::InvalidStructure {
+            message: format!(
+                "component `{}` is not supported in this version of the simulation",
+                component.id()
+            ),
+        });
+    }
     let stop_target = match request.stop.as_ref() {
         Some(block) if !node_exists(&ir, &block.node) => {
             return Err(SimulationError::UnknownStop {
@@ -731,6 +739,7 @@ fn intent_of(effect: ProducedEffect) -> EffectIntent {
 fn node_exists(ir: &Ir, node: &str) -> bool {
     ir.steps.iter().any(|step| step.id == node)
         || ir.decisions.iter().any(|decision| decision.id == node)
+        || ir.components.iter().any(|component| component.id() == node)
         || ir.ends.iter().any(|end| end.id == node)
 }
 
@@ -738,6 +747,7 @@ fn node_kind(destination: &Destination) -> &'static str {
     match destination {
         Destination::Step { .. } => "step",
         Destination::Decision { .. } => "decision",
+        Destination::Component { .. } => "component",
         Destination::End { .. } => "end",
     }
 }

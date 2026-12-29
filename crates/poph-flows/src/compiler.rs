@@ -145,8 +145,11 @@ pub fn compile_with_anchors(source: &str, limits: &Limits) -> (Compiled, Vec<Anc
     diagnostics.append(&mut form_diagnostics);
 
     let ir = match ir {
-        Some(ir) if ir.steps.len() + ir.decisions.len() + ir.ends.len() > limits.max_nodes => {
-            let nodes = ir.steps.len() + ir.decisions.len() + ir.ends.len();
+        Some(ir)
+            if ir.steps.len() + ir.decisions.len() + ir.components.len() + ir.ends.len()
+                > limits.max_nodes =>
+        {
+            let nodes = ir.steps.len() + ir.decisions.len() + ir.components.len() + ir.ends.len();
             diagnostics.push(Diagnostic::error(
                 Code::NodeLimit,
                 format!(
@@ -210,6 +213,9 @@ fn differences(stored: &Ir, recompiled: &Ir) -> String {
     }
     if stored.decisions != recompiled.decisions {
         parts.push("the decisions");
+    }
+    if stored.components != recompiled.components {
+        parts.push("the components");
     }
     if stored.ends != recompiled.ends {
         parts.push("the ends");

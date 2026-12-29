@@ -1,5 +1,6 @@
 use std::time::{Duration, Instant};
 
+use poph_flows::authoring::{AnchorKind, project};
 use poph_flows::compiler::MAX_SOURCE_BYTES;
 use poph_flows::{Code, Compiled, Limits, LoadFailure, compile, load};
 
@@ -95,6 +96,11 @@ fn positions() -> Vec<(Code, u32, u32)> {
         (Code::VariableFromOwnStep, 15, 37),
         (Code::LongText, 15, 19),
         (Code::InvalidEffect, 16, 49),
+        (Code::DocumentDeclaration, 19, 1),
+        (Code::UnknownSource, 23, 15),
+        (Code::IncompatibleSource, 23, 15),
+        (Code::ComponentRoute, 4, 13),
+        (Code::OptionalSource, 23, 15),
     ]
 }
 
@@ -314,7 +320,51 @@ fn cases() -> Vec<Case> {
             ),
         ),
         case(Code::InvalidEffect, invalid_calendar_flow()),
+        case(Code::DocumentDeclaration, component_missing_document()),
+        case(Code::UnknownSource, component_unknown_source()),
+        case(Code::IncompatibleSource, component_attachment_source()),
+        case(Code::ComponentRoute, component_as_start()),
+        case(Code::OptionalSource, component_optional_source()),
     ]
+}
+
+fn component_missing_document() -> String {
+    format!(
+        "{BASE}\nsend_document(\n    id = \"send\",\n    name = \"Send\",\n    goes_to = end(\"ready\", result = \"Done\"),\n)\n"
+    )
+}
+
+fn component_unknown_source() -> String {
+    format!(
+        "{BASE}\nsend_document(\n    id = \"send\",\n    name = \"Send\",\n    document = \"file_1\",\n    values = [document_value(\"name\", source = \"entry.zip\")],\n    goes_to = end(\"ready\", result = \"Done\"),\n)\n"
+    )
+}
+
+fn component_attachment_source() -> String {
+    let base = BASE.replace(
+        "field(\"name\", \"Name\", required = True)",
+        "field(\"name\", \"Name\", kind = \"attachment\", required = True)",
+    );
+    format!(
+        "{base}\nsend_document(\n    id = \"send\",\n    name = \"Send\",\n    document = \"file_1\",\n    values = [document_value(\"name\", source = \"entry.name\")],\n    goes_to = end(\"ready\", result = \"Done\"),\n)\n"
+    )
+}
+
+fn component_as_start() -> String {
+    let base = BASE.replace("start = \"entry\"", "start = \"send\"");
+    format!(
+        "{base}\nsend_document(\n    id = \"send\",\n    name = \"Send\",\n    document = \"file_1\",\n    goes_to = end(\"ready\", result = \"Done\"),\n)\n"
+    )
+}
+
+fn component_optional_source() -> String {
+    let base = BASE.replace(
+        "    actions = [action(\"next\", \"Next\", requires = [\"name\"], goes_to = end(\"ready\", result = \"Done\"))],",
+        "    actions = [action(\"next\", \"Next\", requires = [\"name\"], goes_to = \"send\"), action(\"skip\", \"Skip\", goes_to = \"send\")],",
+    );
+    format!(
+        "{base}\nsend_document(\n    id = \"send\",\n    name = \"Send\",\n    document = \"file_1\",\n    values = [document_value(\"name\", source = \"entry.name\")],\n    goes_to = end(\"ready\", result = \"Done\"),\n)\n"
+    )
 }
 
 fn invalid_calendar_flow() -> String {
@@ -354,7 +404,7 @@ fn flow_with_61_nodes() -> String {
 
 #[test]
 fn def_with_name_declaration_and_refused_with_position() {
-    for name in ["step", "flow"] {
+    for name in ["step", "flow", "send_document", "document_value"] {
         let source = format!("{BASE}\ndef {name}(data):\n    return True\n");
         let compiled = compiles(&source);
         let diagnostic = compiled
@@ -399,7 +449,7 @@ fn each_code_list_closed_has_case() {
     seen.sort_unstable();
     seen.dedup();
     assert_eq!(seen.len(), total, "two cases for the same code");
-    assert_eq!(seen.len(), 41, "the closed list has 41 compiler codes");
+    assert_eq!(seen.len(), 46, "the closed list has 46 compiler codes");
     for code in Code::from_compiler() {
         assert!(
             seen.contains(&code),
@@ -466,6 +516,7 @@ fn error_blocks_ir_and_notice_does_not() {
                 | Code::ActorWithoutAction
                 | Code::VariableFromOwnStep
                 | Code::LongText
+                | Code::OptionalSource
         );
         assert_eq!(
             compiled.has_error(),
@@ -968,5 +1019,393 @@ fn calendar_effect_warns_but_compiles_with_unknown_field_variable() {
             .any(|diagnostic| diagnostic.code == Code::VariableWithoutField),
         "{:?}",
         compiled.diagnostics
+    );
+}
+
+#[test]
+fn components_are_absent_from_json_when_empty() {
+    let compiled = compiles(BASE);
+    let ir = compiled.ir.expect("base IR");
+    assert!(ir.components.is_empty());
+    let value = serde_json::to_value(&ir).expect("IR JSON");
+    assert!(
+        value.get("components").is_none(),
+        "components must disappear from JSON when empty: {value}"
+    );
+}
+
+fn component_source() -> String {
+    r#"flow(
+    id = "doc_flow",
+    name = "Document flow",
+    start = "collect",
+    trigger = trigger(
+        when = "The customer wants the document.",
+        not_when = "The customer does not want the document.",
+        examples = ["send the document"],
+    ),
+)
+
+step(
+    id = "collect",
+    name = "Collect",
+    fields = [
+        field("name", "Name", required = True),
+        field("plan", "Plan", kind = "option", options = ["annual", "monthly"], required = True),
+    ],
+    actions = [
+        action("next", "Next", requires = ["name", "plan"], goes_to = "send_doc"),
+    ],
+)
+
+step(
+    id = "confirm",
+    name = "Confirm",
+    actions = [
+        action("done", "Done", goes_to = end("sent", result = "Sent")),
+    ],
+)
+
+send_document(
+    id = "send_doc",
+    name = "Send document",
+    document = "file_1",
+    message = "Here it is.",
+    values = [
+        document_value("name", source = "collect.name"),
+        document_value("plan", source = "collect.plan", equals = "annual"),
+        document_value("validity", fixed = "30 days"),
+        document_value("accepted", fixed = True),
+        document_value("declined", fixed = False),
+        document_value("notes", blank = True),
+    ],
+    goes_to = "confirm",
+)
+"#
+    .to_owned()
+}
+
+#[test]
+fn send_document_compiles_to_the_component_contract() {
+    let compiled = compiles(&component_source());
+    let ir = compiled.ir.expect("component IR");
+    assert_eq!(ir.schema_version, 1);
+    let value = serde_json::to_value(&ir).expect("IR JSON");
+    assert_eq!(
+        value["components"],
+        serde_json::json!([{
+            "kind": "send_document",
+            "id": "send_doc",
+            "name": "Send document",
+            "document": "file_1",
+            "message": "Here it is.",
+            "values": [
+                { "field": "name", "source": { "kind": "collected", "path": "collect.name" } },
+                { "field": "plan", "source": { "kind": "collected_equals", "path": "collect.plan", "value": "annual" } },
+                { "field": "validity", "source": { "kind": "fixed", "value": "30 days" } },
+                { "field": "accepted", "source": { "kind": "fixed_mark", "value": true } },
+                { "field": "declined", "source": { "kind": "fixed_mark", "value": false } },
+                { "field": "notes", "source": { "kind": "blank" } }
+            ],
+            "goes_to": { "kind": "step", "id": "confirm" }
+        }])
+    );
+    assert_eq!(
+        value["steps"][0]["actions"][0]["goes_to"],
+        serde_json::json!({ "kind": "component", "id": "send_doc" })
+    );
+}
+
+#[test]
+fn send_document_destination_and_ids_share_the_node_namespace() {
+    let source = component_source().replace(
+        "    goes_to = \"confirm\",\n)",
+        "    goes_to = \"send_other\",\n)\n\nsend_document(\n    id = \"send_other\",\n    name = \"Other\",\n    document = \"file_2\",\n    goes_to = end(\"sent\", result = \"Sent\"),\n)",
+    );
+    let compiled = compiles(&source);
+    let ir = compiled.ir.expect("component IR");
+    assert_eq!(ir.components[0].goes_to().id(), "send_other");
+    assert_eq!(ir.components[1].id(), "send_other");
+    assert_eq!(
+        serde_json::to_value(&ir).expect("IR JSON")["components"][0]["goes_to"],
+        serde_json::json!({ "kind": "component", "id": "send_other" })
+    );
+
+    let to_step = component_source().replace(
+        "    goes_to = \"confirm\",\n)",
+        "    goes_to = \"collect\",\n)",
+    );
+    let compiled = compiles(&to_step);
+    let ir = compiled.ir.expect("component IR");
+    assert_eq!(
+        serde_json::to_value(&ir).expect("IR JSON")["components"][0]["goes_to"],
+        serde_json::json!({ "kind": "step", "id": "collect" })
+    );
+    let duplicate_id = source.replace("id = \"collect\"", "id = \"send_doc\"");
+    let compiled = compiles(&duplicate_id);
+    assert!(
+        compiled
+            .diagnostics
+            .iter()
+            .any(|d| d.code == Code::DuplicateId),
+        "expected FLX14 when a step and a component share an id: {:?}",
+        compiled.diagnostics
+    );
+}
+
+#[test]
+fn document_value_malformed_declarations_give_flx30() {
+    for values in [
+        "document_value(\"name\")",
+        "document_value(\"name\", source = \"collect.name\", fixed = \"x\")",
+        "document_value(\"name\", source = \"collect.name\", blank = True)",
+        "document_value(\"name\", fixed = \"x\", equals = \"annual\")",
+        "document_value(\"name\", blank = False)",
+        "document_value(\"name\", source = \"collect.name\"), document_value(\"name\", blank = True)",
+    ] {
+        let source = component_source().replace(
+            "        document_value(\"notes\", blank = True),",
+            &format!("        {values},"),
+        );
+        let compiled = compiles(&source);
+        assert!(
+            compiled
+                .diagnostics
+                .iter()
+                .any(|d| d.code == Code::DocumentDeclaration),
+            "expected FLX30 for {values}: {:?}",
+            compiled.diagnostics
+        );
+    }
+}
+
+#[test]
+fn origin_available_but_not_guaranteed_gives_flx66_warning() {
+    let source =
+        component_source().replace("requires = [\"name\", \"plan\"]", "requires = [\"name\"]");
+    let compiled = compiles(&source);
+    assert!(
+        compiled
+            .diagnostics
+            .iter()
+            .any(|d| d.code == Code::OptionalSource
+                && !d.is_error()
+                && d.message.contains("collect.plan")),
+        "expected FLX66 warning when the origin is available but not guaranteed: {:?}",
+        compiled.diagnostics
+    );
+    assert!(
+        !compiled
+            .diagnostics
+            .iter()
+            .any(|d| d.code == Code::UnknownSource),
+        "the origin is available in the visited step: {:?}",
+        compiled.diagnostics
+    );
+    assert!(
+        !compiled
+            .diagnostics
+            .iter()
+            .any(|d| d.code == Code::UnusedField),
+        "the mapping reads the field: {:?}",
+        compiled.diagnostics
+    );
+}
+
+#[test]
+fn origin_from_step_not_visited_before_component_gives_flx33() {
+    let source = component_source()
+        .replace(
+            "    name = \"Confirm\",\n    actions = [",
+            "    name = \"Confirm\",\n    fields = [field(\"signature\", \"Signature\")],\n    actions = [",
+        )
+        .replace(
+            "        document_value(\"notes\", blank = True),",
+            "        document_value(\"notes\", blank = True),\n        document_value(\"signature\", source = \"confirm.signature\"),",
+        );
+    let compiled = compiles(&source);
+    assert!(
+        compiled
+            .diagnostics
+            .iter()
+            .any(|d| d.code == Code::UnknownSource && d.message.contains("confirm.signature")),
+        "expected FLX33 when no path visits the origin step before the component: {:?}",
+        compiled.diagnostics
+    );
+    assert!(
+        !compiled
+            .diagnostics
+            .iter()
+            .any(|d| d.code == Code::UnusedField),
+        "the mapping reads the field even when the origin is not available: {:?}",
+        compiled.diagnostics
+    );
+}
+
+#[test]
+fn send_document_malformed_declarations_give_flx30() {
+    let values_block = "    values = [\n        document_value(\"name\", source = \"collect.name\"),\n        document_value(\"plan\", source = \"collect.plan\", equals = \"annual\"),\n        document_value(\"validity\", fixed = \"30 days\"),\n        document_value(\"accepted\", fixed = True),\n        document_value(\"declined\", fixed = False),\n        document_value(\"notes\", blank = True),\n    ],";
+    let cases = [
+        (
+            "values is not a list",
+            component_source().replace(values_block, "    values = 42,"),
+        ),
+        (
+            "unknown document_value argument",
+            component_source().replace(
+                "document_value(\"notes\", blank = True)",
+                "document_value(\"notes\", blank = True, typo = True)",
+            ),
+        ),
+        (
+            "unknown send_document argument",
+            component_source().replace(
+                "    name = \"Send document\",",
+                "    name = \"Send document\",\n    typo = True,",
+            ),
+        ),
+        (
+            "document is not text",
+            component_source().replace("document = \"file_1\"", "document = 42"),
+        ),
+    ];
+    for (label, source) in cases {
+        let compiled = compiles(&source);
+        assert!(
+            compiled
+                .diagnostics
+                .iter()
+                .any(|d| d.code == Code::DocumentDeclaration),
+            "expected FLX30 for {label}: {:?}",
+            compiled.diagnostics
+        );
+        assert!(
+            !compiled
+                .diagnostics
+                .iter()
+                .any(|d| matches!(d.code, Code::WrongType | Code::UnknownArgument)),
+            "shape errors of send_document/document_value must be FLX30, not FLX06/FLX12 ({label}): {:?}",
+            compiled.diagnostics
+        );
+        assert!(compiled.ir.is_none(), "{label} blocks the IR");
+    }
+}
+
+#[test]
+fn component_anchors_use_the_component_id_and_follow_reordering() {
+    let prefix = component_source()
+        .split("send_document(")
+        .next()
+        .expect("prefix before the component")
+        .to_owned();
+    let block_doc = "send_document(\n    id = \"send_doc\",\n    name = \"Send document\",\n    document = \"file_1\",\n    values = [\n        document_value(\"name\", source = \"collect.name\"),\n        document_value(\"plan\", source = \"collect.plan\", equals = \"annual\"),\n    ],\n    goes_to = \"confirm\",\n)\n";
+    let block_other = "send_document(\n    id = \"send_other\",\n    name = \"Other document\",\n    document = \"file_2\",\n    goes_to = \"send_doc\",\n)\n";
+    let doc_first = format!("{prefix}{block_doc}\n{block_other}");
+    let other_first = format!("{prefix}{block_other}\n{block_doc}");
+    for (source, expects_doc_before_other) in [(doc_first, true), (other_first, false)] {
+        let projection = project(&source, &limits());
+        let errors: Vec<_> = projection
+            .diagnostics
+            .iter()
+            .filter(|diagnostic| diagnostic.is_error())
+            .collect();
+        assert!(
+            errors.is_empty(),
+            "the reordered flow has errors: {errors:?}"
+        );
+        let doc_anchor = projection
+            .anchor("components[send_doc]")
+            .expect("component anchor keyed by id");
+        let other_anchor = projection
+            .anchor("components[send_other]")
+            .expect("second component anchor keyed by id");
+        assert_eq!(doc_anchor.kind, AnchorKind::Component);
+        assert_eq!(other_anchor.kind, AnchorKind::Component);
+        let doc_slice = projection
+            .slice("components[send_doc]")
+            .expect("component slice");
+        let other_slice = projection
+            .slice("components[send_other]")
+            .expect("second component slice");
+        assert!(doc_slice.starts_with("send_document("), "{doc_slice}");
+        assert!(doc_slice.contains("id = \"send_doc\""), "{doc_slice}");
+        assert!(other_slice.starts_with("send_document("), "{other_slice}");
+        assert!(other_slice.contains("id = \"send_other\""), "{other_slice}");
+        let goes_to = projection
+            .anchor("components[send_doc].goes_to")
+            .expect("destination anchor keyed by component id");
+        assert_eq!(goes_to.kind, AnchorKind::Destination);
+        assert_eq!(
+            projection.slice("components[send_doc].goes_to"),
+            Some("\"confirm\"")
+        );
+        assert_eq!(
+            doc_anchor.start < other_anchor.start,
+            expects_doc_before_other,
+            "the offsets follow the source order"
+        );
+        assert!(projection.anchor("components[0]").is_none());
+        assert!(projection.anchor("components[1]").is_none());
+    }
+}
+
+#[test]
+fn equals_on_a_non_option_origin_gives_flx34() {
+    let source = component_source().replace(
+        "kind = \"option\", options = [\"annual\", \"monthly\"], ",
+        "",
+    );
+    let compiled = compiles(&source);
+    assert!(
+        compiled
+            .diagnostics
+            .iter()
+            .any(|d| d.code == Code::IncompatibleSource),
+        "expected FLX34 for equals on a text origin: {:?}",
+        compiled.diagnostics
+    );
+}
+
+#[test]
+fn component_cycle_without_a_step_gives_flx35() {
+    let source = component_source()
+        .replace(
+            "    goes_to = \"confirm\",\n)",
+            "    goes_to = \"send_second\",\n)\n\nsend_document(\n    id = \"send_second\",\n    name = \"Second\",\n    document = \"file_2\",\n    goes_to = \"send_doc\",\n)",
+        );
+    let compiled = compiles(&source);
+    assert!(
+        compiled
+            .diagnostics
+            .iter()
+            .any(|d| d.code == Code::ComponentRoute),
+        "expected FLX35 for a component cycle without a step: {:?}",
+        compiled.diagnostics
+    );
+}
+
+#[test]
+fn send_document_contract_fixture_matches_golden() {
+    let fixture_dir = format!(
+        "{}/../../tests/contracts/base/flows",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let source = std::fs::read_to_string(format!("{fixture_dir}/send_document.star"))
+        .expect("send_document.star contract fixture");
+    let compiled = compiles(&source);
+    assert!(
+        compiled.diagnostics.is_empty(),
+        "the send_document fixture has diagnostics: {:?}",
+        compiled.diagnostics
+    );
+    let ir = compiled.ir.expect("fixture IR");
+    let golden_text = std::fs::read_to_string(format!("{fixture_dir}/send_document.ir.json"))
+        .expect("send_document.ir.json contract fixture");
+    let golden: poph_flows::Ir =
+        serde_json::from_str(&golden_text).expect("the contract golden file is IR JSON");
+    assert_eq!(ir, golden);
+    assert_eq!(
+        serde_json::to_value(&ir).expect("IR JSON"),
+        serde_json::from_str::<serde_json::Value>(&golden_text).expect("golden JSON")
     );
 }

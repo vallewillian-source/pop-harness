@@ -7,13 +7,13 @@ This document is the reference of the language: the dialect, the compiled struct
 
 ## 0. On one page
 
-1. **One file = one flow**, written in Starlark (a subset of Python), with declarations at file level: `flow(...)`, `step(...)` and `decision(...)`. `def` only for pure rules.
+1. **One file = one flow**, written in Starlark (a subset of Python), with declarations at file level: `flow(...)`, `step(...)`, `decision(...)` and `send_document(...)`. `def` only for pure rules.
 2. **The script describes; the engine executes.** Nothing "waits for the customer's answer" inside the script: the state (current step, filled fields, history) stays in the database (`flow_executions`, `flow_execution_steps`) and the engine reads the IR to decide the next step.
 3. **Two evaluations, with different limits:** the *load* (once, when publishing or opening the revision) collects the declarations and builds the IR; the *rule* (on every decision) evaluates only combinators in native Rust or one `def` in Starlark, with a short deadline.
 4. **The IR is the compiled structure in JSON** (`schema_version = 1`), kept next to the text in the revision. The IR never stays in memory as JSON: the engine deserialises it into structs and recompiles the `def`s.
 5. **Every configuration has a written effect** in the "you configure → what happens in the service" table of each declaration (§4).
 6. **Every error has a code, line, column and suggestion** (§10). Publishing only happens without any error; warnings do not block.
-7. The three complete example flows are in [`tests/flows/examples/`](../../tests/flows/examples) and are validated on every run (§11).
+7. The complete example flows are in [`tests/flows/examples/`](../../tests/flows/examples) and are validated on every run (§11).
 
 ## 1. Scope and relation to the rest of the module
 
@@ -56,14 +56,14 @@ script (.star)  ──compile──►  IR (JSON, schema_version 1)  ──deser
 
 - Extension convention `.star`, UTF-8, up to **32 KB** (32,768 bytes). Above that the file is refused before any compilation (`FLX02`).
 - **One file, one flow.** `flow(...)` appears exactly once (`FLX10`).
-- **At file level there are only declarations:** calls to `flow`, `step` and `decision`, plus the rule `def`s. Any other item — assignment (`x = ...`), `for`, `if`, `class`, `import`, loose expression (`x = "a"` or `1 + 1`), loose comment outside `#` — is refused (`FLX05`).
+- **At file level there are only declarations:** calls to `flow`, `step`, `decision` and `send_document`, plus the rule `def`s. Any other item — assignment (`x = ...`), `for`, `if`, `class`, `import`, loose expression (`x = "a"` or `1 + 1`), loose comment outside `#` — is refused (`FLX05`).
 - **Free text with accents; identifier without accents.** `id` is `[a-z][a-z0-9_]*`, from 2 to 64 characters (`FLX13`). Labels, instructions, messages and descriptions accept accents and punctuation.
 
 ### 3.2 Allowed and forbidden
 
 | Construction | Situation | Why |
 |---|---|---|
-| Declaration call at the top (`flow`, `step`, `decision`) | **allowed** | it is the shape of the flow |
+| Declaration call at the top (`flow`, `step`, `decision`, `send_document`) | **allowed** | it is the shape of the flow |
 | `def name(data):` | **allowed**, only for a pure rule, with one argument called `data` | advanced rule that the combinator does not express |
 | `if`, `for`, `return`, `and`, `or`, `not`, `in`, `len`, `.get(...)`, comparison, arithmetic | **allowed inside `def`** | rule body |
 | `load(...)` | **forbidden** | it would import code from outside the flow |
@@ -81,8 +81,8 @@ Every name a script may use, and nothing beyond that. The compiler registers **e
 
 | Category | Names | What it is for |
 |---|---|---|
-| Declarations | `flow`, `step`, `decision` | structure of the flow |
-| Declaration values | `trigger`, `field`, `action`, `end`, `function` | parts of a declaration |
+| Declarations | `flow`, `step`, `decision`, `send_document` | structure of the flow and its components |
+| Declaration values | `trigger`, `field`, `action`, `end`, `function`, `document_value` | parts of a declaration |
 | Effects | `message_to_customer`, `notify_whatsapp`, `forward`, `sync_calendar` | what happens outside the flow |
 | Combinators | `equal`, `different`, `greater`, `less`, `contains`, `empty`, `all_of`, `any_of`, `not_` | declarative rule |
 | Constants | `True`, `False`, `None` | values |
@@ -542,6 +542,58 @@ sync_calendar("remove", title = "Visit")                # FLX12: remove accepts 
 
 The IR keeps the effect additively, in schema version 1, with the six fields always present: `{"kind":"sync_calendar","operation":"create","start":"{agendamento.data}","end":null,"title":"Visit {case.id}","location":null,"executor":null}`. The deduplication key remains `<node>/<index>`: one declaration produces one effect per execution.
 
+### 4.10 `send_document(...)` — a component that sends a document
+
+`send_document(...)` declares a component at file level: a node with one input and one output that sends a document filled with the values mapped by `document_value(...)`. Components share the id namespace of steps and decisions; a destination may point to a component (`goes_to = "send_proposal"`), and components may point to steps, decisions, other components or `end(...)`. A component cannot be the `start` of the flow (`FLX35`). It counts in the node limit of 60.
+
+```python
+send_document(
+    id = "send_proposal",
+    name = "Send proposal",
+    document = "file_proposal",
+    message = "Here is your proposal.",
+    values = [
+        document_value("name", source = "collect.name"),
+        document_value("plan", source = "collect.plan", equals = "annual"),
+        document_value("validity", fixed = "30 days"),
+        document_value("accepted", fixed = True),
+        document_value("notes", blank = True),
+    ],
+    goes_to = "confirm",
+)
+```
+
+| Argument | Type | Required | Default | What it does |
+|---|---|---|---|---|
+| `id` | text (id) | yes | — | identifies the component; it shares the namespace of step and decision ids (`FLX13`, `FLX14`) |
+| `name` | text | no | empty | readable name shown in the editor and in the history; the `name` key is always present in the IR |
+| `document` | text | yes | — | id of the document file to send; missing or empty is `FLX30` (the existence and type of the document in the organisation are checked on projection and publication: `FLX31`) |
+| `message` | text | no | `null` | optional text sent together with the document; it does not interpolate |
+| `values` | list of `document_value(...)` | no | `[]` | mapping of the document fields; each field has a single entry and an explicit source |
+| `goes_to` | step, decision, component or `end(...)` | yes | — | where the execution goes after the component |
+
+**`document_value(field, ...)`**
+
+The first positional argument is the document field key (for example `"name"`). Exactly one of the three sources is required; `equals` only applies together with `source`:
+
+| Form | Source in the IR | When to use |
+|---|---|---|
+| `document_value("name", source = "collect.name")` | `{"kind": "collected", "path": "collect.name"}` | the value collected in a field of a previous step |
+| `document_value("plan", source = "collect.plan", equals = "annual")` | `{"kind": "collected_equals", "path": "collect.plan", "value": "annual"}` | mark a boolean field when an option field has that answer |
+| `document_value("validity", fixed = "30 days")` | `{"kind": "fixed", "value": "30 days"}` | fixed text |
+| `document_value("accepted", fixed = True)` (or `False`) | `{"kind": "fixed_mark", "value": true}` | fixed mark (checked or unchecked) |
+| `document_value("notes", blank = True)` | `{"kind": "blank"}` | leave the field blank |
+
+A declaration with no source, more than one source, `equals` without `source`, `blank = False`, an unknown argument, a wrong argument type (for example `values = 42`), a missing argument or a repeated field key is `FLX30`.
+
+For `source` and `equals` origins, the compiler checks the path and the path's availability at the component:
+
+- `step.field` with an unknown step or field, an invalid path, or a step that no path visits before the component, is `FLX33` (the field is not available before this point);
+- a field available in a visited step on some path but not required in `requires` by every path to the component is the warning `FLX66` (the field may come out blank);
+- an attachment field, or `equals` used with a field that is not `option`, is `FLX34`.
+
+A visited step makes its fields **possible** even when the outgoing action does not require them. **Guaranteed** is narrower: only a field listed in `requires` of an action counts as guaranteed when the action leaves the step. An origin that is guaranteed is accepted, a possible origin that is not guaranteed gives the warning `FLX66` (the field may come out blank), and a field whose step no path visits before the component gives `FLX33`. `required = True` on the field alone does not guarantee the value, and a mapping in a component counts as a read of the field (no unused-field warning). A cycle formed only by components and decisions, without passing through a step, is `FLX35`. Document existence, PDF validity and whether every document field has a mapping (`FLX31`, `FLX32`) depend on the organisation and are checked on projection and publication.
+
 ## 5. Field types and the data of an execution
 
 The data stays in `flow_executions.data_json`, in the format `{"step": {"field": value}}` (the same format POP Atende uses in `metadata_json`, which the rules already read). `def` receives exactly that dictionary.
@@ -676,7 +728,7 @@ Behaviour:
 
 ### 8.1 Schema rules
 
-- `schema_version = 1`, at the top. The engine reads every published version; the number only changes on an incompatible change.
+- `schema_version = 1`, at the top. The engine reads every published version; the number only changes on an incompatible change. `components` is additive and **absent from the JSON when empty**, so flows without components keep the same JSON and the same hash.
 - **Future change only additive:** a new field is optional, with a defined default; no existing field changes meaning nor is reinterpreted. An unknown field in a newer IR is ignored with a warning in the log, never an error.
 - IDs in text; rules serialisable in JSON (no free-text expression inside the IR — the free text stays in `defs[].source`).
 - **One IR, one revision:** the IR lives in `flow_revisions.definition_json` next to `source` and `source_sha256`. The IR is not recalculated at execution: it is written on publication and recompiled only to check equality (`ir_divergent` if it diverges).
@@ -711,6 +763,15 @@ Behaviour:
 | `decisions[].id` | text | yes | — |
 | `decisions[].condition` | rule (below) | yes | — |
 | `decisions[].then` / `.otherwise` | destination | yes | — |
+| `components[]` | list of component | no; absent from JSON when empty | components of the flow |
+| `components[].kind` | `send_document` | yes | the component type; new kinds are added without changing the rest of the schema |
+| `components[].id` / `.name` | text | id yes; name may be empty | — |
+| `components[].document` | text | yes | id of the document file |
+| `components[].message` | text or `null` | yes (`null` when absent) | optional message sent with the document |
+| `components[].values[]` | list of `document_value` | yes, default `[]` | mapping of the document fields |
+| `values[].field` | text | yes | document field key |
+| `values[].source` | document source (below) | yes | how the field is filled |
+| `components[].goes_to` | destination (below) | yes | where the component leads |
 | `ends[].id` / `.result` | text | id yes; resultado may be `null` | — |
 | `ends[].ends_service` | boolean | yes, default `false` | — |
 | `defs[].name` | text | yes | name of the `def` |
@@ -728,9 +789,30 @@ The comparison of `load` (FX-10) is between the **canonical JSON** (compact, wit
 **Destination** (`goes_to`, `then`, `otherwise`, and what `end` becomes inside them):
 
 ```json
-{"kind": "step",    "id": "confirmation"}
+{"kind": "step",      "id": "confirmation"}
 {"kind": "decision",  "id": "classify"}
-{"kind": "end",      "id": "completed", "result": "Visit booked", "ends_service": true}
+{"kind": "component", "id": "send_proposal"}
+{"kind": "end",       "id": "completed", "result": "Visit booked", "ends_service": true}
+```
+
+**Component** (inside `components[]`):
+
+```json
+{
+  "kind": "send_document",
+  "id": "send_proposal",
+  "name": "Send proposal",
+  "document": "file_proposal",
+  "message": "Here is your proposal.",
+  "values": [
+    {"field": "name",     "source": {"kind": "collected",        "path": "collect.name"}},
+    {"field": "plan",     "source": {"kind": "collected_equals", "path": "collect.plan", "value": "annual"}},
+    {"field": "validity", "source": {"kind": "fixed",            "value": "30 days"}},
+    {"field": "accepted", "source": {"kind": "fixed_mark",       "value": true}},
+    {"field": "notes",    "source": {"kind": "blank"}}
+  ],
+  "goes_to": {"kind": "step", "id": "confirm"}
+}
 ```
 
 **Rule** (`condition`): one node per combinator. `field` is always `"step.field"` in text.
@@ -916,7 +998,7 @@ Two different operations, on purpose:
 
 Rules of the canonical form (for the formatter, FX-29):
 
-- Order of the declarations preserved: `flow`, `step`/`decision` in the order of the file, `def` at the end.
+- Order of the declarations preserved: `flow`, `def` blocks, `step`/`decision` in the order of the file and then the `send_document` components in the order of the file.
 - `field`/`action`/`end` with the two (one) first positional arguments; the rest named.
 - `True`/`False`, double quotes, 4 spaces of indentation, one blank line between declarations, trailing comma kept in multi-line lists.
 - Accents preserved exactly.
@@ -926,11 +1008,12 @@ Rules of the canonical form (for the formatter, FX-29):
 
 **Closed** list: every diagnostic has a code; a new code enters here first. Publishing requires **zero errors**; a warning does not block. The message names the problem and suggests what to fix (the exact format of the response is in `api.md`, when the route exists — FX-27).
 
-The list is checked in **two directions**, and the point of the diagnostic changes with it:
+The list is checked in **three places**, and the point of the diagnostic changes with each one:
 
 | Direction | Input | Where the diagnostic points | Codes |
 |---|---|---|---|
-| **Compiler** (FX-10) | the script text | **line and column** of the excerpt (`line`/`column`, 1-based) | `FLX01`–`FLX29`, `FLX51`–`FLX64` |
+| **Compiler** (FX-10) | the script text | **line and column** of the excerpt (`line`/`column`, 1-based) | `FLX01`–`FLX30`, `FLX33`–`FLX35`, `FLX51`–`FLX64`, `FLX66` |
+| **Projection and publication** | an IR and the organisation documents | **node path** in the structure | `FLX31`, `FLX32` (and the semantic ones) |
 | **Validator** (FX-11) | an **IR** already compiled | **node path** in the structure (`steps[2] (id "delivery") > actions[1] > goes_to`), without line and without column | the semantic ones: `FLX14`–`FLX19`, `FLX21`–`FLX23`, `FLX25`, `FLX27`, `FLX29`, `FLX51`–`FLX55`, `FLX59`–`FLX63`, `FLX65` |
 
 The validator exists for the structure that did **not** go through the compiler now: an imported flow, an old revision, an IR written by hand. See §10.4. The codes that only make sense in the text (`FLX01`–`FLX13`, `FLX20`, `FLX24`, `FLX26`, `FLX28`, `FLX56`–`FLX58`, `FLX64`) are not re-emitted over the IR: there the shape is already guaranteed, and the long-text and trigger ones are writing hints, which the compiler already gave on publication.
@@ -961,12 +1044,18 @@ The validator exists for the structure that did **not** go through the compiler 
 | `FLX21` | malformed combinator: field outside `step.field`, wrong arity (`all_of`/`any_of` < 2, `not_` ≠ 1), unknown combinator | "the rule of decision `classify` uses `equal` without the field and the value: `equal("step.field", "value")`." |
 | `FLX22` | combinator cites a step or field that does not exist | "Action `collection.confirm` compares `report.zip`, but step `report` does not have field `zip`." |
 | `FLX23` | cycle between decisions (including a decision that points at itself) | "The decisions form a cycle (`a → b → a`): a flow cannot go back to a decision already evaluated." |
-| `FLX24` | `def` outside the format: it is not `def name(data)`, uses a reserved name of the dialect, or repeats the name of another `def` | "`def problem_grave(data, extra)` must receive a single argument called `data`: `def problem_grave(data):`." |
+| `FLX24` | `def` outside the format: it is not `def name(data)`, uses a reserved name of the dialect (including `send_document` and `document_value`), or repeats the name of another `def` | "`def problem_grave(data, extra)` must receive a single argument called `data`: `def problem_grave(data):`." |
 | `FLX25` | variable with an invalid format — including a reserved prefix with a field that does not exist (`{client.name}`, `{case.opened_at}`): only `{case.id}` and `{client.peer}` are valid | "The message uses `{client.name}`, which does not exist. The variables are `{step.field}`, `{case.id}` and `{client.peer}`." |
-| `FLX26` | `{...}` in text that does not interpolate | "The `instruction` of step `collection` has `{...}`, but an instruction does not interpolate: the agent reads the text as it is. Use a variable only in `message_to_customer`, `notify_whatsapp` and `sync_calendar`." |
-| `FLX27` | above 60 nodes (steps + decisions + ends) | "The flow has 72 nodes and the limit is 60. Merge similar steps or split the flow." |
+| `FLX26` | `{...}` in text that does not interpolate (`instruction` of a step or `message` of a component) | "The `instruction` of step `collection` has `{...}`, but an instruction does not interpolate: the agent reads the text as it is. Use a variable only in `message_to_customer`, `notify_whatsapp` and `sync_calendar`." |
+| `FLX27` | above 60 nodes (steps + decisions + components + ends) | "The flow has 72 nodes and the limit is 60. Merge similar steps or split the flow." |
 | `FLX28` | `notify_whatsapp` with an invalid number | "The number `123` does not work: use digits with the country code, for example `5521999990000`." |
 | `FLX29` | malformed `sync_calendar`: operation outside `create`/`update`/`remove`, fixed `start`/`end` outside ISO 8601 with a time zone, `end` that is not after `start` (the validator repeats it over the IR) | "`sync_calendar` does not have operation `delete`: use `create`, `update` or `remove`." |
+| `FLX30` | `send_document` without `document` (or with an empty one), or a malformed `send_document`/`document_value` declaration: no source, more than one source, `equals` without `source`, `blank = False`, repeated field key, wrong argument type (for example `values = 42`), unknown or missing argument | "Component `send_proposal` did not receive `document`: choose the id of the document to send (`document = \"<file id>\"`)." |
+| `FLX31` | document absent from the organisation, not a PDF or unreadable (depends on the organisation; checked on projection and publication) | "Document `file_proposal` does not exist in this organisation or cannot be read." |
+| `FLX32` | document field without a mapping or mapping of a field that no longer exists (depends on the organisation; checked on projection and publication) | "Document `file_proposal` has field `name` without a mapping in component `send_proposal`." |
+| `FLX33` | `document_value` origin with an unknown step or field, an invalid `step.field` path, or a field whose step no path visits before the component (not available before this point) | "component `send_proposal` uses `collect.name` as origin for field `name`, but no path visits step `collect` before it: the field is not available before this point." |
+| `FLX34` | attachment field as origin, or `equals` used with a source field that is not `option` | "component `send_proposal` uses `collect.document` as origin for field `name`, but an attachment cannot fill a document field." |
+| `FLX35` | component as the flow `start`, or a cycle formed only by components and decisions without passing through a step | "The components form a cycle without passing through a step (send_a → send_b → send_a): a flow cannot loop back to a component without going through a step." |
 
 ### 10.2 Warnings (they do not block)
 
@@ -974,7 +1063,7 @@ The validator exists for the structure that did **not** go through the compiler 
 |---|---|---|
 | `FLX51` | step without any action | "Step `confirmation` has no `action(...)`: the conversation does not leave it. Add an action with `goes_to`." |
 | `FLX52` | step or decision unreachable from `start` | "Step `confirmation` is not reachable from `start = "collection"`. Check the `goes_to`." |
-| `FLX53` | field that no action requires and no rule reads | "Field `collection.period` is not required by any action or read by any rule: nobody uses the value." |
+| `FLX53` | field that no action requires and no rule or document mapping reads | "Field `collection.period` is not required by any action, read by any rule or mapped in a component: nobody uses the value." |
 | `FLX54` | `equal`/`different` comparing with a value outside the `options` | "Decision `classify` compares `report.affects_now` with `maybe`, which is not one of the options (yes, no): the test never matches." |
 | `FLX55` | condition that always gives the same result (`equal` and `different` of the same field/value in the same conjunction; the same test repeated in a disjunction) | "Decision `classify` cannot be true with `report.affects_now` equal and different from `maybe` at the same time." |
 | `FLX56` | trigger without `examples` | "The trigger has no `examples`: with 2 or 3 typical customer lines Jev is more accurate." |
@@ -987,8 +1076,9 @@ The validator exists for the structure that did **not** go through the compiler 
 | `FLX63` | `on_enter` uses a variable of the step itself | "`on_enter` of step `confirmation` uses `{confirmation.received}`, which is only filled inside the step itself: the message comes out with empty text." |
 | `FLX64` | text above the recommended length (`when`/`not_when` > 400; `instruction` > 1000) | "The `instruction` of step `collection` has 1240 characters; the recommended maximum is 1000, because it enters the prompt on every turn." |
 | `FLX65` | `forward(...)` cites a department the organisation does not have, or a name that matches more than one department | "The forwarding sends the service to department `Logistics`, which does not exist in this organisation: the effect will fail in the conversation. Check the department name." |
+| `FLX66` | `document_value` origin is available in a visited step on some path to the component but not required in `requires` by every path: the field may come out blank | "component `send_proposal` uses `collect.name` as origin for field `name`, but some paths reach it without requiring `collect.name` in an action: the field may come out blank." |
 
-`FLX65` is the only code that is born **only** over the IR, on publication: it depends on the list of departments of the organisation, which the script text does not know. See §4.9 and §10.4.
+`FLX31`, `FLX32` and `FLX65` are born **only** over the IR, on projection and publication: they depend on the documents or departments of the organisation, which the script text does not know. See §4.10, §4.9 and §10.4.
 
 ### 10.3 Execution failures (they are not publication diagnostics)
 
@@ -1033,21 +1123,22 @@ Two pure operations work over the IR, without a database, without network, witho
 
 **Department matching:** it ignores leading and trailing spaces and case; **accents count** (an accented letter makes the stored name different from the one written in the script). A name that does not match or that matches more than one department comes out with `FLX65` and without an id: publication writes the empty resolution and the service records the effect as `failed`, with an event in the Case (the transition is not undone, L11).
 
-## 11. The three example flows
+## 11. The example flows
 
 | File | What it teaches |
 |---|---|
 | [`tests/flows/examples/schedule_visit.star`](../../tests/flows/examples/schedule_visit.star) | the minimal shape: header, trigger, two steps, two ends |
 | [`tests/flows/examples/triage_support.star`](../../tests/flows/examples/triage_support.star) | decision in both forms: combinator (`all_of`/`equal`) and `def`; three ends |
 | [`tests/flows/examples/confirm_delivery.star`](../../tests/flows/examples/confirm_delivery.star) | effects: message to the customer with a variable, `notify_whatsapp` to the team with `{case.id}`, `forward` to another department and an end that closes the service |
+| [`tests/flows/examples/send_document.star`](../../tests/flows/examples/send_document.star) | component `send_document` with `document_value` mappings (`source`, `equals`, `fixed`, `fixed_mark`, `blank`) and a component destination from an action |
 
-The three are loaded by the validator and end with no diagnostic at all; the IR of each one is generated by `poph flow ir`.
+The examples are loaded by the validator and end with no diagnostic at all; the IR of each one is generated by `poph flow ir`.
 
 > **Language of the examples.** The example scripts shown in this document use the labels and sentences this
 > document uses. The files published under `tests/flows/examples/` are golden test inputs; the IR samples above
 > mirror this document, not the bytes of those files.
 
-The **41 compiler diagnostics** (`FLX01`–`FLX29`, `FLX51`–`FLX64`) each have a mutated case that triggers them, in the test folder of the crate; `FLX65` has a case over the IR (§10.4). The execution failures (`FLXR01`–`FLXR06`) belong to the engine (FX-13 onwards) and are not covered by those validators.
+The **46 compiler diagnostics** (`FLX01`–`FLX30`, `FLX33`–`FLX35`, `FLX51`–`FLX64`, `FLX66`) each have a mutated case that triggers them, in the test folder of the crate; `FLX65` has a case over the IR (§10.4). `FLX31` and `FLX32` depend on the organisation and belong to projection and publication. The execution failures (`FLXR01`–`FLXR06`) belong to the engine (FX-13 onwards) and are not covered by those validators.
 
 ## 12. What changes in relation to POP Atende
 

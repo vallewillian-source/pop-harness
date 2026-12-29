@@ -254,6 +254,7 @@ fn anchors_are_char_boundaries_with_unique_paths() {
                 AnchorKind::Field => "field(",
                 AnchorKind::Action => "action(",
                 AnchorKind::Decision => "decision(",
+                AnchorKind::Component => "send_document(",
                 AnchorKind::End => "end(",
                 AnchorKind::Def => "def ",
                 AnchorKind::Destination => continue,

@@ -36,6 +36,10 @@ pub fn render_block_with_locale(ir: &Ir, state: &State, locale: PromptLocale) ->
             None => line(&mut out, &fill(text.step_missing, &[id])),
         },
         Destination::Decision { id } => line(&mut out, &fill(text.decision_at, &[id])),
+        Destination::Component { id } => line(
+            &mut out,
+            &format!("the flow component `{id}` is not supported in this version"),
+        ),
         Destination::End { id, result, .. } => match result {
             Some(result_text) => line(&mut out, &fill(text.end_with_result, &[id, result_text])),
             None => line(&mut out, &fill(text.end_without_result, &[id])),
@@ -194,6 +198,9 @@ fn destination_in_words(text: &FlowsText, ir: &Ir, destination: &Destination) ->
             None => fill(text.goes_step_id, &[id]),
         },
         Destination::Decision { id } => fill(text.goes_decision, &[id]),
+        Destination::Component { id } => {
+            format!("component `{id}` (not supported in this version)")
+        }
         Destination::End {
             result,
             ends_service,

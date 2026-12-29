@@ -27,6 +27,7 @@ pub enum AnchorKind {
     Action,
     Destination,
     Decision,
+    Component,
     End,
     Def,
 }
@@ -41,6 +42,7 @@ impl AnchorKind {
             Self::Action => "action",
             Self::Destination => "destination",
             Self::Decision => "decision",
+            Self::Component => "component",
             Self::End => "end",
             Self::Def => "def",
         }

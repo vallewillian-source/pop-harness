@@ -7,9 +7,16 @@ use starlark::values::Value;
 use starlark::values::none::NoneType;
 use starlark::values::tuple::UnpackTuple;
 
-pub const DECLARATIONS: &[&str] = &["flow", "step", "decision"];
+pub const DECLARATIONS: &[&str] = &["flow", "step", "decision", "send_document"];
 
-pub const VALUES: &[&str] = &["trigger", "field", "action", "end", "function"];
+pub const VALUES: &[&str] = &[
+    "trigger",
+    "field",
+    "action",
+    "end",
+    "function",
+    "document_value",
+];
 
 pub const EFFECTS: &[&str] = &[
     "message_to_customer",
@@ -102,6 +109,10 @@ fn declarations(builder: &mut GlobalsBuilder) {
         Ok(NoneType)
     }
 
+    fn send_document<'v>(#[starlark(kwargs)] _kwargs: Value<'v>) -> starlark::Result<NoneType> {
+        Ok(NoneType)
+    }
+
     fn trigger<'v>(#[starlark(kwargs)] _kwargs: Value<'v>) -> starlark::Result<NoneType> {
         Ok(NoneType)
     }
@@ -127,6 +138,13 @@ fn declarations(builder: &mut GlobalsBuilder) {
     }
 
     fn function(_name: &str) -> starlark::Result<NoneType> {
+        Ok(NoneType)
+    }
+
+    fn document_value<'v>(
+        _field: &str,
+        #[starlark(kwargs)] _kwargs: Value<'v>,
+    ) -> starlark::Result<NoneType> {
         Ok(NoneType)
     }
 
@@ -245,11 +263,13 @@ mod tests {
             "flow",
             "step",
             "decision",
+            "send_document",
             "trigger",
             "field",
             "action",
             "end",
             "function",
+            "document_value",
             "message_to_customer",
             "notify_whatsapp",
             "forward",
@@ -286,7 +306,7 @@ mod tests {
             "zip",
         ];
         assert_eq!(allowed_names(), expected.to_vec());
-        assert_eq!(allowed_names().len(), 42);
+        assert_eq!(allowed_names().len(), 44);
         for name in [
             "time", "open", "random", "os", "socket", "print", "load", "eval", "fail",
         ] {

@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 
-use crate::ir::{Action, Decision, Destination, Effect, End, Field, Ir, Rule, Step};
+use crate::ir::{
+    Action, Component, Decision, Destination, DocumentValue, Effect, End, Field, Ir, Rule, Step,
+};
 use poph_types::{ActionActor, FieldKind};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -87,6 +89,14 @@ pub enum ChangeType {
     StartChanged,
     #[serde(rename = "text_changed")]
     TextChanged,
+    #[serde(rename = "new_component")]
+    NewComponent,
+    #[serde(rename = "removed_component")]
+    RemovedComponent,
+    #[serde(rename = "document_changed")]
+    DocumentChanged,
+    #[serde(rename = "values_changed")]
+    ValuesChanged,
 }
 
 impl ChangeType {
@@ -119,6 +129,10 @@ impl ChangeType {
             Self::TriggerChanged => "trigger_changed",
             Self::StartChanged => "start_changed",
             Self::TextChanged => "text_changed",
+            Self::NewComponent => "new_component",
+            Self::RemovedComponent => "removed_component",
+            Self::DocumentChanged => "document_changed",
+            Self::ValuesChanged => "values_changed",
         }
     }
 }
@@ -147,6 +161,7 @@ pub fn diff(old_ir: &Ir, new_ir: &Ir) -> Vec<Change> {
     header(old_ir, new_ir, &mut output);
     steps(old_ir, new_ir, &mut output);
     decisions(old_ir, new_ir, &mut output);
+    components(old_ir, new_ir, &mut output);
     ends(old_ir, new_ir, &mut output);
     defs(old_ir, new_ir, &mut output);
     output
@@ -690,6 +705,180 @@ fn removed_decision(a: &Ir, decision: &Decision, out: &mut Vec<Change>) {
     ));
 }
 
+fn components(a: &Ir, b: &Ir, out: &mut Vec<Change>) {
+    for new in &b.components {
+        match a.components.iter().find(|old| old.id() == new.id()) {
+            Some(old) => compare_component(a, b, old, new, out),
+            None => new_component(b, new, out),
+        }
+    }
+    for old in &a.components {
+        if !b.components.iter().any(|new| new.id() == old.id()) {
+            removed_component(a, old, out);
+        }
+    }
+}
+
+fn new_component(b: &Ir, component: &Component, out: &mut Vec<Change>) {
+    let id = component.id();
+    let (impact, text) = if reachable(b, id) {
+        (
+            Impact::RouteChanged,
+            format!(
+                "component `{id}`{} is new and is already the destination of some action, decision or component: new conversations go through it.",
+                parenthesize(component.name())
+            ),
+        )
+    } else {
+        (
+            Impact::None,
+            format!(
+                "component `{id}`{} is new, but no action, decision or component leads to it: nothing changes in the conversation.",
+                parenthesize(component.name())
+            ),
+        )
+    };
+    out.push(Change::new(
+        ChangeType::NewComponent,
+        impact,
+        &component_target(id),
+        text,
+    ));
+}
+
+fn removed_component(a: &Ir, component: &Component, out: &mut Vec<Change>) {
+    let id = component.id();
+    let (impact, text) = if reachable(a, id) {
+        (
+            Impact::RouteChanged,
+            format!(
+                "component `{id}`{} was removed: new conversations no longer go through it.",
+                parenthesize(component.name())
+            ),
+        )
+    } else {
+        (
+            Impact::None,
+            format!(
+                "component `{id}`{} was removed, but no action, decision or component used it: nothing changes in the conversation.",
+                parenthesize(component.name())
+            ),
+        )
+    };
+    out.push(Change::new(
+        ChangeType::RemovedComponent,
+        impact,
+        &component_target(id),
+        text,
+    ));
+}
+
+fn compare_component(a: &Ir, b: &Ir, ea: &Component, eb: &Component, out: &mut Vec<Change>) {
+    let id = eb.id();
+    let target = component_target(id);
+    if ea.name() != eb.name() {
+        out.push(Change::new(
+            ChangeType::TextChanged,
+            Impact::None,
+            &target,
+            format!(
+                "the name of component `{id}` changed from \"{}\" to \"{}\".",
+                ea.name(),
+                eb.name()
+            ),
+        ));
+    }
+    let (
+        Component::SendDocument {
+            document: document_a,
+            message: message_a,
+            values: values_a,
+            goes_to: goes_to_a,
+            ..
+        },
+        Component::SendDocument {
+            document: document_b,
+            message: message_b,
+            values: values_b,
+            goes_to: goes_to_b,
+            ..
+        },
+    ) = (ea, eb);
+    if document_a != document_b {
+        out.push(Change::new(
+            ChangeType::DocumentChanged,
+            Impact::EffectTriggered,
+            &format!("{target}/document"),
+            format!(
+                "component `{id}` now sends document \"{document_b}\", and before it sent \"{document_a}\": the customer receives another file."
+            ),
+        ));
+    }
+    if message_a != message_b {
+        out.push(Change::new(
+            ChangeType::TextChanged,
+            Impact::EffectTriggered,
+            &format!("{target}/message"),
+            format!(
+                "the message of component `{id}` changed from {} to {}: the customer receives the new text together with the document.",
+                text_or_empty(message_a.as_deref()),
+                text_or_empty(message_b.as_deref())
+            ),
+        ));
+    }
+    if values_a != values_b {
+        out.push(Change::new(
+            ChangeType::ValuesChanged,
+            Impact::EffectTriggered,
+            &format!("{target}/values"),
+            format!(
+                "the values mapped by component `{id}` changed ({}): the document may be filled differently.",
+                values_phrase(values_b)
+            ),
+        ));
+    }
+    if destination_key(goes_to_a) != destination_key(goes_to_b) {
+        out.push(Change::new(
+            ChangeType::DestinationChanged,
+            Impact::RouteChanged,
+            &target,
+            format!(
+                "component `{id}` now leads to {}, and before it led to {}.",
+                destination_phrase(b, goes_to_b),
+                destination_phrase(a, goes_to_a)
+            ),
+        ));
+    }
+}
+
+fn values_phrase(values: &[DocumentValue]) -> String {
+    if values.is_empty() {
+        return "no field".to_owned();
+    }
+    values
+        .iter()
+        .map(|value| {
+            let source = match &value.source {
+                crate::ir::DocumentSource::Collected { path } => {
+                    format!("collects {path}")
+                }
+                crate::ir::DocumentSource::CollectedEquals { path, value } => {
+                    format!("collects {path} when it equals \"{value}\"")
+                }
+                crate::ir::DocumentSource::Fixed { value } => {
+                    format!("fixed \"{value}\"")
+                }
+                crate::ir::DocumentSource::FixedMark { value } => {
+                    format!("fixed mark {value}")
+                }
+                crate::ir::DocumentSource::Blank => "blank".to_owned(),
+            };
+            format!("`{}` {source}", value.field)
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 fn ends(a: &Ir, b: &Ir, out: &mut Vec<Change>) {
     for new in &b.ends {
         match a.ends.iter().find(|old| old.id == new.id) {
@@ -950,6 +1139,10 @@ fn reachable(ir: &Ir, id: &str) -> bool {
             .decisions
             .iter()
             .any(|decision| decision.then.id() == id || decision.otherwise.id() == id)
+        || ir
+            .components
+            .iter()
+            .any(|component| component.goes_to().id() == id)
 }
 
 fn used_by_decision(ir: &Ir, name: &str) -> bool {
@@ -977,6 +1170,7 @@ fn destination_key(destination: &Destination) -> (&'static str, &str) {
     match destination {
         Destination::Step { id } => ("step", id),
         Destination::Decision { id } => ("decision", id),
+        Destination::Component { id } => ("component", id),
         Destination::End { id, .. } => ("end", id),
     }
 }
@@ -988,6 +1182,12 @@ fn destination_phrase(ir: &Ir, destination: &Destination) -> String {
             None => format!("step `{id}`"),
         },
         Destination::Decision { id } => format!("decision `{id}`"),
+        Destination::Component { id } => {
+            match ir.components.iter().find(|component| component.id() == id) {
+                Some(component) => format!("component `{id}`{}", parenthesize(component.name())),
+                None => format!("component `{id}`"),
+            }
+        }
         Destination::End {
             id, ends_service, ..
         } => {
@@ -1025,6 +1225,10 @@ fn join(rules: &[Rule], separador: &str) -> String {
 
 fn stage_target(id: &str) -> String {
     format!("step:{id}")
+}
+
+fn component_target(id: &str) -> String {
+    format!("component:{id}")
 }
 
 fn field_label<'a>(step: &'a Step, field: &str) -> &'a str {

@@ -584,6 +584,7 @@ name	doctor	published cli command: doctor
 name	document	published json field: document
 name	document_links	published table: document_links
 name	document_templates	published table: document_templates
+name	document_value	flow language word, frozen by P6
 name	download_attempts	published column: download_attempts
 name	download_hosts	published toml key: download_hosts
 name	download_next_attempt_at	published column: download_next_attempt_at
@@ -1560,6 +1561,7 @@ name	secrets_enc	published column: secrets_enc
 name	secrets_filled	published json field: secrets_filled
 name	section	published json field: section
 name	semantic_equality	published json field: semantic_equality
+name	send_document	flow language word, frozen by P6
 name	sender	published plugin protocol: sender
 name	sent_at	published column: sent_at
 name	seq	published column: seq

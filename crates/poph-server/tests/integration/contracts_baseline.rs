@@ -863,7 +863,12 @@ async fn capture_contracts() {
     names.dedup();
     write_text(&output.join("metrics/types.txt"), &names.join("\n"));
 
-    for example in ["schedule_visit", "confirm_delivery", "triage_support"] {
+    for example in [
+        "schedule_visit",
+        "confirm_delivery",
+        "triage_support",
+        "send_document",
+    ] {
         let text = fs::read_to_string(format!(
             "{}/../../tests/flows/examples/{example}.star",
             env!("CARGO_MANIFEST_DIR")

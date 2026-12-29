@@ -507,6 +507,11 @@ fn response_of_action(
         Destination::End { .. } | Destination::Decision { .. } => {
             output.push_str(&fill(text.flow_reached_outcome, &[&ir.flow.name]));
         }
+        Destination::Component { id } => {
+            output.push_str(&format!(
+                "the flow component `{id}` is not supported in this version"
+            ));
+        }
     }
     output.push_str(&describe(ir, new, text));
     if !result.effects.is_empty() {
@@ -545,6 +550,11 @@ fn describe(ir: &Ir, state: &StateEngine, text: &ToolsText) -> String {
         }
         Destination::Decision { .. } => {
             output.push_str(text.flow_decision);
+        }
+        Destination::Component { id } => {
+            output.push_str(&format!(
+                "the flow component `{id}` is not supported in this version"
+            ));
         }
         Destination::End { result, .. } => {
             match result {

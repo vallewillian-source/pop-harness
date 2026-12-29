@@ -78,6 +78,7 @@ fn ir_with(name: &str, beginning: &str, steps: Vec<Step>) -> Ir {
         start: beginning.to_owned(),
         steps,
         decisions: Vec::new(),
+        components: Vec::new(),
         ends: vec![End {
             id: "ok".to_owned(),
             result: Some("Order approved".to_owned()),
