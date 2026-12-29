@@ -2609,6 +2609,13 @@
             "minimum": 0,
             "type": "integer"
           },
+          "component": {
+            "description": "Component id, only for a verified `send_document` effect.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "created_at": {
             "format": "int64",
             "type": "integer"
@@ -2625,6 +2632,20 @@
           },
           "kind": {
             "description": "Effect kind, only when it matches the declaration of the exact revision.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mode": {
+            "description": "Delivery mode once sent: `file` or `link`; omitted until the delivery record is found.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "description": "Closed failure code (`text_does_not_fit`, `no_file_output`, `no_public_base_url`, `attempts_exhausted`, `effect_unavailable` or `delivery_failed`), only for a `send_document` effect with a recorded failure.",
             "type": [
               "string",
               "null"
@@ -2743,6 +2764,13 @@
               "null"
             ]
           },
+          "component": {
+            "description": "Component id, only for a verified `send_document` effect.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "id": {
             "type": [
               "string",
@@ -2762,6 +2790,13 @@
             ]
           },
           "node": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "description": "Closed failure code, only for a `send_document` effect that failed.",
             "type": [
               "string",
               "null"
@@ -2909,11 +2944,18 @@
         "type": "object"
       },
       "FlowRunVisited": {
-        "description": "Step, action and decision ids the run visited, in first-visit order.",
+        "description": "Step, action, decision and component ids the run visited, in first-visit order.",
         "properties": {
           "actions": {
             "items": {
               "$ref": "#/components/schemas/FlowRunVisitedAction"
+            },
+            "type": "array"
+          },
+          "components": {
+            "description": "Component ids the run passed through, first-visit order; omitted when the revision declares no component.",
+            "items": {
+              "type": "string"
             },
             "type": "array"
           },
@@ -4194,6 +4236,13 @@
                   "minimum": 0,
                   "type": "integer"
                 },
+                "component": {
+                  "description": "Component id, only for a verified `send_document` effect.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
                 "created_at": {
                   "format": "int64",
                   "type": "integer"
@@ -4210,6 +4259,20 @@
                 },
                 "kind": {
                   "description": "Effect kind, only when it matches the declaration of the exact revision.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "mode": {
+                  "description": "Delivery mode once sent: `file` or `link`; omitted until the delivery record is found.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "reason": {
+                  "description": "Closed failure code (`text_does_not_fit`, `no_file_output`, `no_public_base_url`, `attempts_exhausted`, `effect_unavailable` or `delivery_failed`), only for a `send_document` effect with a recorded failure.",
                   "type": [
                     "string",
                     "null"

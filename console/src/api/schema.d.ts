@@ -3534,6 +3534,8 @@ export interface components {
         FlowRunEffect: {
             /** Format: int32 */
             attempts: number;
+            /** @description Component id, only for a verified `send_document` effect. */
+            component?: string | null;
             /** Format: int64 */
             created_at: number;
             id: string;
@@ -3541,6 +3543,10 @@ export interface components {
             key?: string | null;
             /** @description Effect kind, only when it matches the declaration of the exact revision. */
             kind?: string | null;
+            /** @description Delivery mode once sent: `file` or `link`; omitted until the delivery record is found. */
+            mode?: string | null;
+            /** @description Closed failure code (`text_does_not_fit`, `no_file_output`, `no_public_base_url`, `attempts_exhausted`, `effect_unavailable` or `delivery_failed`), only for a `send_document` effect with a recorded failure. */
+            reason?: string | null;
             /** Format: int64 */
             sent_at?: number | null;
             state: string;
@@ -3579,10 +3585,14 @@ export interface components {
         FlowRunEventEffect: {
             /** Format: int32 */
             attempt?: number | null;
+            /** @description Component id, only for a verified `send_document` effect. */
+            component?: string | null;
             id?: string | null;
             key?: string | null;
             kind?: string | null;
             node?: string | null;
+            /** @description Closed failure code, only for a `send_document` effect that failed. */
+            reason?: string | null;
         };
         /** @description Flow summary attached to a run. */
         FlowRunFlow: {
@@ -3642,9 +3652,11 @@ export interface components {
              */
             version: number;
         };
-        /** @description Step, action and decision ids the run visited, in first-visit order. */
+        /** @description Step, action, decision and component ids the run visited, in first-visit order. */
         FlowRunVisited: {
             actions: components["schemas"]["FlowRunVisitedAction"][];
+            /** @description Component ids the run passed through, first-visit order; omitted when the revision declares no component. */
+            components?: string[];
             decisions: string[];
             steps: string[];
         };
@@ -4091,6 +4103,8 @@ export interface components {
             items: {
                 /** Format: int32 */
                 attempts: number;
+                /** @description Component id, only for a verified `send_document` effect. */
+                component?: string | null;
                 /** Format: int64 */
                 created_at: number;
                 id: string;
@@ -4098,6 +4112,10 @@ export interface components {
                 key?: string | null;
                 /** @description Effect kind, only when it matches the declaration of the exact revision. */
                 kind?: string | null;
+                /** @description Delivery mode once sent: `file` or `link`; omitted until the delivery record is found. */
+                mode?: string | null;
+                /** @description Closed failure code (`text_does_not_fit`, `no_file_output`, `no_public_base_url`, `attempts_exhausted`, `effect_unavailable` or `delivery_failed`), only for a `send_document` effect with a recorded failure. */
+                reason?: string | null;
                 /** Format: int64 */
                 sent_at?: number | null;
                 state: string;
