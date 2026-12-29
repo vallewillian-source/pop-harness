@@ -22,6 +22,8 @@ const FIELD_ARGS: &[&str] = &["id", "label", "kind", "required", "options", "hel
 const ACTION_ARGS: &[&str] = &["id", "label", "goes_to", "requires", "actor", "effects"];
 const DECISION_ARGS: &[&str] = &["id", "condition", "then", "otherwise"];
 const END_ARGS: &[&str] = &["id", "result", "ends_service"];
+const COMPONENT_ARGS: &[&str] = &["id", "name", "document", "message", "values", "goes_to"];
+const DOCUMENT_VALUE_ARGS: &[&str] = &["field", "source", "equals", "fixed", "blank"];
 const SYNC_CALENDAR_ARGS: &[&str] = &["operation", "start", "end", "title", "location", "executor"];
 const EFFECT_ARGS: &[&str] = &[
     "text",
@@ -50,6 +52,8 @@ pub enum SpanKind {
     Effect,
     Rule,
     Decision,
+    Component,
+    DocumentValue,
     Destination,
     End,
     Def,
@@ -71,6 +75,8 @@ impl SpanKind {
             Self::Effect => "effect",
             Self::Rule => "rule",
             Self::Decision => "decision",
+            Self::Component => "component",
+            Self::DocumentValue => "document_value",
             Self::Destination => "destination",
             Self::End => "end",
             Self::Def => "def",
@@ -170,6 +176,8 @@ pub(crate) struct SpanIndex {
     pub ends_order: Vec<String>,
     pub step_paths: Vec<String>,
     pub decision_paths: Vec<String>,
+    pub component_paths: Vec<String>,
+    pub document_sources: Vec<StringRef>,
     pub def_paths: Vec<String>,
 }
 
@@ -254,9 +262,11 @@ impl<'a> Walker<'a> {
         };
         let mut step = 0usize;
         let mut decision = 0usize;
+        let mut component = 0usize;
         let mut def = 0usize;
         let mut step_ends: Vec<EndRef> = Vec::new();
         let mut decision_ends: Vec<EndRef> = Vec::new();
+        let mut component_ends: Vec<EndRef> = Vec::new();
         for item in items {
             match &item.node {
                 Stmt::Def(definition) => {
@@ -296,6 +306,15 @@ impl<'a> Walker<'a> {
                             self.index.decision_paths.push(path);
                             decision += 1;
                         }
+                        "send_document" => {
+                            let path = match call_id(args) {
+                                Some(id) => format!("components[{id}]"),
+                                None => format!("components[{component}]"),
+                            };
+                            self.component(args, expression.span, &path, &mut component_ends);
+                            self.index.component_paths.push(path);
+                            component += 1;
+                        }
                         _ => {}
                     }
                 }
@@ -304,6 +323,7 @@ impl<'a> Walker<'a> {
         }
         let mut ordered: Vec<EndRef> = step_ends;
         ordered.extend(decision_ends);
+        ordered.extend(component_ends);
         let mut seen: Vec<String> = Vec::new();
         for reference in ordered {
             if !seen.contains(&reference.id) {
@@ -521,6 +541,74 @@ impl<'a> Walker<'a> {
                 _ => {
                     self.value(&child, expr);
                     self.string_at(expr);
+                }
+            }
+        }
+    }
+
+    fn component(
+        &mut self,
+        args: &'a CallArgsP<AstNoPayload>,
+        span: Span,
+        path: &str,
+        ends: &mut Vec<EndRef>,
+    ) {
+        let items = arguments(args, COMPONENT_ARGS);
+        self.call(path, span, &items);
+        self.node(path, SpanKind::Component, span);
+        for (name, expr, _) in &items {
+            let child = format!("{path}.{name}");
+            match name.as_str() {
+                "values" => self.document_values(expr, &child),
+                "goes_to" => self.destination(expr, &child, ends),
+                _ => {
+                    self.value(&child, expr);
+                    self.string_at(expr);
+                }
+            }
+        }
+    }
+
+    fn document_values(&mut self, expr: &'a AstExpr, path: &str) {
+        let Some(items) = self.list_items(path, expr) else {
+            self.value(path, expr);
+            return;
+        };
+        for (index, item) in items.iter().enumerate() {
+            let value_path = format!("{path}[{index}]");
+            let Expr::Call(target, args) = &item.node else {
+                continue;
+            };
+            let Expr::Identifier(name) = &target.node else {
+                continue;
+            };
+            if name.node.ident != "document_value" {
+                continue;
+            }
+            let items = arguments(args, DOCUMENT_VALUE_ARGS);
+            self.call(&value_path, item.span, &items);
+            self.node(&value_path, SpanKind::DocumentValue, item.span);
+            for (name, value, _) in &items {
+                let child = format!("{value_path}.{name}");
+                self.value(&child, value);
+                match name.as_str() {
+                    "source" => {
+                        if let Some(text) = self.string_at(value) {
+                            self.index.document_sources.push(StringRef {
+                                start: value.span.begin().get(),
+                                end: value.span.end().get(),
+                                value: text,
+                            });
+                        }
+                        self.value(&format!("{value_path}.source.path"), value);
+                    }
+                    "equals" | "fixed" => {
+                        self.string_at(value);
+                        self.value(&format!("{value_path}.source.value"), value);
+                    }
+                    _ => {
+                        self.string_at(value);
+                    }
                 }
             }
         }
@@ -755,6 +843,17 @@ impl<'a> Walker<'a> {
         }
         self.index.calls.insert(path.to_owned(), frame);
     }
+}
+
+fn call_id(args: &CallArgsP<AstNoPayload>) -> Option<String> {
+    for argument in &args.args {
+        if let Argument::Named(name, expr) = &argument.node
+            && name.node == "id"
+        {
+            return string_value(expr);
+        }
+    }
+    None
 }
 
 fn arguments<'a>(

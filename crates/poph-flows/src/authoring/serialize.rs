@@ -1,7 +1,10 @@
 use poph_types::ActionActor;
 
 use crate::formatter;
-use crate::ir::{Action, Decision, Def, Destination, Effect, End, Field, Ir, Rule, Step, Trigger};
+use crate::ir::{
+    Action, Component, Decision, Def, Destination, DocumentSource, DocumentValue, Effect, End,
+    Field, Ir, Rule, Step, Trigger,
+};
 
 pub(crate) fn document(ir: &Ir) -> String {
     formatter::print(ir)
@@ -65,6 +68,67 @@ pub(crate) fn field_kind(kind: poph_types::FieldKind) -> String {
 
 pub(crate) fn boolean(value: bool) -> String {
     formatter::emit_bool(value)
+}
+
+pub(crate) fn component(component: &Component) -> String {
+    match component {
+        Component::SendDocument {
+            id,
+            name,
+            document,
+            message,
+            values,
+            goes_to,
+        } => {
+            let mut text = String::from("send_document(\n");
+            text.push_str(&format!("    id = {},\n", text_literal(id)));
+            text.push_str(&format!("    name = {},\n", text_literal(name)));
+            text.push_str(&format!("    document = {},\n", text_literal(document)));
+            if let Some(message) = message {
+                text.push_str(&format!("    message = {},\n", text_literal(message)));
+            }
+            if !values.is_empty() {
+                text.push_str("    values = [\n");
+                for value in values {
+                    text.push_str("        ");
+                    text.push_str(&document_value(value));
+                    text.push_str(",\n");
+                }
+                text.push_str("    ],\n");
+            }
+            text.push_str(&format!("    goes_to = {},\n", destination(goes_to)));
+            text.push(')');
+            text
+        }
+    }
+}
+
+pub(crate) fn document_value(value: &DocumentValue) -> String {
+    let mut text = format!("document_value({}", text_literal(&value.field));
+    match &value.source {
+        DocumentSource::Collected { path } => {
+            text.push_str(&format!(", source = {}", text_literal(path)));
+        }
+        DocumentSource::CollectedEquals { path, value } => {
+            text.push_str(&format!(", source = {}", text_literal(path)));
+            text.push_str(&format!(", equals = {}", text_literal(value)));
+        }
+        DocumentSource::Fixed { value } => {
+            text.push_str(&format!(", fixed = {}", text_literal(value)));
+        }
+        DocumentSource::FixedMark { value } => {
+            text.push_str(&format!(", fixed = {}", boolean(*value)));
+        }
+        DocumentSource::Blank => {
+            text.push_str(&format!(", blank = {}", boolean(true)));
+        }
+    }
+    text.push(')');
+    text
+}
+
+fn text_literal(text: &str) -> String {
+    formatter::emit_text(text)
 }
 
 pub(crate) fn def_source(definition: &Def) -> String {

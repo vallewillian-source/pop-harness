@@ -11,7 +11,8 @@ use crate::cache::sha256_of_source;
 use crate::compiler::Limits;
 use crate::diagnostics::Diagnostic;
 use crate::ir::{
-    Action, Decision, Def, Destination, Effect, End, Field, Flow, Ir, Rule, Step, Trigger,
+    Action, Component, Decision, Def, Destination, DocumentSource, DocumentValue, Effect, End,
+    Field, Flow, Ir, Rule, Step, Trigger,
 };
 
 pub const LOWERING_VERSION: u32 = 1;
@@ -185,15 +186,6 @@ fn lower_kept(source: &str, digest: &str, edits: &[LowerEdit], limits: &Limits) 
         return result;
     }
     let base_ir = base.ir.clone().expect("a valid projection has IR");
-    if !base_ir.components.is_empty() {
-        let mut result = from_projection(base, LowerStatus::Rejected);
-        result.base_digest = Some(base_digest);
-        result.issues.push(LowerIssue::new(
-            "component_not_supported",
-            "the flow uses a component, which is not supported in this version",
-        ));
-        return result;
-    }
     let Some(index) = spans::index(source) else {
         let mut result = from_projection(base, LowerStatus::Rejected);
         result.base_digest = Some(base_digest);
@@ -255,16 +247,6 @@ fn lower_fresh(document: &Value, limits: &Limits) -> Lowered {
             );
         }
     };
-    if !expected.components.is_empty() {
-        return rejected(
-            None,
-            None,
-            LowerIssue::new(
-                "component_not_supported",
-                "the flow uses a component, which is not supported in this version",
-            ),
-        );
-    }
     let candidate = serialize::document(&expected);
     finish_fresh(&candidate, expected, limits)
 }
@@ -403,6 +385,7 @@ fn rejected(source: Option<String>, base_digest: Option<String>, issue: LowerIss
 enum Seg {
     Name(String),
     Index(usize),
+    Key(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -472,6 +455,24 @@ enum DefProp {
     Source,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ComponentProp {
+    Id,
+    Name,
+    Document,
+    Message,
+    Values,
+    GoesTo,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DocumentValueProp {
+    Field,
+    Source,
+    SourcePath,
+    SourceValue,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Slot {
     Flow,
@@ -501,6 +502,27 @@ enum Slot {
     Defs,
     Def(usize),
     DefProp(usize, DefProp),
+    Components,
+    Component {
+        id: String,
+        index: usize,
+    },
+    ComponentProp {
+        id: String,
+        index: usize,
+        prop: ComponentProp,
+    },
+    DocumentValue {
+        id: String,
+        index: usize,
+        value: usize,
+    },
+    DocumentValueProp {
+        id: String,
+        index: usize,
+        value: usize,
+        prop: DocumentValueProp,
+    },
 }
 
 fn tokenize(path: &str) -> Result<Vec<Seg>, String> {
@@ -523,18 +545,31 @@ fn tokenize(path: &str) -> Result<Vec<Seg>, String> {
         tokens.push(Seg::Name(name));
         while index < bytes.len() && bytes[index] == b'[' {
             index += 1;
-            let digits = index;
-            while index < bytes.len() && bytes[index].is_ascii_digit() {
+            let start = index;
+            if index < bytes.len() && bytes[index].is_ascii_digit() {
+                while index < bytes.len() && bytes[index].is_ascii_digit() {
+                    index += 1;
+                }
+                if index >= bytes.len() || bytes[index] != b']' {
+                    return Err(format!("`{path}` has an invalid list index"));
+                }
+                let number = path[start..index]
+                    .parse::<usize>()
+                    .map_err(|_| format!("`{path}` has an invalid list index"))?;
+                index += 1;
+                tokens.push(Seg::Index(number));
+            } else {
+                while index < bytes.len()
+                    && (bytes[index].is_ascii_alphanumeric() || bytes[index] == b'_')
+                {
+                    index += 1;
+                }
+                if index == start || index >= bytes.len() || bytes[index] != b']' {
+                    return Err(format!("`{path}` has an invalid list index"));
+                }
+                tokens.push(Seg::Key(path[start..index].to_owned()));
                 index += 1;
             }
-            if index == digits || index >= bytes.len() || bytes[index] != b']' {
-                return Err(format!("`{path}` has an invalid list index"));
-            }
-            let number = path[digits..index]
-                .parse::<usize>()
-                .map_err(|_| format!("`{path}` has an invalid list index"))?;
-            index += 1;
-            tokens.push(Seg::Index(number));
         }
         if index == bytes.len() {
             break;
@@ -564,7 +599,7 @@ fn index(segment: Option<&Seg>) -> Result<usize, String> {
     }
 }
 
-fn parse_slot(path: &str) -> Result<Slot, String> {
+fn parse_slot(path: &str, ir: &Ir) -> Result<Slot, String> {
     let tokens = tokenize(path)?;
     let head = name(tokens.first())?;
     let slot = match head {
@@ -581,6 +616,7 @@ fn parse_slot(path: &str) -> Result<Slot, String> {
         },
         "steps" => parse_step_slot(&tokens, path)?,
         "decisions" => parse_decision_slot(&tokens, path)?,
+        "components" => parse_component_slot(&tokens, path, ir)?,
         "ends" => match tokens.len() {
             1 => Slot::Ends,
             2 => Slot::End(index(tokens.get(1))?),
@@ -725,6 +761,99 @@ fn parse_decision_slot(tokens: &[Seg], path: &str) -> Result<Slot, String> {
     Ok(Slot::ConditionArg(decision, parts))
 }
 
+fn component_ref(segment: Option<&Seg>, ir: &Ir) -> Result<(String, usize), String> {
+    match segment {
+        Some(Seg::Index(number)) => ir
+            .components
+            .get(*number)
+            .map(|component| (component.id().to_owned(), *number))
+            .ok_or_else(|| format!("`components[{number}]` does not exist")),
+        Some(Seg::Key(id)) => ir
+            .components
+            .iter()
+            .position(|component| component.id() == id.as_str())
+            .map(|position| (id.clone(), position))
+            .ok_or_else(|| format!("`components[{id}]` does not exist")),
+        _ => Err("the path expects a component id".to_owned()),
+    }
+}
+
+fn parse_component_slot(tokens: &[Seg], path: &str, ir: &Ir) -> Result<Slot, String> {
+    if tokens.len() == 1 {
+        return Ok(Slot::Components);
+    }
+    let (id, component_index) = component_ref(tokens.get(1), ir)?;
+    if tokens.len() == 2 {
+        return Ok(Slot::Component {
+            id,
+            index: component_index,
+        });
+    }
+    let property = name(tokens.get(2))?;
+    if property != "values" {
+        if tokens.len() != 3 {
+            return Err(format!("`{path}` is not a component property"));
+        }
+        let prop = match property {
+            "id" => ComponentProp::Id,
+            "name" => ComponentProp::Name,
+            "document" => ComponentProp::Document,
+            "message" => ComponentProp::Message,
+            "goes_to" => ComponentProp::GoesTo,
+            other => return Err(format!("`{other}` is not a component property")),
+        };
+        return Ok(Slot::ComponentProp {
+            id,
+            index: component_index,
+            prop,
+        });
+    }
+    match tokens.len() {
+        3 => Ok(Slot::ComponentProp {
+            id,
+            index: component_index,
+            prop: ComponentProp::Values,
+        }),
+        4 => Ok(Slot::DocumentValue {
+            id,
+            index: component_index,
+            value: index(tokens.get(3))?,
+        }),
+        5 => {
+            let value = index(tokens.get(3))?;
+            let prop = match name(tokens.get(4))? {
+                "field" => DocumentValueProp::Field,
+                "source" => DocumentValueProp::Source,
+                other => return Err(format!("`{other}` is not a document value property")),
+            };
+            Ok(Slot::DocumentValueProp {
+                id,
+                index: component_index,
+                value,
+                prop,
+            })
+        }
+        6 => {
+            let value = index(tokens.get(3))?;
+            if name(tokens.get(4))? != "source" {
+                return Err(format!("`{path}` is not a document value source path"));
+            }
+            let prop = match name(tokens.get(5))? {
+                "path" => DocumentValueProp::SourcePath,
+                "value" => DocumentValueProp::SourceValue,
+                other => return Err(format!("`{other}` is not a document value source property")),
+            };
+            Ok(Slot::DocumentValueProp {
+                id,
+                index: component_index,
+                value,
+                prop,
+            })
+        }
+        _ => Err(format!("`{path}` is not a document value path")),
+    }
+}
+
 fn parse_flow_prop(value: &str) -> Result<FlowProp, String> {
     match value {
         "id" => Ok(FlowProp::Id),
@@ -812,6 +941,18 @@ impl Slot {
             Self::Defs => "defs".to_owned(),
             Self::Def(index) => format!("defs[{index}]"),
             Self::DefProp(index, prop) => format!("defs[{index}].{}", def_prop_name(*prop)),
+            Self::Components => "components".to_owned(),
+            Self::Component { id, .. } => format!("components[{id}]"),
+            Self::ComponentProp { id, prop, .. } => {
+                format!("components[{id}].{}", component_prop_name(*prop))
+            }
+            Self::DocumentValue { id, value, .. } => format!("components[{id}].values[{value}]"),
+            Self::DocumentValueProp {
+                id, value, prop, ..
+            } => format!(
+                "components[{id}].values[{value}].{}",
+                document_value_prop_name(*prop)
+            ),
         }
     }
 
@@ -937,6 +1078,44 @@ impl Slot {
                 Seg::Index(*index),
                 Seg::Name(def_prop_name(*prop).to_owned()),
             ],
+            Self::Components => vec![Seg::Name("components".to_owned())],
+            Self::Component { id, .. } => {
+                vec![Seg::Name("components".to_owned()), Seg::Key(id.clone())]
+            }
+            Self::ComponentProp { id, prop, .. } => vec![
+                Seg::Name("components".to_owned()),
+                Seg::Key(id.clone()),
+                Seg::Name(component_prop_name(*prop).to_owned()),
+            ],
+            Self::DocumentValue { id, value, .. } => vec![
+                Seg::Name("components".to_owned()),
+                Seg::Key(id.clone()),
+                Seg::Name("values".to_owned()),
+                Seg::Index(*value),
+            ],
+            Self::DocumentValueProp {
+                id, value, prop, ..
+            } => {
+                let mut segments = vec![
+                    Seg::Name("components".to_owned()),
+                    Seg::Key(id.clone()),
+                    Seg::Name("values".to_owned()),
+                    Seg::Index(*value),
+                ];
+                match prop {
+                    DocumentValueProp::Field => segments.push(Seg::Name("field".to_owned())),
+                    DocumentValueProp::Source => segments.push(Seg::Name("source".to_owned())),
+                    DocumentValueProp::SourcePath => {
+                        segments.push(Seg::Name("source".to_owned()));
+                        segments.push(Seg::Name("path".to_owned()));
+                    }
+                    DocumentValueProp::SourceValue => {
+                        segments.push(Seg::Name("source".to_owned()));
+                        segments.push(Seg::Name("value".to_owned()));
+                    }
+                }
+                segments
+            }
         }
     }
 
@@ -974,6 +1153,17 @@ impl Slot {
                     ActionProp::Id | ActionProp::Label | ActionProp::GoesTo => return None,
                 };
                 Some((format!("steps[{step}].actions[{action}]"), argument))
+            }
+            Self::ComponentProp { id, prop, .. } => {
+                let argument = match prop {
+                    ComponentProp::Message => "message",
+                    ComponentProp::Values => "values",
+                    ComponentProp::Id
+                    | ComponentProp::Name
+                    | ComponentProp::Document
+                    | ComponentProp::GoesTo => return None,
+                };
+                Some((format!("components[{id}]"), argument))
             }
             _ => None,
         }
@@ -1062,6 +1252,26 @@ fn def_prop_name(prop: DefProp) -> &'static str {
     }
 }
 
+fn component_prop_name(prop: ComponentProp) -> &'static str {
+    match prop {
+        ComponentProp::Id => "id",
+        ComponentProp::Name => "name",
+        ComponentProp::Document => "document",
+        ComponentProp::Message => "message",
+        ComponentProp::Values => "values",
+        ComponentProp::GoesTo => "goes_to",
+    }
+}
+
+fn document_value_prop_name(prop: DocumentValueProp) -> &'static str {
+    match prop {
+        DocumentValueProp::Field => "field",
+        DocumentValueProp::Source => "source",
+        DocumentValueProp::SourcePath => "source.path",
+        DocumentValueProp::SourceValue => "source.value",
+    }
+}
+
 #[derive(Debug, Clone)]
 enum NewValue {
     Text(String),
@@ -1086,6 +1296,11 @@ enum NewValue {
     Flow(Flow),
     Trigger(Trigger),
     Texts(Vec<String>),
+    Component(Component),
+    DocumentValues(Vec<DocumentValue>),
+    DocumentValue(DocumentValue),
+    DocumentSourceWhole(DocumentSource),
+    SourceValue(Value),
 }
 
 fn parse_new_value(slot: &Slot, value: &Value) -> Result<NewValue, String> {
@@ -1153,7 +1368,30 @@ fn parse_new_value(slot: &Slot, value: &Value) -> Result<NewValue, String> {
         Slot::DefProp(_, prop) => match prop {
             DefProp::Name | DefProp::Source => from_json(value).map(NewValue::Text),
         },
-        Slot::Decisions | Slot::Steps | Slot::Ends | Slot::Defs => {
+        Slot::Component { .. } => from_json(value).map(NewValue::Component),
+        Slot::ComponentProp { prop, .. } => match prop {
+            ComponentProp::Id | ComponentProp::Name | ComponentProp::Document => {
+                from_json(value).map(NewValue::Text)
+            }
+            ComponentProp::Message => from_json(value).map(NewValue::OptionalText),
+            ComponentProp::Values => from_json(value).map(NewValue::DocumentValues),
+            ComponentProp::GoesTo => from_json(value).map(NewValue::Destination),
+        },
+        Slot::DocumentValue { .. } => from_json(value).map(NewValue::DocumentValue),
+        Slot::DocumentValueProp { prop, .. } => match prop {
+            DocumentValueProp::Field | DocumentValueProp::SourcePath => {
+                from_json(value).map(NewValue::Text)
+            }
+            DocumentValueProp::Source => from_json(value).map(NewValue::DocumentSourceWhole),
+            DocumentValueProp::SourceValue => {
+                if value.is_string() || value.is_boolean() {
+                    Ok(NewValue::SourceValue(value.clone()))
+                } else {
+                    Err(typed("text or a boolean"))
+                }
+            }
+        },
+        Slot::Components | Slot::Decisions | Slot::Steps | Slot::Ends | Slot::Defs => {
             Err(typed("an edited item, not the whole collection"))
         }
     }
@@ -1217,6 +1455,17 @@ impl NewValue {
             }
             Self::Trigger(trigger) => serialize::trigger(trigger),
             Self::Texts(texts) => serialize::text_list(texts),
+            Self::Component(component) => serialize::component(component),
+            Self::DocumentValues(values) => {
+                emit_node_list(values.iter().map(serialize::document_value).collect())
+            }
+            Self::DocumentValue(value) => serialize::document_value(value),
+            Self::DocumentSourceWhole(_) => return None,
+            Self::SourceValue(value) => match value {
+                Value::String(text) => serialize::text(text),
+                Value::Bool(flag) => serialize::boolean(*flag),
+                _ => return None,
+            },
         })
     }
 
@@ -1246,6 +1495,13 @@ impl NewValue {
             Self::Texts(texts) => serde_json::to_value(texts).unwrap_or(Value::Null),
             Self::Actor(actor) => serde_json::to_value(actor).unwrap_or(Value::Null),
             Self::Actors(actors) => serde_json::to_value(actors).unwrap_or(Value::Null),
+            Self::Component(component) => serde_json::to_value(component).unwrap_or(Value::Null),
+            Self::DocumentValues(values) => serde_json::to_value(values).unwrap_or(Value::Null),
+            Self::DocumentValue(value) => serde_json::to_value(value).unwrap_or(Value::Null),
+            Self::DocumentSourceWhole(source) => {
+                serde_json::to_value(source).unwrap_or(Value::Null)
+            }
+            Self::SourceValue(value) => value.clone(),
         }
     }
 
@@ -1259,6 +1515,7 @@ impl NewValue {
             Self::Fields(fields) => fields.is_empty(),
             Self::Actions(actions) => actions.is_empty(),
             Self::Effects(effects) => effects.is_empty(),
+            Self::DocumentValues(values) => values.is_empty(),
             _ => false,
         }
     }
@@ -1282,6 +1539,8 @@ fn emit_node_list(items: Vec<String>) -> String {
 enum ListKind {
     Steps,
     Decisions,
+    Components,
+    DocumentValues,
     Defs,
     Examples,
     Actors,
@@ -1331,6 +1590,12 @@ fn container_slot(slot: &Slot) -> Option<ListRef> {
             ListKind::Options,
             format!("steps[{step}].fields[{field}].options"),
         ),
+        Slot::Components => (ListKind::Components, "components".to_owned()),
+        Slot::ComponentProp {
+            id,
+            prop: ComponentProp::Values,
+            ..
+        } => (ListKind::DocumentValues, format!("components[{id}].values")),
         _ => return None,
     };
     Some(ListRef { kind, base })
@@ -1363,6 +1628,12 @@ fn item_slot(slot: &Slot) -> Option<(ListRef, usize)> {
             format!("steps[{step}].fields[{field}].options"),
             *index,
         ),
+        Slot::Component { index, .. } => (ListKind::Components, "components".to_owned(), *index),
+        Slot::DocumentValue { id, value, .. } => (
+            ListKind::DocumentValues,
+            format!("components[{id}].values"),
+            *value,
+        ),
         _ => return None,
     };
     Some((ListRef { kind, base }, index))
@@ -1380,6 +1651,8 @@ fn parse_list_item(kind: ListKind, value: &Value) -> Result<NewValue, String> {
         ListKind::Fields => from_json(value).map(NewValue::Field),
         ListKind::Actions => from_json(value).map(NewValue::Action),
         ListKind::OnEnter | ListKind::Effects => from_json(value).map(NewValue::Effect),
+        ListKind::Components => from_json(value).map(NewValue::Component),
+        ListKind::DocumentValues => from_json(value).map(NewValue::DocumentValue),
     }
 }
 
@@ -1396,6 +1669,12 @@ fn list_item_source(kind: ListKind, value: &NewValue) -> Result<String, String> 
         (ListKind::Actions, NewValue::Action(action)) => Ok(serialize::action(action)),
         (ListKind::OnEnter | ListKind::Effects, NewValue::Effect(effect)) => {
             Ok(serialize::effect(effect))
+        }
+        (ListKind::Components, NewValue::Component(component)) => {
+            Ok(serialize::component(component))
+        }
+        (ListKind::DocumentValues, NewValue::DocumentValue(value)) => {
+            Ok(serialize::document_value(value))
         }
         _ => Err("the edit value does not match the target collection".to_owned()),
     }
@@ -1468,7 +1747,7 @@ fn apply_edits(
     let mut issues = Vec::new();
     let mut planned = Vec::with_capacity(edits.len());
     for (position, edit) in edits.iter().enumerate() {
-        match plan_edit(position, edit) {
+        match plan_edit(position, edit, base_ir) {
             Ok(item) => planned.push(item),
             Err(issue) => issues.push(issue),
         }
@@ -1548,9 +1827,15 @@ fn apply_edits(
                 applied.push(slot.path());
             }
             Planned::RemoveOptional { edit, slot } => {
-                if let Err(issue) =
-                    apply_remove_optional(index, &mut document, &mapping, *edit, slot, &mut patches)
-                {
+                if let Err(issue) = apply_remove_optional(
+                    index,
+                    &mut document,
+                    &base_document,
+                    &mapping,
+                    *edit,
+                    slot,
+                    &mut patches,
+                ) {
                     return Err(vec![issue]);
                 }
                 applied.push(slot.path());
@@ -1574,9 +1859,9 @@ fn apply_edits(
     })
 }
 
-fn plan_edit(position: usize, edit: &LowerEdit) -> Result<Planned, LowerIssue> {
+fn plan_edit(position: usize, edit: &LowerEdit, ir: &Ir) -> Result<Planned, LowerIssue> {
     let path = edit.path.as_str();
-    let slot = parse_slot(path)
+    let slot = parse_slot(path, ir)
         .map_err(|message| LowerIssue::new("unknown_path", message).at(position, path))?;
     let reject_extra = |allowed: &[&str]| -> Result<(), LowerIssue> {
         let extra = match edit.op {
@@ -1612,7 +1897,7 @@ fn plan_edit(position: usize, edit: &LowerEdit) -> Result<Planned, LowerIssue> {
             })?;
             if matches!(
                 slot,
-                Slot::Steps | Slot::Decisions | Slot::Defs | Slot::Ends
+                Slot::Steps | Slot::Decisions | Slot::Defs | Slot::Ends | Slot::Components
             ) {
                 return Err(LowerIssue::new(
                     "unsupported_edit",
@@ -1866,7 +2151,7 @@ fn apply_structural(
                     removals.insert(*at);
                 }
                 StructuralKind::Move { from, to } => {
-                    if kind_is_top_level(kind) {
+                    if kind_is_top_level(kind) && kind != ListKind::Components {
                         return Err(LowerIssue::new(
                             "unsupported_edit",
                             "top-level declarations cannot be reordered by a visual command",
@@ -1918,7 +2203,7 @@ fn apply_structural(
                 }
             }
         }
-        let current_tokens = translate(&base_tokens, &mapping).map_err(|_| {
+        let current_tokens = translate(&base_tokens, &mapping, base_document).map_err(|_| {
             LowerIssue::new(
                 "missing_target",
                 format!("`{base}` was removed by another edit"),
@@ -1940,7 +2225,10 @@ fn apply_structural(
 }
 
 fn kind_is_top_level(kind: ListKind) -> bool {
-    matches!(kind, ListKind::Steps | ListKind::Decisions | ListKind::Defs)
+    matches!(
+        kind,
+        ListKind::Steps | ListKind::Decisions | ListKind::Components | ListKind::Defs
+    )
 }
 
 fn current_tokens_path(tokens: &[Seg]) -> String {
@@ -1954,6 +2242,7 @@ fn current_tokens_path(tokens: &[Seg]) -> String {
                 path.push_str(name);
             }
             Seg::Index(value) => path.push_str(&format!("[{value}]")),
+            Seg::Key(value) => path.push_str(&format!("[{value}]")),
         }
     }
     path
@@ -1962,6 +2251,7 @@ fn current_tokens_path(tokens: &[Seg]) -> String {
 fn translate(
     tokens: &[Seg],
     mapping: &BTreeMap<String, Vec<Option<usize>>>,
+    base_document: &Value,
 ) -> Result<Vec<Seg>, ()> {
     let mut base_prefix: Vec<Seg> = Vec::new();
     let mut current: Vec<Seg> = Vec::new();
@@ -1983,6 +2273,25 @@ fn translate(
                 base_prefix.push(Seg::Index(*value));
                 current.push(Seg::Index(mapped));
             }
+            Seg::Key(id) => {
+                let parent = value_at(base_document, &base_prefix).ok_or(())?;
+                let original = parent
+                    .as_array()
+                    .ok_or(())?
+                    .iter()
+                    .position(|item| item.get("id").and_then(Value::as_str) == Some(id.as_str()))
+                    .ok_or(())?;
+                let base = current_tokens_path(&base_prefix);
+                let mapped = match mapping.get(&base) {
+                    Some(positions) => positions.get(original).copied().flatten(),
+                    None => Some(original),
+                };
+                let Some(mapped) = mapped else {
+                    return Err(());
+                };
+                base_prefix.push(Seg::Key(id.clone()));
+                current.push(Seg::Index(mapped));
+            }
         }
     }
     Ok(current)
@@ -1994,6 +2303,13 @@ fn value_at<'a>(document: &'a Value, tokens: &[Seg]) -> Option<&'a Value> {
         match token {
             Seg::Name(name) => current = current.get(name)?,
             Seg::Index(index) => current = current.get(*index)?,
+            Seg::Key(id) => {
+                let items = current.as_array()?;
+                let position = items
+                    .iter()
+                    .position(|item| item.get("id").and_then(Value::as_str) == Some(id.as_str()))?;
+                current = current.get(position)?;
+            }
         }
     }
     Some(current)
@@ -2019,6 +2335,19 @@ fn set_at(document: &mut Value, tokens: &[Seg], value: Value) -> bool {
                 };
                 current = next;
             }
+            Seg::Key(id) => {
+                let Some(position) = current.as_array().and_then(|items| {
+                    items.iter().position(|item| {
+                        item.get("id").and_then(Value::as_str) == Some(id.as_str())
+                    })
+                }) else {
+                    return false;
+                };
+                let Some(next) = current.get_mut(position) else {
+                    return false;
+                };
+                current = next;
+            }
         }
     }
     match tokens.last().expect("a token exists") {
@@ -2032,6 +2361,19 @@ fn set_at(document: &mut Value, tokens: &[Seg], value: Value) -> bool {
         Seg::Index(index) => match current {
             Value::Array(items) if *index < items.len() => {
                 items[*index] = value;
+                true
+            }
+            _ => false,
+        },
+        Seg::Key(id) => match current {
+            Value::Array(items) => {
+                let Some(position) = items
+                    .iter()
+                    .position(|item| item.get("id").and_then(Value::as_str) == Some(id.as_str()))
+                else {
+                    return false;
+                };
+                items[position] = value;
                 true
             }
             _ => false,
@@ -2054,9 +2396,41 @@ fn structural_source_patches(
         let paths = match kind {
             ListKind::Steps => &index.step_paths,
             ListKind::Decisions => &index.decision_paths,
+            ListKind::Components => &index.component_paths,
             ListKind::Defs => &index.def_paths,
             _ => unreachable!("top-level kinds are covered"),
         };
+        if let Some((from, to)) = movement {
+            let mut segments: Vec<(u32, u32)> = Vec::with_capacity(paths.len());
+            for path in paths {
+                let node = index.node(path).ok_or_else(|| {
+                    LowerIssue::new("missing_target", format!("`{path}` has no source span"))
+                })?;
+                segments.push((
+                    spans::attached_start(source, node.start as usize) as u32,
+                    node.end,
+                ));
+            }
+            let mut order: Vec<usize> = (0..segments.len()).collect();
+            let moved = order.remove(from);
+            order.insert(to, moved);
+            for (position, source_index) in order.iter().enumerate() {
+                if position == *source_index {
+                    continue;
+                }
+                let text = source
+                    .get(segments[*source_index].0 as usize..segments[*source_index].1 as usize)
+                    .unwrap_or("")
+                    .to_owned();
+                patches.push(Patch::replace(
+                    segments[position].0,
+                    segments[position].1,
+                    text,
+                ));
+            }
+            applied.push(format!("{base}[{from}]->[{to}]"));
+            return Ok((patches, applied));
+        }
         for (at, values) in inserts {
             for (_, value) in values {
                 let block = list_item_source(kind, value)
@@ -2373,12 +2747,90 @@ fn remove_argument(
 }
 
 #[allow(clippy::too_many_arguments)]
+fn apply_document_source_set(
+    source: &str,
+    index: &SpanIndex,
+    base_ir: &Ir,
+    document: &mut Value,
+    base_document: &Value,
+    mapping: &BTreeMap<String, Vec<Option<usize>>>,
+    edit: usize,
+    component_id: &str,
+    component_index: usize,
+    value_index: usize,
+    value: &NewValue,
+    patches: &mut Vec<Patch>,
+) -> Result<(), LowerIssue> {
+    let path = format!("components[{component_id}].values[{value_index}].source");
+    let NewValue::DocumentSourceWhole(new_source) = value else {
+        return Err(
+            LowerIssue::new("unknown_value", "`source` expects a source object").at(edit, &path),
+        );
+    };
+    let Some(mut document_value) = base_ir
+        .components
+        .get(component_index)
+        .and_then(|component| match component {
+            Component::SendDocument { values, .. } => values.get(value_index).cloned(),
+        })
+    else {
+        return Err(LowerIssue::new(
+            "missing_target",
+            format!("`components[{component_id}].values[{value_index}]` does not exist"),
+        )
+        .at(edit, &path));
+    };
+    document_value.source = new_source.clone();
+    let slot = Slot::DocumentValue {
+        id: component_id.to_owned(),
+        index: component_index,
+        value: value_index,
+    };
+    let segments = slot.json_segments();
+    let current = translate(&segments, mapping, base_document).map_err(|_| {
+        LowerIssue::new(
+            "missing_target",
+            format!("`{path}` was removed by another edit"),
+        )
+        .at(edit, &path)
+    })?;
+    if !set_at(
+        document,
+        &current,
+        serde_json::to_value(&document_value).unwrap_or(Value::Null),
+    ) {
+        return Err(LowerIssue::new(
+            "missing_target",
+            format!("`{path}` is not in the typed document"),
+        )
+        .at(edit, &path));
+    }
+    let node_path = format!("components[{component_id}].values[{value_index}]");
+    let Some(node) = index.node(&node_path) else {
+        return Err(LowerIssue::new(
+            "missing_target",
+            format!("`{node_path}` is not in the source"),
+        )
+        .at(edit, &path));
+    };
+    let indent = spans::line_indent(source, node.start as usize);
+    let rendered = spans::reindent(&serialize::document_value(&document_value), &indent);
+    let existing = source
+        .get(node.start as usize..node.end as usize)
+        .unwrap_or("");
+    if existing != rendered {
+        patches.push(Patch::replace(node.start, node.end, rendered));
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
 fn apply_set(
     source: &str,
     index: &SpanIndex,
     base_ir: &Ir,
     document: &mut Value,
-    _base_document: &Value,
+    base_document: &Value,
     mapping: &BTreeMap<String, Vec<Option<usize>>>,
     edit: usize,
     slot: &Slot,
@@ -2389,8 +2841,30 @@ fn apply_set(
     if matches!(slot, Slot::End(_) | Slot::EndProp(_, _)) {
         return apply_end_set(source, index, base_ir, document, edit, slot, value, patches);
     }
+    if let Slot::DocumentValueProp {
+        id,
+        index: component_index,
+        value: value_index,
+        prop: DocumentValueProp::Source,
+    } = slot
+    {
+        return apply_document_source_set(
+            source,
+            index,
+            base_ir,
+            document,
+            base_document,
+            mapping,
+            edit,
+            id,
+            *component_index,
+            *value_index,
+            value,
+            patches,
+        );
+    }
     let segments = slot.json_segments();
-    let current = translate(&segments, mapping).map_err(|_| {
+    let current = translate(&segments, mapping, base_document).map_err(|_| {
         LowerIssue::new(
             "missing_target",
             format!("`{path}` was removed by another edit"),
@@ -2532,9 +3006,11 @@ fn apply_end_set(
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn apply_remove_optional(
     index: &SpanIndex,
     document: &mut Value,
+    base_document: &Value,
     mapping: &BTreeMap<String, Vec<Option<usize>>>,
     edit: usize,
     slot: &Slot,
@@ -2548,7 +3024,7 @@ fn apply_remove_optional(
         );
     };
     let segments = slot.json_segments();
-    let current = translate(&segments, mapping).map_err(|_| {
+    let current = translate(&segments, mapping, base_document).map_err(|_| {
         LowerIssue::new(
             "missing_target",
             format!("`{path}` was removed by another edit"),
@@ -2575,7 +3051,11 @@ fn default_json(slot: &Slot) -> Value {
         | Slot::StepProp(_, StepProp::OnEnter)
         | Slot::FieldProp(_, _, FieldProp::Options)
         | Slot::ActionProp(_, _, ActionProp::Requires)
-        | Slot::ActionProp(_, _, ActionProp::Effects) => json!([]),
+        | Slot::ActionProp(_, _, ActionProp::Effects)
+        | Slot::ComponentProp {
+            prop: ComponentProp::Values,
+            ..
+        } => json!([]),
         Slot::FieldProp(_, _, FieldProp::Kind) => json!("text"),
         Slot::FieldProp(_, _, FieldProp::Required) => json!(false),
         _ => Value::Null,
@@ -2606,6 +3086,13 @@ fn rewrite_end_destinations(document: &mut Value, old_id: &str, end: &End) {
                 if let Some(destination) = decision.get_mut(branch) {
                     rewrite_destination(destination, old_id, &replacement);
                 }
+            }
+        }
+    }
+    if let Some(components) = document.get_mut("components").and_then(Value::as_array_mut) {
+        for component in components {
+            if let Some(destination) = component.get_mut("goes_to") {
+                rewrite_destination(destination, old_id, &replacement);
             }
         }
     }
@@ -2730,6 +3217,13 @@ fn collect_ends(document: &Value) -> Vec<Value> {
             }
         }
     }
+    if let Some(components) = document.get("components").and_then(Value::as_array) {
+        for component in components {
+            if let Some(destination) = component.get("goes_to") {
+                push(destination);
+            }
+        }
+    }
     ends
 }
 
@@ -2741,7 +3235,7 @@ fn apply_rename(
 ) -> Result<Prepared, Vec<LowerIssue>> {
     let position = 0usize;
     let path = edit.path.as_str();
-    let slot = parse_slot(path)
+    let slot = parse_slot(path, base_ir)
         .map_err(|message| vec![LowerIssue::new("unknown_path", message).at(position, path)])?;
     if edit.value.is_some() || edit.index.is_some() || edit.to.is_some() {
         return Err(vec![
@@ -2853,6 +3347,7 @@ enum RenameKind {
     Flow,
     Step(usize, Step),
     Decision(usize, Decision),
+    Component(usize, Component),
     End(usize, End),
     Def(usize, Def),
     Field(usize, usize, String),
@@ -2907,6 +3402,22 @@ impl RenameTarget {
                 Ok(Self {
                     old: definition.name.clone(),
                     kind: RenameKind::Def(*index, definition),
+                })
+            }
+            Slot::Component { index, .. }
+            | Slot::ComponentProp {
+                index,
+                prop: ComponentProp::Id,
+                ..
+            } => {
+                let component = ir
+                    .components
+                    .get(*index)
+                    .cloned()
+                    .ok_or_else(|| format!("`components[{index}]` does not exist"))?;
+                Ok(Self {
+                    old: component.id().to_owned(),
+                    kind: RenameKind::Component(*index, component),
                 })
             }
             Slot::Field(step, field) | Slot::FieldProp(step, field, FieldProp::Id) => {
@@ -2986,6 +3497,19 @@ fn collision(target: &RenameTarget, ir: &Ir, new_id: &str) -> Option<String> {
             .find(|(index, candidate)| *index != end && candidate.id == new_id)
             .map(|_| "another end".to_owned())
     };
+    let same_component = |component: usize| {
+        ir.components
+            .iter()
+            .enumerate()
+            .find(|(index, candidate)| *index != component && candidate.id() == new_id)
+            .map(|_| "another component".to_owned())
+    };
+    let any_component = || {
+        ir.components
+            .iter()
+            .find(|candidate| candidate.id() == new_id)
+            .map(|_| "a component".to_owned())
+    };
     match &target.kind {
         RenameKind::Flow => None,
         RenameKind::Step(index, _) => same_step(*index)
@@ -2995,6 +3519,7 @@ fn collision(target: &RenameTarget, ir: &Ir, new_id: &str) -> Option<String> {
                     .find(|d| d.id == new_id)
                     .map(|_| "a decision".to_owned())
             })
+            .or_else(any_component)
             .or_else(|| {
                 ir.ends
                     .iter()
@@ -3007,6 +3532,26 @@ fn collision(target: &RenameTarget, ir: &Ir, new_id: &str) -> Option<String> {
                     .iter()
                     .find(|s| s.id == new_id)
                     .map(|_| "a step".to_owned())
+            })
+            .or_else(any_component)
+            .or_else(|| {
+                ir.ends
+                    .iter()
+                    .find(|e| e.id == new_id)
+                    .map(|_| "an end".to_owned())
+            }),
+        RenameKind::Component(index, _) => same_component(*index)
+            .or_else(|| {
+                ir.steps
+                    .iter()
+                    .find(|s| s.id == new_id)
+                    .map(|_| "a step".to_owned())
+            })
+            .or_else(|| {
+                ir.decisions
+                    .iter()
+                    .find(|d| d.id == new_id)
+                    .map(|_| "a decision".to_owned())
             })
             .or_else(|| {
                 ir.ends
@@ -3021,6 +3566,7 @@ fn collision(target: &RenameTarget, ir: &Ir, new_id: &str) -> Option<String> {
                     .find(|s| s.id == new_id)
                     .map(|_| "a step".to_owned())
             })
+            .or_else(any_component)
             .or_else(|| {
                 ir.decisions
                     .iter()
@@ -3065,11 +3611,16 @@ fn rename_document(document: &mut Value, target: &RenameTarget, new_id: &str) {
             }
             rename_destinations(document, "step", &step.id, new_id);
             rename_rule_step_fields(document, &step.id, new_id);
+            rename_component_source_prefix(document, &step.id, new_id);
             rewrite_effect_variables(document, &step.id, new_id, false);
         }
         RenameKind::Decision(index, decision) => {
             document["decisions"][*index]["id"] = Value::String(new_id.to_owned());
             rename_destinations(document, "decision", &decision.id, new_id);
+        }
+        RenameKind::Component(index, component) => {
+            document["components"][*index]["id"] = Value::String(new_id.to_owned());
+            rename_destinations(document, "component", component.id(), new_id);
         }
         RenameKind::End(index, end) => {
             document["ends"][*index]["id"] = Value::String(new_id.to_owned());
@@ -3091,6 +3642,11 @@ fn rename_document(document: &mut Value, target: &RenameTarget, new_id: &str) {
                 &format!("{}.{}", ir_step_id(document, *step), id),
                 new_id,
             );
+            rename_component_source_exact(
+                document,
+                &format!("{}.{}", ir_step_id(document, *step), id),
+                &format!("{}.{}", ir_step_id(document, *step), new_id),
+            );
             let step_id = ir_step_id(document, *step);
             rewrite_effect_variables(
                 document,
@@ -3107,6 +3663,61 @@ fn ir_step_id(document: &Value, step: usize) -> String {
         .as_str()
         .unwrap_or_default()
         .to_owned()
+}
+
+fn rename_component_source_prefix(document: &mut Value, old: &str, new: &str) {
+    let Some(components) = document.get_mut("components").and_then(Value::as_array_mut) else {
+        return;
+    };
+    for component in components {
+        let Some(values) = component.get_mut("values").and_then(Value::as_array_mut) else {
+            continue;
+        };
+        for value in values {
+            let Some(source) = value.get_mut("source") else {
+                continue;
+            };
+            let kind = source.get("kind").and_then(Value::as_str).unwrap_or("");
+            if kind != "collected" && kind != "collected_equals" {
+                continue;
+            }
+            if let Some(path) = source
+                .get("path")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+                && let Some(rest) = path.strip_prefix(&format!("{old}."))
+            {
+                source["path"] = Value::String(format!("{new}.{rest}"));
+            }
+        }
+    }
+}
+
+fn rename_component_source_exact(document: &mut Value, old: &str, new: &str) {
+    let Some(components) = document.get_mut("components").and_then(Value::as_array_mut) else {
+        return;
+    };
+    for component in components {
+        let Some(values) = component.get_mut("values").and_then(Value::as_array_mut) else {
+            continue;
+        };
+        for value in values {
+            let Some(source) = value.get_mut("source") else {
+                continue;
+            };
+            let kind = source.get("kind").and_then(Value::as_str).unwrap_or("");
+            if kind != "collected" && kind != "collected_equals" {
+                continue;
+            }
+            if source
+                .get("path")
+                .and_then(Value::as_str)
+                .is_some_and(|path| path == old)
+            {
+                source["path"] = Value::String(new.to_owned());
+            }
+        }
+    }
 }
 
 fn rename_destinations(document: &mut Value, kind: &str, old: &str, new: &str) {
@@ -3127,6 +3738,13 @@ fn rename_destinations(document: &mut Value, kind: &str, old: &str, new: &str) {
                 if let Some(destination) = decision.get_mut(branch) {
                     rename_destination(destination, kind, old, new);
                 }
+            }
+        }
+    }
+    if let Some(components) = document.get_mut("components").and_then(Value::as_array_mut) {
+        for component in components {
+            if let Some(destination) = component.get_mut("goes_to") {
+                rename_destination(destination, kind, old, new);
             }
         }
     }
@@ -3177,6 +3795,13 @@ fn rename_end_destinations(document: &mut Value, old: &str, new: &str) {
                 if let Some(destination) = decision.get_mut(branch) {
                     update(destination);
                 }
+            }
+        }
+    }
+    if let Some(components) = document.get_mut("components").and_then(Value::as_array_mut) {
+        for component in components {
+            if let Some(destination) = component.get_mut("goes_to") {
+                update(destination);
             }
         }
     }
@@ -3375,6 +4000,7 @@ fn rename_patches(
         RenameKind::Flow => "flow".to_owned(),
         RenameKind::Step(step, _) => format!("steps[{step}]"),
         RenameKind::Decision(decision, _) => format!("decisions[{decision}]"),
+        RenameKind::Component(_, component) => format!("components[{}]", component.id()),
         RenameKind::End(end, _) => format!("ends[{end}]"),
         RenameKind::Def(definition, _) => format!("defs[{definition}]"),
         RenameKind::Field(step, field, _) => format!("steps[{step}].fields[{field}]"),
@@ -3428,6 +4054,17 @@ fn rename_patches(
                     );
                 }
             }
+            for collected in &index.document_sources {
+                if let Some(rest) = collected.value.strip_prefix(&format!("{}.", value.id)) {
+                    replace_literal(
+                        source,
+                        collected.start,
+                        collected.end,
+                        &serialize::text(&format!("{new_id}.{rest}")),
+                        &mut patches,
+                    );
+                }
+            }
             for interpolation in &index.interpolations {
                 let rewritten = rewrite_variables(&interpolation.value, &value.id, new_id, false);
                 if rewritten != interpolation.value {
@@ -3451,6 +4088,26 @@ fn rename_patches(
             )?;
             for destination in &index.destinations {
                 if destination.value == value.id {
+                    replace_literal(
+                        source,
+                        destination.start,
+                        destination.end,
+                        &serialize::text(new_id),
+                        &mut patches,
+                    );
+                }
+            }
+        }
+        RenameKind::Component(_, value) => {
+            replace_node(
+                source,
+                index,
+                &format!("components[{}].id", value.id()),
+                &serialize::text(new_id),
+                &mut patches,
+            )?;
+            for destination in &index.destinations {
+                if destination.value == value.id() {
                     replace_literal(
                         source,
                         destination.start,
@@ -3520,6 +4177,17 @@ fn rename_patches(
                 }
             }
             let variable = format!("{}.{}", base_ir.steps[*step].id, id);
+            for collected in &index.document_sources {
+                if collected.value == variable {
+                    replace_literal(
+                        source,
+                        collected.start,
+                        collected.end,
+                        &serialize::text(&format!("{}.{}", base_ir.steps[*step].id, new_id)),
+                        &mut patches,
+                    );
+                }
+            }
             for rule_field in &index.rule_fields {
                 if rule_field.value == variable {
                     replace_literal(

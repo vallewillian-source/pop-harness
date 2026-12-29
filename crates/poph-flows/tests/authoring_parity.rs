@@ -936,3 +936,637 @@ fn span_kinds_cover_the_authoring_surface() {
         );
     }
 }
+
+const DOCUMENTS: &str = r#"# Header comment kept across component edits.
+# Second header line.
+flow(
+    id = "proposal",
+    name = "Proposal",
+    start = "collect",
+    trigger = trigger(
+        when = "The customer asks for the proposal.",
+        examples = ["proposal"],
+    ),
+)
+
+step(
+    id = "collect",
+    name = "Collect",
+    instruction = "Ask for the name and choose the plan.",
+    fields = [
+        field("name", "Name", kind = "text", required = True),
+        field("plan", "Plan", kind = "option", options = ["annual", "monthly"], required = True),
+    ],
+    actions = [
+        action("next", "Next", requires = ["name", "plan"], goes_to = "send_proposal"),
+    ],
+)
+
+step(
+    id = "confirm",
+    name = "Confirm",
+    actions = [
+        action("done", "Done", goes_to = "send_receipt"),
+    ],
+)
+
+# Proposal document block.
+send_document(
+    id = "send_proposal",
+    name = "Send proposal",
+    document = "file_proposal",
+    message = "Here is your proposal.",
+    values = [
+        # Name value comment.
+        document_value("name", source = "collect.name"),
+        document_value("plan", source = "collect.plan", equals = "annual"),
+        document_value("validity", fixed = "30 days"),
+        document_value("accepted", fixed = True),
+        document_value("notes", blank = True),
+    ],
+    goes_to = "confirm",
+)
+
+send_document(
+    id = "send_receipt",
+    name = "Send receipt",
+    document = "file_receipt",
+    values = [
+        document_value("name", source = "collect.name"),
+    ],
+    goes_to = end("sent", result = "Proposal sent"),
+)
+"#;
+
+fn edit(
+    source: &str,
+    op: EditOp,
+    path: &str,
+    value: Option<Value>,
+    index: Option<u32>,
+    to: Option<u32>,
+) -> poph_flows::authoring::Lowered {
+    lower(
+        &LowerRequest {
+            source: Some(source.to_owned()),
+            digest: Some(sha256_of_source(source)),
+            document: None,
+            edits: vec![LowerEdit {
+                op,
+                path: path.to_owned(),
+                value,
+                index,
+                to,
+                id: None,
+            }],
+        },
+        &limits(),
+    )
+}
+
+fn insert_at(source: &str, path: &str, index: u32, value: Value) -> poph_flows::authoring::Lowered {
+    edit(source, EditOp::Insert, path, Some(value), Some(index), None)
+}
+
+fn remove_at(source: &str, path: &str) -> poph_flows::authoring::Lowered {
+    edit(source, EditOp::Remove, path, None, None, None)
+}
+
+fn move_to(source: &str, path: &str, from: u32, to: u32) -> poph_flows::authoring::Lowered {
+    edit(source, EditOp::Move, path, None, Some(from), Some(to))
+}
+
+fn send_document<'a>(ir: &'a Ir, id: &str) -> &'a poph_flows::ir::Component {
+    ir.components
+        .iter()
+        .find(|component| component.id() == id)
+        .unwrap_or_else(|| panic!("no component `{id}`"))
+}
+
+fn values_of<'a>(ir: &'a Ir, id: &str) -> &'a [poph_flows::ir::DocumentValue] {
+    match send_document(ir, id) {
+        poph_flows::ir::Component::SendDocument { values, .. } => values,
+    }
+}
+
+fn send_fields<'a>(
+    ir: &'a Ir,
+    id: &str,
+) -> (&'a str, Option<&'a str>, &'a poph_flows::ir::Destination) {
+    match send_document(ir, id) {
+        poph_flows::ir::Component::SendDocument {
+            document,
+            message,
+            goes_to,
+            ..
+        } => (document.as_str(), message.as_deref(), goes_to),
+    }
+}
+
+#[test]
+fn component_projection_exposes_component_anchor_and_spans() {
+    let projection = valid(DOCUMENTS);
+    let anchor = projection
+        .anchor("components[send_proposal]")
+        .expect("component anchor");
+    assert_eq!(anchor.kind, poph_flows::authoring::AnchorKind::Component);
+    assert_eq!(anchor.id, "send_proposal");
+    for path in [
+        "components[send_proposal]",
+        "components[send_proposal].id",
+        "components[send_proposal].name",
+        "components[send_proposal].document",
+        "components[send_proposal].message",
+        "components[send_proposal].values",
+        "components[send_proposal].values[0]",
+        "components[send_proposal].values[0].field",
+        "components[send_proposal].values[0].source",
+        "components[send_proposal].values[1].source.value",
+        "components[send_proposal].goes_to",
+        "components[send_receipt]",
+        "components[send_receipt].goes_to",
+    ] {
+        assert!(path_exists(&projection, path), "no span for `{path}`");
+    }
+    assert!(
+        projection
+            .spans
+            .iter()
+            .any(|span| span.kind == SpanKind::Component)
+    );
+    assert!(
+        projection
+            .spans
+            .iter()
+            .any(|span| span.kind == SpanKind::DocumentValue)
+    );
+    assert!(path_exists(&projection, "ends[0]"));
+}
+
+#[test]
+fn set_component_fields_touch_only_their_spans() {
+    let projection = valid(DOCUMENTS);
+    let span = projection
+        .spans
+        .iter()
+        .find(|span| span.path == "components[send_proposal].document")
+        .expect("document span")
+        .clone();
+    let lowered = set(
+        DOCUMENTS,
+        "components[send_proposal].document",
+        json!("file_contract_v2"),
+    );
+    assert_valid(&lowered);
+    assert_eq!(
+        &lowered.source[..span.start as usize],
+        &DOCUMENTS[..span.start as usize]
+    );
+    let replacement = "\"file_contract_v2\"";
+    assert_eq!(
+        &lowered.source[span.start as usize + replacement.len()..],
+        &DOCUMENTS[span.end as usize..]
+    );
+    let ir = lowered.ir.as_ref().expect("IR");
+    assert_eq!(send_fields(ir, "send_proposal").0, "file_contract_v2");
+
+    let renamed = set(
+        DOCUMENTS,
+        "components[send_proposal].name",
+        json!("Send the contract"),
+    );
+    assert_valid(&renamed);
+    assert!(renamed.source.contains("\"Send the contract\""));
+    assert!(renamed.source.contains("# Proposal document block."));
+
+    let messaged = set(
+        DOCUMENTS,
+        "components[send_receipt].message",
+        json!("Thanks for signing."),
+    );
+    assert_valid(&messaged);
+    let ir = messaged.ir.as_ref().expect("IR");
+    assert_eq!(
+        send_fields(ir, "send_receipt").1,
+        Some("Thanks for signing.")
+    );
+
+    let rerouted = set(
+        DOCUMENTS,
+        "components[send_receipt].goes_to",
+        json!({"kind": "end", "id": "closed", "result": "Closed", "ends_service": true}),
+    );
+    assert_valid(&rerouted);
+    let ir = rerouted.ir.as_ref().expect("IR");
+    assert_eq!(
+        send_fields(ir, "send_receipt").2,
+        &poph_flows::ir::Destination::End {
+            id: "closed".to_owned(),
+            result: Some("Closed".to_owned()),
+            ends_service: true,
+        }
+    );
+    assert!(rerouted.source.contains("# Name value comment."));
+}
+
+#[test]
+fn set_document_value_sources_of_every_kind() {
+    use poph_flows::ir::DocumentSource;
+
+    let equals = set(
+        DOCUMENTS,
+        "components[send_proposal].values[0].source",
+        json!({"kind": "collected_equals", "path": "collect.plan", "value": "monthly"}),
+    );
+    assert_valid(&equals);
+    let ir = equals.ir.as_ref().expect("IR");
+    assert_eq!(
+        values_of(ir, "send_proposal")[0].source,
+        DocumentSource::CollectedEquals {
+            path: "collect.plan".to_owned(),
+            value: "monthly".to_owned(),
+        }
+    );
+    assert!(equals.source.contains("# Name value comment."));
+    assert!(equals.source.contains("equals = \"monthly\""));
+
+    let path_only = set(
+        DOCUMENTS,
+        "components[send_proposal].values[0].source.path",
+        json!("collect.plan"),
+    );
+    assert_valid(&path_only);
+    let ir = path_only.ir.as_ref().expect("IR");
+    assert_eq!(
+        values_of(ir, "send_proposal")[0].source,
+        DocumentSource::Collected {
+            path: "collect.plan".to_owned()
+        }
+    );
+
+    let equals_value = set(
+        DOCUMENTS,
+        "components[send_proposal].values[1].source.value",
+        json!("monthly"),
+    );
+    assert_valid(&equals_value);
+    let ir = equals_value.ir.as_ref().expect("IR");
+    assert_eq!(
+        values_of(ir, "send_proposal")[1].source,
+        DocumentSource::CollectedEquals {
+            path: "collect.plan".to_owned(),
+            value: "monthly".to_owned(),
+        }
+    );
+
+    let fixed = set(
+        DOCUMENTS,
+        "components[send_proposal].values[4].source",
+        json!({"kind": "fixed", "value": "Call first"}),
+    );
+    assert_valid(&fixed);
+    let ir = fixed.ir.as_ref().expect("IR");
+    assert_eq!(
+        values_of(ir, "send_proposal")[4].source,
+        DocumentSource::Fixed {
+            value: "Call first".to_owned()
+        }
+    );
+    assert!(fixed.source.contains("# Proposal document block."));
+
+    let unmarked = set(
+        DOCUMENTS,
+        "components[send_proposal].values[3].source.value",
+        json!(false),
+    );
+    assert_valid(&unmarked);
+    let ir = unmarked.ir.as_ref().expect("IR");
+    assert_eq!(
+        values_of(ir, "send_proposal")[3].source,
+        DocumentSource::FixedMark { value: false }
+    );
+    assert!(unmarked.source.contains("fixed = False"));
+
+    let whole = set(
+        DOCUMENTS,
+        "components[send_proposal].values[2]",
+        json!({"field": "validity", "source": {"kind": "blank"}}),
+    );
+    assert_valid(&whole);
+    let ir = whole.ir.as_ref().expect("IR");
+    assert_eq!(
+        values_of(ir, "send_proposal")[2].source,
+        DocumentSource::Blank
+    );
+
+    let field_key = set(
+        DOCUMENTS,
+        "components[send_proposal].values[0].field",
+        json!("customer_name"),
+    );
+    assert_valid(&field_key);
+    let ir = field_key.ir.as_ref().expect("IR");
+    assert_eq!(values_of(ir, "send_proposal")[0].field, "customer_name");
+    assert!(field_key.source.contains("# Name value comment."));
+}
+
+#[test]
+fn insert_and_remove_document_values_keep_other_bytes() {
+    let inserted = insert_at(
+        DOCUMENTS,
+        "components[send_proposal].values",
+        2,
+        json!({"field": "city", "source": {"kind": "blank"}}),
+    );
+    assert_valid(&inserted);
+    let ir = inserted.ir.as_ref().expect("IR");
+    assert_eq!(values_of(ir, "send_proposal").len(), 6);
+    assert_eq!(values_of(ir, "send_proposal")[2].field, "city");
+    assert!(inserted.source.contains("# Name value comment."));
+    assert!(inserted.source.contains("# Proposal document block."));
+
+    let removed = remove_at(&inserted.source, "components[send_proposal].values[2]");
+    assert_valid(&removed);
+    assert_eq!(removed.ir, valid(DOCUMENTS).ir);
+
+    let cleared = remove_at(DOCUMENTS, "components[send_receipt].values");
+    assert_valid(&cleared);
+    let ir = cleared.ir.as_ref().expect("IR");
+    assert!(values_of(ir, "send_receipt").is_empty());
+    assert!(cleared.source.contains("# Proposal document block."));
+
+    let seeded = insert_at(
+        &cleared.source,
+        "components[send_receipt].values",
+        0,
+        json!({"field": "holder", "source": {"kind": "collected", "path": "collect.name"}}),
+    );
+    assert_valid(&seeded);
+    let ir = seeded.ir.as_ref().expect("IR");
+    assert_eq!(values_of(ir, "send_receipt")[0].field, "holder");
+    assert!(seeded.source.contains("values = ["));
+}
+
+#[test]
+fn move_reorders_document_values_and_components() {
+    let moved_values = move_to(DOCUMENTS, "components[send_proposal].values", 0, 2);
+    assert_valid(&moved_values);
+    let ir = moved_values.ir.as_ref().expect("IR");
+    let fields: Vec<&str> = values_of(ir, "send_proposal")
+        .iter()
+        .map(|value| value.field.as_str())
+        .collect();
+    assert_eq!(
+        fields,
+        vec!["plan", "validity", "name", "accepted", "notes"]
+    );
+    assert!(moved_values.source.contains("# Header comment"));
+
+    let moved = move_to(DOCUMENTS, "components", 0, 1);
+    assert_valid(&moved);
+    let ir = moved.ir.as_ref().expect("IR");
+    let ids: Vec<&str> = ir
+        .components
+        .iter()
+        .map(|component| component.id())
+        .collect();
+    assert_eq!(ids, vec!["send_receipt", "send_proposal"]);
+    let receipt_at = moved
+        .source
+        .find("id = \"send_receipt\"")
+        .expect("receipt block");
+    let comment_at = moved
+        .source
+        .find("# Proposal document block.")
+        .expect("proposal comment");
+    assert!(
+        receipt_at < comment_at,
+        "the proposal block kept its comment below:\n{}",
+        moved.source
+    );
+    let prefix_end = DOCUMENTS
+        .find("# Proposal document block.")
+        .expect("prefix");
+    assert_eq!(&moved.source[..prefix_end], &DOCUMENTS[..prefix_end]);
+}
+
+#[test]
+fn insert_and_remove_component_keep_other_bytes() {
+    let request = LowerRequest {
+        source: Some(DOCUMENTS.to_owned()),
+        digest: Some(sha256_of_source(DOCUMENTS)),
+        document: None,
+        edits: vec![
+            LowerEdit {
+                op: EditOp::Insert,
+                path: "components".to_owned(),
+                value: Some(json!({
+                    "kind": "send_document",
+                    "id": "send_copy",
+                    "name": "Send copy",
+                    "document": "file_copy",
+                    "message": null,
+                    "values": [
+                        {"field": "name", "source": {"kind": "collected", "path": "collect.name"}}
+                    ],
+                    "goes_to": {"kind": "component", "id": "send_receipt"}
+                })),
+                index: Some(1),
+                to: None,
+                id: None,
+            },
+            LowerEdit {
+                op: EditOp::Set,
+                path: "steps[1].actions[0].goes_to".to_owned(),
+                value: Some(json!({"kind": "component", "id": "send_copy"})),
+                index: None,
+                to: None,
+                id: None,
+            },
+        ],
+    };
+    let inserted = lower(&request, &limits());
+    assert_valid(&inserted);
+    let ir = inserted.ir.as_ref().expect("IR");
+    let ids: Vec<&str> = ir
+        .components
+        .iter()
+        .map(|component| component.id())
+        .collect();
+    assert_eq!(ids, vec!["send_proposal", "send_copy", "send_receipt"]);
+    assert!(inserted.source.contains("file_copy"));
+    assert!(inserted.source.contains("# Proposal document block."));
+    assert!(inserted.source.contains("# Name value comment."));
+
+    let request = LowerRequest {
+        source: Some(DOCUMENTS.to_owned()),
+        digest: Some(sha256_of_source(DOCUMENTS)),
+        document: None,
+        edits: vec![
+            LowerEdit {
+                op: EditOp::Remove,
+                path: "components[send_receipt]".to_owned(),
+                value: None,
+                index: None,
+                to: None,
+                id: None,
+            },
+            LowerEdit {
+                op: EditOp::Set,
+                path: "steps[1].actions[0].goes_to".to_owned(),
+                value: Some(json!({
+                    "kind": "end",
+                    "id": "sent",
+                    "result": "Proposal sent",
+                    "ends_service": false
+                })),
+                index: None,
+                to: None,
+                id: None,
+            },
+        ],
+    };
+    let removed = lower(&request, &limits());
+    assert_valid(&removed);
+    let ir = removed.ir.as_ref().expect("IR");
+    assert_eq!(ir.components.len(), 1);
+    assert_eq!(ir.components[0].id(), "send_proposal");
+    assert!(!removed.source.contains("send_receipt"));
+    assert!(removed.source.contains("# Proposal document block."));
+}
+
+#[test]
+fn remove_component_message_clears_only_that_argument() {
+    let lowered = remove_at(DOCUMENTS, "components[send_proposal].message");
+    assert_valid(&lowered);
+    let ir = lowered.ir.as_ref().expect("IR");
+    assert_eq!(send_fields(ir, "send_proposal").1, None);
+    assert!(!lowered.source.contains("Here is your proposal."));
+    assert!(lowered.source.contains("# Name value comment."));
+    let prefix_end = DOCUMENTS.find("    message =").expect("message line");
+    assert_eq!(&lowered.source[..prefix_end], &DOCUMENTS[..prefix_end]);
+}
+
+#[test]
+fn rename_component_rewrites_destinations() {
+    let lowered = rename(DOCUMENTS, "components[send_proposal]", "send_contract");
+    assert_valid(&lowered);
+    let ir = lowered.ir.as_ref().expect("IR");
+    assert_eq!(ir.components[0].id(), "send_contract");
+    assert_eq!(
+        ir.steps[0].actions[0].goes_to,
+        poph_flows::ir::Destination::Component {
+            id: "send_contract".to_owned()
+        }
+    );
+    assert!(lowered.source.contains("id = \"send_contract\""));
+    assert!(!lowered.source.contains("\"send_proposal\""));
+    assert!(lowered.source.contains("# Proposal document block."));
+    assert!(lowered.source.contains("# Name value comment."));
+}
+
+#[test]
+fn rename_step_and_field_rewrite_document_sources() {
+    let lowered = rename(DOCUMENTS, "steps[0]", "gather");
+    assert_valid(&lowered);
+    let ir = lowered.ir.as_ref().expect("IR");
+    assert_eq!(
+        values_of(ir, "send_proposal")[0].source,
+        poph_flows::ir::DocumentSource::Collected {
+            path: "gather.name".to_owned()
+        }
+    );
+    assert_eq!(
+        values_of(ir, "send_proposal")[1].source,
+        poph_flows::ir::DocumentSource::CollectedEquals {
+            path: "gather.plan".to_owned(),
+            value: "annual".to_owned(),
+        }
+    );
+    assert_eq!(
+        values_of(ir, "send_receipt")[0].source,
+        poph_flows::ir::DocumentSource::Collected {
+            path: "gather.name".to_owned()
+        }
+    );
+    assert!(!lowered.source.contains("collect."));
+    assert!(lowered.source.contains("# Name value comment."));
+
+    let lowered = rename(DOCUMENTS, "steps[0].fields[0]", "full_name");
+    assert_valid(&lowered);
+    let ir = lowered.ir.as_ref().expect("IR");
+    assert_eq!(
+        values_of(ir, "send_proposal")[0].source,
+        poph_flows::ir::DocumentSource::Collected {
+            path: "collect.full_name".to_owned()
+        }
+    );
+    assert_eq!(
+        values_of(ir, "send_receipt")[0].source,
+        poph_flows::ir::DocumentSource::Collected {
+            path: "collect.full_name".to_owned()
+        }
+    );
+    assert!(lowered.source.contains("source = \"collect.full_name\""));
+    assert!(lowered.source.contains("# Proposal document block."));
+}
+
+#[test]
+fn unknown_component_edits_are_rejected_with_original_source() {
+    let unknown = set(DOCUMENTS, "components[missing].name", json!("Nope"));
+    assert_eq!(unknown.status, LowerStatus::Rejected);
+    assert_eq!(unknown.source, DOCUMENTS);
+
+    let wrong = set(DOCUMENTS, "components[send_proposal].document", json!(42));
+    assert_eq!(wrong.status, LowerStatus::Rejected);
+    assert_eq!(wrong.source, DOCUMENTS);
+
+    let collision = rename(DOCUMENTS, "components[send_proposal]", "confirm");
+    assert_eq!(collision.status, LowerStatus::Rejected);
+    assert_eq!(collision.source, DOCUMENTS);
+    assert!(
+        collision
+            .issues
+            .iter()
+            .any(|issue| issue.code == "duplicate_id"),
+        "issues: {:?}",
+        collision.issues
+    );
+
+    let step_collision = rename(DOCUMENTS, "steps[0]", "send_proposal");
+    assert_eq!(step_collision.status, LowerStatus::Rejected);
+    assert_eq!(step_collision.source, DOCUMENTS);
+}
+
+#[test]
+fn fresh_typed_document_with_components_round_trips() {
+    let source = example("send_document.star");
+    let projection = valid(&source);
+    let ir = projection.ir.clone().expect("IR");
+    assert_eq!(ir.components.len(), 1);
+    let lowered = lower(
+        &LowerRequest {
+            source: None,
+            digest: None,
+            document: Some(serde_json::to_value(&ir).expect("JSON")),
+            edits: Vec::new(),
+        },
+        &limits(),
+    );
+    assert_valid(&lowered);
+    assert_eq!(lowered.ir.as_ref(), Some(&ir));
+
+    let own = valid(DOCUMENTS);
+    let own_ir = own.ir.clone().expect("IR");
+    let lowered = lower(
+        &LowerRequest {
+            source: None,
+            digest: None,
+            document: Some(serde_json::to_value(&own_ir).expect("JSON")),
+            edits: Vec::new(),
+        },
+        &limits(),
+    );
+    assert_valid(&lowered);
+    assert_eq!(lowered.ir.as_ref(), Some(&own_ir));
+}
