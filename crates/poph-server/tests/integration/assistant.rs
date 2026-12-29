@@ -6,6 +6,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 use argon2::Argon2;
 use argon2::password_hash::{PasswordHasher, SaltString};
+use axum::routing::post;
+use axum::{Json, Router};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
@@ -14,7 +16,7 @@ use poph_agent::config_hot::{ConfigHot, HotConfigOptions};
 use poph_agent::entry_output::{Flow, FlowOptions};
 use poph_agent::limits::{LimitOptions, Limiter};
 use poph_agent::metrics::{MetricsMemory, MetricsTurn};
-use poph_agent::turn::{TurnEngine, TurnOptions, TurnProcessor};
+use poph_agent::turn::{HttpToolRegistry, TurnEngine, TurnOptions, TurnProcessor};
 use poph_core::llm::{
     FakeProvider, FinishReason, LlmError, LlmEvent, LlmProvider, Message, Request, Script, ToolCall,
 };
@@ -22,8 +24,10 @@ use poph_server::ServerState;
 use poph_server::api::assistant::CHANNEL_OF_ASSISTANT;
 use poph_server::api::assistant::CONSOLE_MAP;
 use poph_store::{NewConversation, NewDepartment, NewOrg, Page, Store};
-use poph_types::config::{AuthLevel, AuthMode, ExternalAuthConfig, GlobalTokenConfig};
-use poph_types::{HarnessConfig, OrgId, TurnId};
+use poph_types::config::{
+    AuthLevel, AuthMode, ExternalAuthConfig, GlobalTokenConfig, HttpToolConfig, HttpToolMethod,
+};
+use poph_types::{HarnessConfig, OrgId, Secret, StructuredInstructions, ToolConfig, TurnId};
 use rand_core::OsRng;
 use reqwest::{Client, Method, StatusCode};
 use ring::signature::KeyPair as _;
@@ -35,6 +39,21 @@ const CLIENT_MESSAGE_ID: &str = "client-message-1";
 const EXTERNAL_ISSUER: &str = "https://auth.example.test";
 const EXTERNAL_AUDIENCE: &str = "test-harness";
 const EXTERNAL_TENANT: &str = "assistant-tenant";
+const HTTP_TOOL_SECRET: &str = "POPH_HTTP_TOOL_TEST";
+const HTTP_TOOL_AUTH: &str = "Bearer test-token";
+const HTTP_TOOL_NAME: &str = "lookup_order";
+const TOOL_CATEGORIES: [&str; 9] = [
+    "query",
+    "knowledge",
+    "products",
+    "cart",
+    "files",
+    "flow",
+    "transfer",
+    "http",
+    "other",
+];
+const TOOL_STATES: [&str; 4] = ["ok", "failed", "timeout", "cancelled"];
 
 #[derive(Debug, Clone)]
 struct SseEvent {
@@ -187,14 +206,46 @@ impl Drop for Scenario {
 
 impl Scenario {
     async fn new(label: &str, scripts: Vec<Script>, enabled: bool) -> Self {
-        Self::build(label, scripts, enabled, false).await
+        Self::build(
+            label,
+            scripts,
+            enabled,
+            false,
+            TurnOptions::default(),
+            Vec::new(),
+        )
+        .await
     }
 
     async fn new_external(label: &str, scripts: Vec<Script>, enabled: bool) -> Self {
-        Self::build(label, scripts, enabled, true).await
+        Self::build(
+            label,
+            scripts,
+            enabled,
+            true,
+            TurnOptions::default(),
+            Vec::new(),
+        )
+        .await
     }
 
-    async fn build(label: &str, scripts: Vec<Script>, enabled: bool, external: bool) -> Self {
+    async fn new_with_tool(
+        label: &str,
+        scripts: Vec<Script>,
+        turn_options: TurnOptions,
+        http_tools: Vec<(&str, HttpToolConfig)>,
+    ) -> Self {
+        Self::build(label, scripts, true, false, turn_options, http_tools).await
+    }
+
+    async fn build(
+        label: &str,
+        scripts: Vec<Script>,
+        enabled: bool,
+        external: bool,
+        turn_options: TurnOptions,
+        http_tools: Vec<(&str, HttpToolConfig)>,
+    ) -> Self {
         let stamp = SystemTime::now()
             .duration_since(SystemTime::UNIX_EPOCH)
             .map(|duration| duration.as_nanos())
@@ -246,6 +297,21 @@ impl Scenario {
         let mut state = ServerState::new(Arc::clone(&store), config).expect("server state");
         if enabled {
             let provider: Arc<dyn LlmProvider> = fake.clone();
+            let http_registry = if http_tools.is_empty() {
+                HttpToolRegistry::default()
+            } else {
+                let configured = BTreeMap::from([(
+                    org,
+                    http_tools
+                        .into_iter()
+                        .map(|(name, config)| (name.to_owned(), config))
+                        .collect(),
+                )]);
+                HttpToolRegistry::from_config(&configured, |name| {
+                    (name == HTTP_TOOL_SECRET).then(|| Secret::new(HTTP_TOOL_AUTH.to_owned()))
+                })
+                .expect("HTTP tools")
+            };
             let engine = TurnEngine::new(
                 Arc::clone(&store),
                 ConfigHot::new(
@@ -255,9 +321,10 @@ impl Scenario {
                 ),
                 Arc::new(Limiter::new(LimitOptions::default(), MetricsMemory::own())),
                 provider,
-                TurnOptions::default(),
+                turn_options,
                 MetricsTurn::own(),
-            );
+            )
+            .with_http_tools(http_registry);
             let engine = Arc::new(engine);
             let processor = Arc::new(TurnProcessor::new(Arc::clone(&engine)));
             let actors = Actors::new(
@@ -377,6 +444,37 @@ impl Scenario {
         thread
     }
 
+    fn enable_assistant_tools(&self, names: &[&str]) {
+        let agent = self
+            .store
+            .agents()
+            .assistant(self.org)
+            .expect("assistant query")
+            .expect("assistant agent");
+        let instructions = self
+            .store
+            .instructions()
+            .get(self.org, agent.id)
+            .expect("assistant instructions");
+        let mut structured =
+            StructuredInstructions::from_tolerant_json(&instructions.structured_json)
+                .expect("structured instructions");
+        for name in names {
+            structured.tools.push(ToolConfig::new(*name));
+        }
+        self.store
+            .instructions()
+            .save(
+                self.org,
+                agent.id,
+                instructions.version,
+                &structured.to_json(),
+                &instructions.markdown,
+                false,
+            )
+            .expect("save assistant tools");
+    }
+
     async fn send_message(&self, token: &str, thread: &str, text: &str) -> reqwest::Response {
         self.client
             .post(format!("{}/threads/{thread}/messages", self.root()))
@@ -386,6 +484,90 @@ impl Scenario {
             .await
             .expect("send message")
     }
+}
+
+fn http_tool_config(url: &str, timeout_ms: u64) -> HttpToolConfig {
+    HttpToolConfig {
+        url: url.to_owned(),
+        method: HttpToolMethod::Post,
+        timeout_ms,
+        authorization_env: HTTP_TOOL_SECRET.to_owned(),
+        description: "Looks up an order.".to_owned(),
+        parameters: json!({ "type": "object", "properties": {} }),
+        response_fields: BTreeMap::from([("ok".to_owned(), "/ok".to_owned())]),
+        terminal: false,
+    }
+}
+
+async fn spawn_delayed_http_backend(delay: Duration) -> String {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("backend listener");
+    let address = listener.local_addr().expect("backend address");
+    let app = Router::new().route(
+        "/orders",
+        post(move || async move {
+            tokio::time::sleep(delay).await;
+            Json(json!({ "ok": "done" }))
+        }),
+    );
+    tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    format!("http://{address}/orders")
+}
+
+fn assert_tool_pairs(parsed: &[SseEvent]) -> Vec<(String, String, String)> {
+    let mut open: BTreeMap<String, String> = BTreeMap::new();
+    let mut pairs = Vec::new();
+    for event in parsed {
+        match event.name.as_str() {
+            "tool.start" => {
+                let data = event.data.as_object().expect("tool.start object");
+                assert_eq!(data.len(), 2, "tool.start keys: {}", event.data);
+                assert!(data.contains_key("id") && data.contains_key("tool"));
+                let id = data["id"].as_str().expect("tool.start id").to_owned();
+                let tool = data["tool"].as_str().expect("tool.start tool").to_owned();
+                assert!(TOOL_CATEGORIES.contains(&tool.as_str()), "category: {tool}");
+                assert!(
+                    id.strip_prefix("tool-").is_some_and(|rest| {
+                        !rest.is_empty() && rest.bytes().all(|byte| byte.is_ascii_digit())
+                    }),
+                    "opaque id: {id}"
+                );
+                assert!(open.insert(id.clone(), tool).is_none(), "duplicate id {id}");
+            }
+            "tool.end" => {
+                let data = event.data.as_object().expect("tool.end object");
+                assert_eq!(data.len(), 3, "tool.end keys: {}", event.data);
+                assert!(
+                    data.contains_key("id")
+                        && data.contains_key("tool")
+                        && data.contains_key("state")
+                );
+                let id = data["id"].as_str().expect("tool.end id").to_owned();
+                let tool = data["tool"].as_str().expect("tool.end tool").to_owned();
+                let state = data["state"].as_str().expect("tool.end state").to_owned();
+                assert!(TOOL_CATEGORIES.contains(&tool.as_str()), "category: {tool}");
+                assert!(TOOL_STATES.contains(&state.as_str()), "state: {state}");
+                let started = open
+                    .remove(&id)
+                    .unwrap_or_else(|| panic!("tool.end without tool.start: {}", event.data));
+                assert_eq!(started.as_str(), tool.as_str());
+                pairs.push((id, tool, state));
+            }
+            "message.end" | "error" => {
+                assert!(open.is_empty(), "open tools at {}: {:?}", event.name, open);
+            }
+            _ => {}
+        }
+    }
+    assert!(open.is_empty(), "open tools at end of stream: {:?}", open);
+    pairs
+}
+
+fn event_names(parsed: &[SseEvent]) -> Vec<&str> {
+    parsed.iter().map(|event| event.name.as_str()).collect()
 }
 
 #[tokio::test]
@@ -1104,4 +1286,450 @@ async fn a_read_jwt_is_refused_the_administration_resources_and_still_reads_the_
     );
     let queue = outputs.get("read-queue").expect("queue result");
     assert!(!queue.contains("requires the admin level"), "{queue}");
+}
+
+#[tokio::test]
+async fn tool_events_report_a_successful_query_without_conversation_data() {
+    let c = Scenario::new(
+        "tool-ok",
+        vec![
+            Script::Events(vec![
+                LlmEvent::Tool(ToolCall {
+                    id: "call-secret-7812".to_owned(),
+                    name: "query".to_owned(),
+                    arguments: json!({
+                        "resource": "departments",
+                        "filter": { "search": "secret-customer-name" }
+                    }),
+                }),
+                LlmEvent::End(FinishReason::ToolCalls),
+            ]),
+            done_script("Here they are."),
+        ],
+        true,
+    )
+    .await;
+    let thread = c.create_thread(TOKEN_GLOBAL, Some("Tool ok")).await;
+    let id = thread["id"].as_str().expect("thread id").to_owned();
+    let response = c
+        .send_message(TOKEN_GLOBAL, &id, "find secret-customer-name")
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = response.text().await.expect("SSE body");
+    let parsed = events(&body);
+    assert_eq!(
+        event_names(&parsed),
+        vec![
+            "message.start",
+            "tool.start",
+            "tool.end",
+            "message.text",
+            "message.end"
+        ],
+        "events: {body}"
+    );
+    let pairs = assert_tool_pairs(&parsed);
+    assert_eq!(
+        pairs,
+        vec![("tool-1".to_owned(), "query".to_owned(), "ok".to_owned())]
+    );
+    let tool_events: Vec<&SseEvent> = parsed
+        .iter()
+        .filter(|event| event.name == "tool.start" || event.name == "tool.end")
+        .collect();
+    assert_eq!(tool_events.len(), 2);
+    for event in tool_events {
+        let text = event.data.to_string();
+        for forbidden in [
+            "secret",
+            "departments",
+            "call-secret-7812",
+            "arguments",
+            "result",
+            "error",
+        ] {
+            assert!(!text.contains(forbidden), "{forbidden} in {text}");
+        }
+    }
+    let end = parsed.last().expect("message.end");
+    assert_eq!(end.data["state"], "done");
+}
+
+#[tokio::test]
+async fn tool_events_report_a_failed_tool() {
+    let c = Scenario::new(
+        "tool-fail",
+        vec![
+            Script::Events(vec![
+                LlmEvent::Tool(ToolCall {
+                    id: "call-fail-1".to_owned(),
+                    name: "query".to_owned(),
+                    arguments: json!({ "resource": "not-a-resource" }),
+                }),
+                LlmEvent::End(FinishReason::ToolCalls),
+            ]),
+            done_script("I could not read that."),
+        ],
+        true,
+    )
+    .await;
+    let thread = c.create_thread(TOKEN_GLOBAL, Some("Tool fail")).await;
+    let id = thread["id"].as_str().expect("thread id").to_owned();
+    let response = c.send_message(TOKEN_GLOBAL, &id, "read it").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = response.text().await.expect("SSE body");
+    let parsed = events(&body);
+    assert_eq!(
+        event_names(&parsed),
+        vec![
+            "message.start",
+            "tool.start",
+            "tool.end",
+            "message.text",
+            "message.end"
+        ],
+        "events: {body}"
+    );
+    let pairs = assert_tool_pairs(&parsed);
+    assert_eq!(
+        pairs,
+        vec![("tool-1".to_owned(), "query".to_owned(), "failed".to_owned())]
+    );
+    for event in parsed
+        .iter()
+        .filter(|event| event.name == "tool.start" || event.name == "tool.end")
+    {
+        let text = event.data.to_string();
+        assert!(!text.contains("not-a-resource"), "{text}");
+        assert!(!text.contains("unknown"), "{text}");
+        assert!(!text.contains("error"), "{text}");
+    }
+    let end = parsed.last().expect("message.end");
+    assert_eq!(end.data["state"], "done");
+}
+
+#[tokio::test]
+async fn tool_events_report_a_timeout_from_a_http_tool() {
+    let url = spawn_delayed_http_backend(Duration::from_millis(400)).await;
+    let c = Scenario::new_with_tool(
+        "tool-timeout",
+        vec![
+            Script::Events(vec![
+                LlmEvent::Tool(ToolCall {
+                    id: "call-http-1".to_owned(),
+                    name: HTTP_TOOL_NAME.to_owned(),
+                    arguments: json!({ "order": "secret-order-99" }),
+                }),
+                LlmEvent::End(FinishReason::ToolCalls),
+            ]),
+            done_script("The service timed out."),
+        ],
+        TurnOptions::default(),
+        vec![(HTTP_TOOL_NAME, http_tool_config(&url, 80))],
+    )
+    .await;
+    let thread = c.create_thread(TOKEN_GLOBAL, Some("Tool timeout")).await;
+    let id = thread["id"].as_str().expect("thread id").to_owned();
+    c.enable_assistant_tools(&[HTTP_TOOL_NAME]);
+    let response = c.send_message(TOKEN_GLOBAL, &id, "look up the order").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = response.text().await.expect("SSE body");
+    let parsed = events(&body);
+    assert_eq!(
+        event_names(&parsed),
+        vec![
+            "message.start",
+            "tool.start",
+            "tool.end",
+            "message.text",
+            "message.end"
+        ],
+        "events: {body}"
+    );
+    let pairs = assert_tool_pairs(&parsed);
+    assert_eq!(
+        pairs,
+        vec![("tool-1".to_owned(), "http".to_owned(), "timeout".to_owned())]
+    );
+    for event in parsed
+        .iter()
+        .filter(|event| event.name == "tool.start" || event.name == "tool.end")
+    {
+        let text = event.data.to_string();
+        for forbidden in [
+            HTTP_TOOL_NAME,
+            "http_tool_timeout",
+            "secret-order-99",
+            url.as_str(),
+            "authorization",
+        ] {
+            assert!(!text.contains(forbidden), "{forbidden} in {text}");
+        }
+    }
+    let end = parsed.last().expect("message.end");
+    assert_eq!(end.data["state"], "done");
+}
+
+#[tokio::test]
+async fn tool_events_close_with_cancelled_when_the_turn_stops_mid_tool() {
+    let url = spawn_delayed_http_backend(Duration::from_millis(600)).await;
+    let options = TurnOptions {
+        turn_timeout: Duration::from_millis(150),
+        ..TurnOptions::default()
+    };
+    let c = Scenario::new_with_tool(
+        "tool-interrupt",
+        vec![Script::Events(vec![
+            LlmEvent::Tool(ToolCall {
+                id: "call-mid-1".to_owned(),
+                name: HTTP_TOOL_NAME.to_owned(),
+                arguments: json!({ "order": "123" }),
+            }),
+            LlmEvent::End(FinishReason::ToolCalls),
+        ])],
+        options,
+        vec![(HTTP_TOOL_NAME, http_tool_config(&url, 5_000))],
+    )
+    .await;
+    let thread = c
+        .create_thread(TOKEN_GLOBAL, Some("Tool interruption"))
+        .await;
+    let id = thread["id"].as_str().expect("thread id").to_owned();
+    c.enable_assistant_tools(&[HTTP_TOOL_NAME]);
+    let response = c.send_message(TOKEN_GLOBAL, &id, "look up the order").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = response.text().await.expect("SSE body");
+    let parsed = events(&body);
+    assert_eq!(
+        event_names(&parsed),
+        vec!["message.start", "tool.start", "tool.end", "message.end"],
+        "events: {body}"
+    );
+    let pairs = assert_tool_pairs(&parsed);
+    assert_eq!(
+        pairs,
+        vec![(
+            "tool-1".to_owned(),
+            "http".to_owned(),
+            "cancelled".to_owned()
+        )]
+    );
+    let end = parsed.last().expect("message.end");
+    assert_eq!(end.data["state"], "failed");
+    assert!(
+        end.data["reason"]
+            .as_str()
+            .is_some_and(|reason| !reason.is_empty()),
+        "{}",
+        end.data
+    );
+    assert!(
+        parsed.iter().all(|event| event.name != "error"),
+        "a turn that opened must end with message.end: {body}"
+    );
+}
+
+#[tokio::test]
+async fn tool_events_pair_several_tools_in_order() {
+    let first = Script::Events(vec![
+        LlmEvent::Text("First. ".to_owned()),
+        LlmEvent::Tool(ToolCall {
+            id: "first-1".to_owned(),
+            name: "query".to_owned(),
+            arguments: json!({ "resource": "departments" }),
+        }),
+        LlmEvent::Tool(ToolCall {
+            id: "first-2".to_owned(),
+            name: "query".to_owned(),
+            arguments: json!({ "resource": "conversations" }),
+        }),
+        LlmEvent::End(FinishReason::ToolCalls),
+    ]);
+    let second = Script::Events(vec![
+        LlmEvent::Tool(ToolCall {
+            id: "second-3".to_owned(),
+            name: "query".to_owned(),
+            arguments: json!({ "resource": "queue" }),
+        }),
+        LlmEvent::End(FinishReason::ToolCalls),
+    ]);
+    let c = Scenario::new(
+        "tool-many",
+        vec![first, second, done_script("All set.")],
+        true,
+    )
+    .await;
+    let thread = c.create_thread(TOKEN_GLOBAL, Some("Tool order")).await;
+    let id = thread["id"].as_str().expect("thread id").to_owned();
+    let response = c
+        .send_message(TOKEN_GLOBAL, &id, "check three things")
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = response.text().await.expect("SSE body");
+    let parsed = events(&body);
+    assert_eq!(
+        event_names(&parsed),
+        vec![
+            "message.start",
+            "message.text",
+            "tool.start",
+            "tool.end",
+            "tool.start",
+            "tool.end",
+            "tool.start",
+            "tool.end",
+            "message.text",
+            "message.end"
+        ],
+        "events: {body}"
+    );
+    let pairs = assert_tool_pairs(&parsed);
+    assert_eq!(
+        pairs,
+        vec![
+            ("tool-1".to_owned(), "query".to_owned(), "ok".to_owned()),
+            ("tool-2".to_owned(), "query".to_owned(), "ok".to_owned()),
+            ("tool-3".to_owned(), "query".to_owned(), "ok".to_owned()),
+        ]
+    );
+    assert_eq!(parsed[1].data["delta"], "First. ");
+    assert_eq!(parsed[8].data["delta"], "All set.");
+}
+
+#[tokio::test]
+async fn refusals_before_execution_emit_no_tool_events() {
+    let mut events_script = Vec::new();
+    for index in 0..11 {
+        events_script.push(LlmEvent::Tool(ToolCall {
+            id: format!("refused-{index}"),
+            name: "query".to_owned(),
+            arguments: json!({ "resource": "departments" }),
+        }));
+    }
+    events_script.push(LlmEvent::End(FinishReason::ToolCalls));
+    let c = Scenario::new(
+        "tool-limit",
+        vec![Script::Events(events_script), done_script("Ten ran.")],
+        true,
+    )
+    .await;
+    let thread = c.create_thread(TOKEN_GLOBAL, Some("Tool limit")).await;
+    let id = thread["id"].as_str().expect("thread id").to_owned();
+    let response = c.send_message(TOKEN_GLOBAL, &id, "check many").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = response.text().await.expect("SSE body");
+    let parsed = events(&body);
+    let pairs = assert_tool_pairs(&parsed);
+    assert_eq!(pairs.len(), 10, "events: {body}");
+    let expected: Vec<String> = (1..=10).map(|index| format!("tool-{index}")).collect();
+    assert_eq!(
+        pairs
+            .iter()
+            .map(|(id, tool, state)| (id.as_str(), tool.as_str(), state.as_str()))
+            .collect::<Vec<_>>(),
+        expected
+            .iter()
+            .map(|id| (id.as_str(), "query", "ok"))
+            .collect::<Vec<_>>()
+    );
+    let outputs = tool_outputs(&c.llm.received());
+    let refused = outputs
+        .get("refused-10")
+        .expect("the eleventh call is refused");
+    assert!(refused.starts_with("error: "), "{refused}");
+    assert_eq!(
+        parsed.last().map(|event| event.name.as_str()),
+        Some("message.end")
+    );
+    assert_eq!(parsed.last().expect("message.end").data["state"], "done");
+}
+
+#[tokio::test]
+async fn client_tools_emit_no_tool_events() {
+    let ui_act = Script::Events(vec![
+        LlmEvent::Tool(ToolCall {
+            id: "ui-call-1".to_owned(),
+            name: "ui_act".to_owned(),
+            arguments: json!({ "actions": [{ "type": "focus", "id": "name" }] }),
+        }),
+        LlmEvent::End(FinishReason::ToolCalls),
+    ]);
+    let c = Scenario::new(
+        "client-no-tool",
+        vec![ui_act, done_script("Focused.")],
+        true,
+    )
+    .await;
+    let thread = c.create_thread(TOKEN_GLOBAL, Some("Client tool")).await;
+    let id = thread["id"].as_str().expect("thread id").to_owned();
+    let response = c.send_message(TOKEN_GLOBAL, &id, "focus the name").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    use futures::StreamExt;
+    let mut stream = response.bytes_stream();
+    let mut received = String::new();
+    let start = Instant::now();
+    while !events(&received)
+        .iter()
+        .any(|event| event.name == "ui.request")
+    {
+        let chunk = tokio::time::timeout(Duration::from_secs(10), stream.next())
+            .await
+            .expect("the stream opens")
+            .expect("the SSE emits")
+            .expect("SSE bytes");
+        received.push_str(&String::from_utf8_lossy(&chunk));
+        assert!(start.elapsed() < Duration::from_secs(10), "SSE: {received}");
+    }
+    let parsed = events(&received);
+    let turn_id = parsed
+        .iter()
+        .find(|event| event.name == "message.start")
+        .and_then(|event| event.data["turn_id"].as_str())
+        .expect("turn id in message.start")
+        .to_owned();
+    let call_id = parsed
+        .iter()
+        .find(|event| event.name == "ui.request")
+        .and_then(|event| event.data["call_id"].as_str())
+        .expect("call id in ui.request")
+        .to_owned();
+    let (status, result) = c
+        .request(
+            Method::POST,
+            &format!("/turns/{turn_id}/ui-results"),
+            TOKEN_GLOBAL,
+            Some(json!({ "call_id": call_id, "outcome": "ok" })),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    let deadline = Instant::now();
+    while !events(&received)
+        .iter()
+        .any(|event| event.name == "message.end")
+    {
+        match tokio::time::timeout(Duration::from_secs(10), stream.next()).await {
+            Ok(Some(Ok(chunk))) => received.push_str(&String::from_utf8_lossy(&chunk)),
+            Ok(None) | Ok(Some(Err(_))) => break,
+            Err(_) => panic!("the stream did not end: {received}"),
+        }
+        assert!(
+            deadline.elapsed() < Duration::from_secs(15),
+            "SSE: {received}"
+        );
+    }
+    let parsed = events(&received);
+    assert!(
+        parsed
+            .iter()
+            .all(|event| event.name != "tool.start" && event.name != "tool.end"),
+        "client tools must not emit tool events: {received}"
+    );
+    assert!(parsed.iter().any(|event| event.name == "ui.request"));
+    assert_eq!(
+        parsed.last().map(|event| event.name.as_str()),
+        Some("message.end")
+    );
+    assert_eq!(parsed.last().expect("message.end").data["state"], "done");
+    assert!(assert_tool_pairs(&parsed).is_empty());
 }

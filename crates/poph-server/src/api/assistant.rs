@@ -13,7 +13,9 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use futures::stream;
 use poph_agent::turn::client_tools::{Action, ClientError, Outcome, UiResult, apply_ui_result};
-use poph_agent::turn::{AssistantCaller, TurnEvent, TurnInput, TurnObserver, TurnSummary};
+use poph_agent::turn::{
+    AssistantCaller, ToolCategory, ToolState, TurnEvent, TurnInput, TurnObserver, TurnSummary,
+};
 use poph_store::{
     AssistantThread, AssistantThreadStatus, Direction, NewConversation, NewMessage, Origin, Role,
 };
@@ -138,6 +140,15 @@ pub struct UiResultBody {
 enum StreamOutput {
     Started(TurnId),
     Text(String),
+    ToolStart {
+        id: String,
+        tool: &'static str,
+    },
+    ToolEnd {
+        id: String,
+        tool: &'static str,
+        state: &'static str,
+    },
     UiRequest {
         call_id: String,
         actions: Vec<Action>,
@@ -151,12 +162,32 @@ enum StreamOutput {
     Error(String),
 }
 
+struct OpenTool {
+    id: String,
+    tool: &'static str,
+}
+
 struct AssistantObserver {
     tx: mpsc::UnboundedSender<StreamOutput>,
     state: ServerState,
     org: OrgId,
     entry: TurnInput,
     turn: Option<TurnId>,
+    open_tools: Vec<OpenTool>,
+    tool_seq: u64,
+}
+
+impl AssistantObserver {
+    fn close_open_tools(&mut self) {
+        let open = std::mem::take(&mut self.open_tools);
+        for tool in open {
+            let _ = self.tx.send(StreamOutput::ToolEnd {
+                id: tool.id,
+                tool: tool.tool,
+                state: ToolState::Cancelled.as_text(),
+            });
+        }
+    }
 }
 
 impl TurnObserver for AssistantObserver {
@@ -188,6 +219,30 @@ impl TurnObserver for AssistantObserver {
             }
             _ => {}
         }
+    }
+
+    fn tool_started(&mut self, category: ToolCategory) {
+        self.tool_seq = self.tool_seq.saturating_add(1);
+        let id = format!("tool-{}", self.tool_seq);
+        let tool = category.as_text();
+        self.open_tools.push(OpenTool {
+            id: id.clone(),
+            tool,
+        });
+        let _ = self.tx.send(StreamOutput::ToolStart { id, tool });
+    }
+
+    fn tool_finished(&mut self, category: ToolCategory, state: ToolState) {
+        let tool = category.as_text();
+        let Some(position) = self.open_tools.iter().rposition(|open| open.tool == tool) else {
+            return;
+        };
+        let open = self.open_tools.remove(position);
+        let _ = self.tx.send(StreamOutput::ToolEnd {
+            id: open.id,
+            tool: open.tool,
+            state: state.as_text(),
+        });
     }
 
     fn ui_result(&mut self, _call_id: &str, _outcome: &Outcome) {
@@ -526,7 +581,7 @@ pub async fn delete(
     ))
 }
 
-#[utoipa::path(post, path="/admin/v1/orgs/{org_id}/assistant/threads/{thread_id}/messages", tag="assistant", operation_id="assistant_message_create", security(("bearer"=[])), params(("org_id"=String, Path), ("thread_id"=String, Path)), request_body=MessageBody, responses((status=200, description="Turn in `text/event-stream`: `message.start`, `message.text`, `message.end` or `error`", body=String, content_type="text/event-stream"), (status=404, description="Thread outside the caller or assistant disabled", body=crate::error::ErrorResponse), (status=409, description="There is already a turn in flight in this thread", body=crate::error::ErrorResponse), (status=503, description="Turn unavailable (no model key)", body=crate::error::ErrorResponse)))]
+#[utoipa::path(post, path="/admin/v1/orgs/{org_id}/assistant/threads/{thread_id}/messages", tag="assistant", operation_id="assistant_message_create", security(("bearer"=[])), params(("org_id"=String, Path), ("thread_id"=String, Path)), request_body=MessageBody, responses((status=200, description="Turn in `text/event-stream`: `message.start`, `message.text`, `tool.start`, `tool.end`, `ui.request`, `tray.update`, `message.end` or `error`", body=String, content_type="text/event-stream"), (status=404, description="Thread outside the caller or assistant disabled", body=crate::error::ErrorResponse), (status=409, description="There is already a turn in flight in this thread", body=crate::error::ErrorResponse), (status=503, description="Turn unavailable (no model key)", body=crate::error::ErrorResponse)))]
 pub async fn send_message(
     State(state): State<ServerState>,
     identity: Identity,
@@ -611,8 +666,11 @@ pub async fn send_message(
             org,
             entry: observer_entry,
             turn: None,
+            open_tools: Vec::new(),
+            tool_seq: 0,
         };
         let result = engine.run(entry, &mut observer).await;
+        observer.close_open_tools();
         let started = observer.turn;
         forget_conversation(conversation);
         match result {
@@ -651,6 +709,13 @@ pub async fn send_message(
                     }),
                 ),
                 StreamOutput::Text(delta) => event("message.text", json!({ "delta": delta })),
+                StreamOutput::ToolStart { id, tool } => {
+                    event("tool.start", json!({ "id": id, "tool": tool }))
+                }
+                StreamOutput::ToolEnd { id, tool, state } => event(
+                    "tool.end",
+                    json!({ "id": id, "tool": tool, "state": state }),
+                ),
                 StreamOutput::UiRequest { call_id, actions } => event(
                     "ui.request",
                     json!({ "call_id": call_id, "actions": actions }),

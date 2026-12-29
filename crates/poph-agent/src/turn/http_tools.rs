@@ -12,6 +12,7 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 const MAX_RESPONSE_BYTES: usize = 64 * 1024;
+pub(super) const TIMEOUT_ERROR: &str = "http_tool_timeout:";
 
 #[derive(Default)]
 pub struct HttpToolRegistry {
@@ -168,11 +169,10 @@ impl HttpTool {
 
 fn transport_error(error: reqwest::Error) -> String {
     if error.is_timeout() {
-        "http_tool_timeout: the service took too long to answer"
+        format!("{TIMEOUT_ERROR} the service took too long to answer")
     } else {
-        "http_tool_unavailable: service unavailable"
+        "http_tool_unavailable: service unavailable".to_owned()
     }
-    .to_owned()
 }
 
 fn invalid_response() -> String {

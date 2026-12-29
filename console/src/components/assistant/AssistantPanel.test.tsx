@@ -593,6 +593,35 @@ describe("AssistantPanel", () => {
         expect(onPromptConsumed).toHaveBeenCalledTimes(1);
     });
 
+    it("ignores tool.start and tool.end events it does not know", async () => {
+        const server = baseServer();
+        installStream(server, [
+            frame("message.start", {
+                thread_id: THREAD.id,
+                turn_id: "turn_tools",
+                message_id: "msg_tools",
+            }),
+            frame("tool.start", { id: "tool-1", tool: "query" }),
+            frame("message.text", { delta: "Looking that up." }),
+            frame("tool.end", { id: "tool-1", tool: "query", state: "ok" }),
+            frame("message.end", {
+                turn_id: "turn_tools",
+                state: "done",
+                reason: null,
+                resources: [],
+            }),
+        ]);
+        renderPanel(server);
+        await sendMessage("Look it up");
+
+        expect(await screen.findByText("Looking that up.")).toBeInTheDocument();
+        await waitFor(() =>
+            expect(
+                server.callsFor("POST", `/assistant/threads/${THREAD.id}/messages`),
+            ).toHaveLength(1),
+        );
+    });
+
     it("sends a second pending prompt under a new id", async () => {
         let replies = 0;
         const server = baseServer().respond(
