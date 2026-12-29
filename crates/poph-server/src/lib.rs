@@ -11,6 +11,8 @@ pub mod console;
 mod contact_events;
 pub mod contact_profile;
 pub mod contact_sync;
+pub mod document_delivery;
+pub mod document_text;
 pub mod error;
 pub mod evolution;
 pub mod evolution_catchup;
