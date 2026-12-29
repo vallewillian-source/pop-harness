@@ -3,10 +3,11 @@ use axum::{
     extract::{Path, State, rejection::JsonRejection},
     http::StatusCode,
 };
+use poph_flows::Diagnostic;
 use poph_flows::authoring::{
     EditOp, LowerEdit, LowerIssue, LowerRequest, LowerStatus, Lowered,
-    Projection as FlowProjection, SemanticEquality, SourceSpan, lower as lower_source,
-    project as project_source,
+    Projection as FlowProjection, ProjectionStatus, SemanticEquality, SourceSpan,
+    lower as lower_source, project as project_source,
 };
 use poph_flows::compiler::Limits;
 use poph_flows::simulation as flow_simulation;
@@ -224,7 +225,14 @@ pub async fn project(
     let Json(data) = body
         .map_err(|_| ApiError::invalid("invalid JSON body: use {\"source\": \"<flow script>\"}"))?;
     let limits = Limits::from_config(&state.config.flows);
-    let projection = project_source(&data.source, &limits);
+    let mut projection = project_source(&data.source, &limits);
+    if let Some(ir) = &projection.ir {
+        let document_errors = crate::flow_service::document_diagnostics(&state.store, org, ir)?;
+        if document_errors.iter().any(Diagnostic::is_error) {
+            projection.status = ProjectionStatus::Invalid;
+        }
+        projection.diagnostics.extend(document_errors);
+    }
     Ok(Json(ProjectionJson::from(projection)))
 }
 
@@ -474,7 +482,20 @@ pub async fn lower(
         edits: data.edits.into_iter().map(library_edit).collect(),
     };
     let limits = Limits::from_config(&state.config.flows);
-    let lowered = lower_source(&request, &limits);
+    let mut lowered = lower_source(&request, &limits);
+    if lowered.status != LowerStatus::Rejected
+        && let Some(ir) = &lowered.ir
+    {
+        let document_errors = crate::flow_service::document_diagnostics(&state.store, org, ir)?;
+        if !document_errors.is_empty() {
+            if document_errors.iter().any(Diagnostic::is_error)
+                && lowered.status == LowerStatus::Valid
+            {
+                lowered.status = LowerStatus::Invalid;
+            }
+            lowered.diagnostics.extend(document_errors);
+        }
+    }
     if lowered.status == LowerStatus::Rejected
         && let Some(issue) = lowered.issues.first()
     {

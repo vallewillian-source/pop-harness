@@ -2,8 +2,9 @@ use poph_types::{DomainError, FlowId, OrgId, RevisionId};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde_json::{Value, json};
 
+use super::flow_documents::insert_documents;
 use super::flows::{validate_name, validate_slug};
-use super::{column_id, column_u64, conflict_or_missing};
+use super::{NewFlowRevisionDocument, column_id, column_u64, conflict_or_missing};
 use crate::Store;
 use crate::error::{StoreError, TransitionOutcome};
 use crate::model::{FlowPublication, NewFlowPublication, PublicationTarget};
@@ -33,6 +34,16 @@ impl FlowPublications<'_> {
         max_flows_per_org: u64,
         new: NewFlowPublication,
     ) -> TransitionOutcome<PublicationOutcome> {
+        self.publish_with_documents(org, max_flows_per_org, new, Vec::new())
+    }
+
+    pub fn publish_with_documents(
+        &self,
+        org: OrgId,
+        max_flows_per_org: u64,
+        new: NewFlowPublication,
+        documents: Vec<NewFlowRevisionDocument>,
+    ) -> TransitionOutcome<PublicationOutcome> {
         if new.source.trim().is_empty() {
             return Err(StoreError::Domain(DomainError::Validation {
                 field: "source",
@@ -50,7 +61,15 @@ impl FlowPublications<'_> {
         let text_org = org.to_string();
         let key = actor_key(&new.actor_kind, new.actor_id.as_deref());
         self.0.write(move |conn| {
-            write_publication(conn, &text_org, &key, max_flows_per_org, new, now)
+            write_publication(
+                conn,
+                &text_org,
+                &key,
+                max_flows_per_org,
+                new,
+                &documents,
+                now,
+            )
         })
     }
 
@@ -75,6 +94,7 @@ fn write_publication(
     key: &str,
     max_flows_per_org: u64,
     new: NewFlowPublication,
+    documents: &[NewFlowRevisionDocument],
     now: i64,
 ) -> TransitionOutcome<PublicationOutcome> {
     let NewFlowPublication {
@@ -192,6 +212,7 @@ fn write_publication(
         ],
     )
     .map_err(|error| StoreError::from_write("number", error))?;
+    insert_documents(conn, org, &text_revision, documents, now)?;
 
     let detail = json!({
         "operation_id": operation_id,
