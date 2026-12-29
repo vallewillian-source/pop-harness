@@ -832,3 +832,217 @@ fn calendar_effect_shape_is_validated_on_external_ir() {
         );
     }
 }
+
+fn document_script() -> &'static str {
+    r#"flow(
+    id = "doc_flow",
+    name = "Document flow",
+    start = "collect",
+    trigger = trigger(
+        when = "The customer wants the document.",
+        not_when = "The customer does not want the document.",
+        examples = ["send the document"],
+    ),
+)
+
+step(
+    id = "collect",
+    name = "Collect",
+    fields = [
+        field("name", "Name", required = True),
+        field("plan", "Plan", kind = "option", options = ["annual", "monthly"], required = True),
+    ],
+    actions = [
+        action("next", "Next", requires = ["name", "plan"], goes_to = "send_doc"),
+    ],
+)
+
+step(
+    id = "confirm",
+    name = "Confirm",
+    actions = [
+        action("done", "Done", goes_to = end("done", result = "Done")),
+    ],
+)
+
+send_document(
+    id = "send_doc",
+    name = "Send document",
+    document = "file_1",
+    values = [
+        document_value("name", source = "collect.name"),
+        document_value("plan", source = "collect.plan", equals = "annual"),
+    ],
+    goes_to = "confirm",
+)
+"#
+}
+
+fn document_value() -> Value {
+    let compiled = compile(document_script(), &Limits::default());
+    assert!(
+        !compiled.has_error(),
+        "base document flow: {:?}",
+        compiled.diagnostics
+    );
+    let flow_ir = compiled.ir.expect("base document IR");
+    serde_json::to_value(&flow_ir).expect("IR em JSON")
+}
+
+#[test]
+fn component_flow_ir_validates_without_diagnostics() {
+    let diagnostic = validate(&ir(&document_value()));
+    assert!(diagnostic.is_empty(), "{diagnostic:?}");
+}
+
+#[test]
+fn component_ir_diagnostics_follow_the_document_codes() {
+    type Mutation = fn(&mut Value);
+    let mutations: Vec<(&str, Mutation, Code, bool)> = vec![
+        (
+            "document not chosen",
+            |v| v["components"][0]["document"] = json!(""),
+            Code::DocumentDeclaration,
+            true,
+        ),
+        (
+            "same document field mapped twice",
+            |v| {
+                let duplicated = v["components"][0]["values"][0].clone();
+                v["components"][0]["values"]
+                    .as_array_mut()
+                    .expect("values is a list")
+                    .push(duplicated);
+            },
+            Code::DocumentDeclaration,
+            true,
+        ),
+        (
+            "origin step does not exist",
+            |v| v["components"][0]["values"][0]["source"]["path"] = json!("ghost.name"),
+            Code::UnknownSource,
+            true,
+        ),
+        (
+            "origin field does not exist",
+            |v| v["components"][0]["values"][0]["source"]["path"] = json!("collect.ghost"),
+            Code::UnknownSource,
+            true,
+        ),
+        (
+            "origin collected only after the component",
+            |v| {
+                v["steps"][1]["fields"] = json!([field("signature")]);
+                v["components"][0]["values"]
+                    .as_array_mut()
+                    .expect("values is a list")
+                    .push(json!({
+                        "field": "signature",
+                        "source": {"kind": "collected", "path": "confirm.signature"},
+                    }));
+            },
+            Code::UnknownSource,
+            true,
+        ),
+        (
+            "attachment as origin",
+            |v| v["steps"][0]["fields"][0]["kind"] = json!("attachment"),
+            Code::IncompatibleSource,
+            true,
+        ),
+        (
+            "equals on a text origin",
+            |v| {
+                v["components"][0]["values"][1]["source"] = json!({
+                    "kind": "collected_equals",
+                    "path": "collect.name",
+                    "value": "annual",
+                });
+            },
+            Code::IncompatibleSource,
+            true,
+        ),
+        (
+            "component points to a missing step",
+            |v| {
+                v["components"][0]["goes_to"] = json!({"kind": "step", "id": "ghost"});
+            },
+            Code::UnknownDestination,
+            true,
+        ),
+        (
+            "action points to a missing component",
+            |v| {
+                v["steps"][0]["actions"][0]["goes_to"] =
+                    json!({"kind": "component", "id": "ghost"});
+            },
+            Code::UnknownDestination,
+            true,
+        ),
+        (
+            "origin required on no path through the exit action",
+            |v| v["steps"][0]["actions"][0]["requires"] = json!(["name"]),
+            Code::OptionalSource,
+            false,
+        ),
+    ];
+    for (name, mutation, code, is_error) in mutations {
+        let mut value = document_value();
+        mutation(&mut value);
+        let diagnostic = validate(&ir(&value));
+        assert!(
+            diagnostic
+                .iter()
+                .any(|d| d.code == code && d.is_error() == is_error),
+            "{name}: expected {code} error={is_error}, got {diagnostic:?}"
+        );
+        if code == Code::OptionalSource {
+            assert!(
+                !diagnostic.iter().any(|d| d.code == Code::UnknownSource),
+                "{name}: the origin is available, only not guaranteed: {diagnostic:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn component_as_start_gives_flx35() {
+    let mut value = document_value();
+    value["start"] = json!("send_doc");
+    let diagnostic = validate(&ir(&value));
+    assert!(
+        diagnostic
+            .iter()
+            .any(|d| d.code == Code::ComponentRoute && d.is_error() && d.path() == Some("start")),
+        "expected FLX35 at start, got {diagnostic:?}"
+    );
+}
+
+#[test]
+fn component_cycles_without_a_step_give_flx35() {
+    let mut value = document_value();
+    value["components"][0]["goes_to"] = json!({"kind": "component", "id": "send_doc"});
+    let diagnostic = validate(&ir(&value));
+    assert!(
+        diagnostic
+            .iter()
+            .any(|d| d.code == Code::ComponentRoute && d.is_error()),
+        "expected FLX35 for a component self-cycle, got {diagnostic:?}"
+    );
+
+    let mut value = document_value();
+    value["decisions"] = json!([{
+        "id": "check",
+        "condition": {"kind": "equal", "field": "collect.plan", "value": "annual"},
+        "then": {"kind": "component", "id": "send_doc"},
+        "otherwise": {"kind": "step", "id": "confirm"},
+    }]);
+    value["components"][0]["goes_to"] = json!({"kind": "decision", "id": "check"});
+    let diagnostic = validate(&ir(&value));
+    assert!(
+        diagnostic
+            .iter()
+            .any(|d| d.code == Code::ComponentRoute && d.is_error()),
+        "expected FLX35 for a cycle through a decision, got {diagnostic:?}"
+    );
+}

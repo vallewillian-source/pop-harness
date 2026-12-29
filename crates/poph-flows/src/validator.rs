@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use poph_types::FieldKind;
 
 use crate::diagnostics::{Code, Diagnostic};
-use crate::ir::{Destination, Effect, Ir, Rule, Step};
+use crate::ir::{Component, Destination, DocumentSource, Effect, Ir, Rule, Step};
 
 pub const MAX_NODES: usize = crate::compiler::form::MAX_NODES;
 
@@ -23,19 +23,11 @@ pub struct Resolution {
 }
 
 pub fn validate(ir: &Ir) -> Vec<Diagnostic> {
-    if let Some(component) = ir.components.first() {
-        return vec![Diagnostic::error_at(
-            Code::InvalidEffect,
-            format!(
-                "component `{}` is not supported in this version of the validator",
-                component.id()
-            ),
-            format!("components[0] (id \"{}\")", component.id()),
-        )];
-    }
     let mut validator = Validator::new(ir);
     validator.check_steps();
     validator.check_decisions();
+    validator.check_components();
+    validator.check_component_route();
     validator.check_ends();
     validator.check_start();
     validator.check_cycle();
@@ -130,6 +122,10 @@ fn decision_path(index: usize, decision: &crate::ir::Decision) -> String {
     format!("decisions[{index}] (id \"{}\")", decision.id)
 }
 
+fn component_path(index: usize, component: &Component) -> String {
+    format!("components[{index}] (id \"{}\")", component.id())
+}
+
 fn sub(base: &str, piece: &str) -> String {
     if base.is_empty() {
         piece.to_owned()
@@ -146,6 +142,7 @@ struct Validator<'a> {
     ir: &'a Ir,
     steps: BTreeMap<&'a str, usize>,
     decisions: BTreeMap<&'a str, usize>,
+    components: BTreeMap<&'a str, usize>,
     ends: BTreeMap<&'a str, usize>,
     defs: BTreeMap<&'a str, usize>,
     read: BTreeMap<&'a str, BTreeSet<&'a str>>,
@@ -160,6 +157,7 @@ impl<'a> Validator<'a> {
             ir,
             steps: BTreeMap::new(),
             decisions: BTreeMap::new(),
+            components: BTreeMap::new(),
             ends: BTreeMap::new(),
             defs: BTreeMap::new(),
             read: BTreeMap::new(),
@@ -172,6 +170,9 @@ impl<'a> Validator<'a> {
         }
         for (i, decision) in ir.decisions.iter().enumerate() {
             validator.decisions.entry(decision.id.as_str()).or_insert(i);
+        }
+        for (i, component) in ir.components.iter().enumerate() {
+            validator.components.entry(component.id()).or_insert(i);
         }
         for (i, end) in ir.ends.iter().enumerate() {
             validator.ends.entry(end.id.as_str()).or_insert(i);
@@ -210,6 +211,15 @@ impl<'a> Validator<'a> {
                     Code::DuplicateId,
                     format!(
                         "The id `{}` is both a step and a decision: a destination would not know where to go. Use different ids.",
+                        step.id
+                    ),
+                    base.clone(),
+                );
+            } else if self.components.contains_key(step.id.as_str()) {
+                self.error_at(
+                    Code::DuplicateId,
+                    format!(
+                        "The id `{}` is both a step and a component: a destination would not know where to go. Use different ids.",
                         step.id
                     ),
                     base.clone(),
@@ -576,12 +586,326 @@ impl<'a> Validator<'a> {
                     ),
                     base.clone(),
                 );
+            } else if self.components.contains_key(decision.id.as_str()) {
+                self.error_at(
+                    Code::DuplicateId,
+                    format!(
+                        "The id `{}` is both a decision and a component: a destination would not know where to go. Use different ids.",
+                        decision.id
+                    ),
+                    base.clone(),
+                );
             }
             let context = format!("Decision `{}`", decision.id);
             self.check_destination(&decision.then, &sub(&base, "then"), &context);
             self.check_destination(&decision.otherwise, &sub(&base, "otherwise"), &context);
             self.check_rule(&decision.condition, &sub(&base, "condition"), &context);
         }
+    }
+
+    fn check_components(&mut self) {
+        let ir = self.ir;
+        if ir.components.is_empty() {
+            return;
+        }
+        let availability = crate::availability::availability(ir);
+        for (i, component) in ir.components.iter().enumerate() {
+            let Component::SendDocument {
+                id,
+                document,
+                values,
+                goes_to,
+                ..
+            } = component;
+            let base = component_path(i, component);
+            if self.components.get(id.as_str()) != Some(&i) {
+                self.error_at(
+                    Code::DuplicateId,
+                    format!(
+                        "The id `{id}` is declared twice among the flow components. Every step, decision and component has a unique id in the flow."
+                    ),
+                    base.clone(),
+                );
+            } else if self.steps.contains_key(id.as_str()) {
+                self.error_at(
+                    Code::DuplicateId,
+                    format!(
+                        "The id `{id}` is both a component and a step: a destination would not know where to go. Use different ids."
+                    ),
+                    base.clone(),
+                );
+            } else if self.decisions.contains_key(id.as_str()) {
+                self.error_at(
+                    Code::DuplicateId,
+                    format!(
+                        "The id `{id}` is both a component and a decision: a destination would not know where to go. Use different ids."
+                    ),
+                    base.clone(),
+                );
+            }
+
+            if document.trim().is_empty() {
+                self.error_at(
+                    Code::DocumentDeclaration,
+                    format!(
+                        "Component `{id}` has no document chosen: choose the id of the document to send."
+                    ),
+                    sub(&base, "document"),
+                );
+            }
+
+            let context = format!("Component `{id}`");
+            self.check_destination(goes_to, &sub(&base, "goes_to"), &context);
+
+            let component_availability = availability.get(id.as_str());
+            let mut seen_fields: BTreeSet<&str> = BTreeSet::new();
+            for (j, value) in values.iter().enumerate() {
+                let path = sub(&base, &format!("values[{j}]"));
+                if value.field.trim().is_empty() {
+                    self.error_at(
+                        Code::DocumentDeclaration,
+                        format!("Component `{id}` has a value with an empty field key."),
+                        path,
+                    );
+                    continue;
+                }
+                if !seen_fields.insert(value.field.as_str()) {
+                    self.error_at(
+                        Code::DocumentDeclaration,
+                        format!(
+                            "Component `{id}` maps field `{}` more than once: each document field has a single entry in `values`.",
+                            value.field
+                        ),
+                        path,
+                    );
+                    continue;
+                }
+                let (source_path, equals) = match &value.source {
+                    DocumentSource::Collected { path } => (path.as_str(), false),
+                    DocumentSource::CollectedEquals { path, .. } => (path.as_str(), true),
+                    DocumentSource::Fixed { .. }
+                    | DocumentSource::FixedMark { .. }
+                    | DocumentSource::Blank => continue,
+                };
+                self.check_component_source(
+                    id,
+                    &value.field,
+                    source_path,
+                    equals,
+                    &path,
+                    component_availability,
+                );
+            }
+        }
+    }
+
+    fn check_component_source(
+        &mut self,
+        component_id: &str,
+        field: &str,
+        source_path: &str,
+        equals: bool,
+        path: &str,
+        component_availability: Option<&crate::availability::Availability>,
+    ) {
+        let ir = self.ir;
+        let Some((step_id, field_id)) = source_path.split_once('.') else {
+            self.error_at(
+                Code::UnknownSource,
+                format!(
+                    "Component `{component_id}` uses `{source_path}` as origin for field `{field}`; use `step.field`, for example `collect.name`."
+                ),
+                path,
+            );
+            return;
+        };
+        if step_id.is_empty() || field_id.is_empty() || field_id.contains('.') {
+            self.error_at(
+                Code::UnknownSource,
+                format!(
+                    "Component `{component_id}` uses `{source_path}` as origin for field `{field}`; use `step.field`, for example `collect.name`."
+                ),
+                path,
+            );
+            return;
+        }
+        let Some(index) = self.steps.get(step_id).copied() else {
+            self.error_at(
+                Code::UnknownSource,
+                format!(
+                    "Component `{component_id}` uses `{source_path}` as origin for field `{field}`, but step `{step_id}` does not exist."
+                ),
+                path,
+            );
+            return;
+        };
+        let Some(field_info) = ir.steps[index]
+            .fields
+            .iter()
+            .find(|existing| existing.id == field_id)
+        else {
+            self.error_at(
+                Code::UnknownSource,
+                format!(
+                    "Component `{component_id}` uses `{source_path}` as origin for field `{field}`, but step `{step_id}` does not have field `{field_id}`."
+                ),
+                path,
+            );
+            return;
+        };
+        let field_kind = field_info.kind;
+        self.read
+            .entry(ir.steps[index].id.as_str())
+            .or_default()
+            .insert(field_info.id.as_str());
+        if field_kind == FieldKind::Attachment {
+            self.error_at(
+                Code::IncompatibleSource,
+                format!(
+                    "Component `{component_id}` uses `{source_path}` as origin for field `{field}`, but an attachment cannot fill a document field."
+                ),
+                path,
+            );
+            return;
+        }
+        if equals && field_kind != FieldKind::Option {
+            self.error_at(
+                Code::IncompatibleSource,
+                format!(
+                    "Component `{component_id}` uses `equals` with `{source_path}` for field `{field}`, but `{source_path}` is `{}`: `equals` only applies to an option field.",
+                    field_kind.as_text()
+                ),
+                path,
+            );
+            return;
+        }
+        let Some(availability) = component_availability else {
+            return;
+        };
+        if !availability.reachable {
+            return;
+        }
+        let key = format!("{step_id}.{field_id}");
+        if !availability.is_possible(&key) {
+            self.error_at(
+                Code::UnknownSource,
+                format!(
+                    "Component `{component_id}` uses `{source_path}` as origin for field `{field}`, but no path visits step `{step_id}` before it: the field is not available before this point."
+                ),
+                path,
+            );
+            return;
+        }
+        if !availability.is_guaranteed(&key) {
+            self.warning_at(
+                Code::OptionalSource,
+                format!(
+                    "Component `{component_id}` uses `{source_path}` as origin for field `{field}`, but some paths reach it without requiring `{source_path}` in an action: the field may come out blank."
+                ),
+                path,
+            );
+        }
+    }
+
+    fn check_component_route(&mut self) {
+        let ir = self.ir;
+        if ir.components.is_empty() {
+            return;
+        }
+        let mut graph: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        for decision in &ir.decisions {
+            let mut edges: Vec<&str> = Vec::new();
+            for destination in [&decision.then, &decision.otherwise] {
+                if let Destination::Decision { id } | Destination::Component { id } = destination {
+                    edges.push(id.as_str());
+                }
+            }
+            graph.insert(decision.id.as_str(), edges);
+        }
+        for component in &ir.components {
+            let mut edges: Vec<&str> = Vec::new();
+            if let Destination::Decision { id } | Destination::Component { id } =
+                component.goes_to()
+            {
+                edges.push(id.as_str());
+            }
+            graph.insert(component.id(), edges);
+        }
+
+        let mut found: Option<Vec<String>> = None;
+        for component in &ir.components {
+            if found.is_some() {
+                break;
+            }
+            let mut state: BTreeMap<String, u8> = BTreeMap::new();
+            let mut path: Vec<String> = Vec::new();
+            self.visit_component_route(component.id(), &graph, &mut state, &mut path, &mut found);
+        }
+        let Some(cycle) = found else { return };
+        let first_component = cycle
+            .iter()
+            .find(|node| self.components.contains_key(node.as_str()))
+            .cloned()
+            .unwrap_or_default();
+        let index = self
+            .components
+            .get(first_component.as_str())
+            .copied()
+            .unwrap_or(0);
+        let path = ir
+            .components
+            .get(index)
+            .map(|component| component_path(index, component))
+            .unwrap_or_else(|| "components".to_owned());
+        self.error_at(
+            Code::ComponentRoute,
+            format!(
+                "The components form a cycle without passing through a step ({}): a flow cannot loop back to a component without going through a step.",
+                cycle.join(" → ")
+            ),
+            path,
+        );
+    }
+
+    fn visit_component_route(
+        &self,
+        node: &str,
+        graph: &BTreeMap<&str, Vec<&str>>,
+        state: &mut BTreeMap<String, u8>,
+        path: &mut Vec<String>,
+        found: &mut Option<Vec<String>>,
+    ) {
+        if found.is_some() || !graph.contains_key(node) {
+            return;
+        }
+        match state.get(node).copied().unwrap_or(0) {
+            1 => {
+                let mut cycle: Vec<String> = path
+                    .iter()
+                    .skip_while(|current| current.as_str() != node)
+                    .cloned()
+                    .collect();
+                cycle.push(node.to_owned());
+                if cycle
+                    .iter()
+                    .any(|current| self.components.contains_key(current.as_str()))
+                {
+                    *found = Some(cycle);
+                }
+                return;
+            }
+            2 => return,
+            _ => {}
+        }
+        state.insert(node.to_owned(), 1);
+        path.push(node.to_owned());
+        if let Some(destinations) = graph.get(node) {
+            for destination in destinations {
+                self.visit_component_route(destination, graph, state, path, found);
+            }
+        }
+        path.pop();
+        state.insert(node.to_owned(), 2);
     }
 
     fn check_rule(&mut self, rule: &'a Rule, path: &str, context: &str) {
@@ -794,11 +1118,15 @@ impl<'a> Validator<'a> {
                 }
             }
             Destination::Component { id } => {
-                self.error_at(
-                    Code::InvalidEffect,
-                    format!("component `{id}` is not supported in this version of the validator"),
-                    path,
-                );
+                if !self.components.contains_key(id.as_str()) {
+                    self.error_at(
+                        Code::UnknownDestination,
+                        format!(
+                            "{context} goes to component `{id}`, which does not exist. Use the id of a step, a decision or a component."
+                        ),
+                        path,
+                    );
+                }
             }
             Destination::End {
                 id,
@@ -857,6 +1185,15 @@ impl<'a> Validator<'a> {
             self.error_at(
                 Code::UnknownDestination,
                 "The flow does not declare the start step. Give the id of the step where the conversation starts.",
+                "start",
+            );
+        } else if self.components.contains_key(self.ir.start.as_str()) {
+            let id = self.ir.start.clone();
+            self.error_at(
+                Code::ComponentRoute,
+                format!(
+                    "`start = \"{id}\"` points to component `{id}`: a component cannot be the start of the flow. Start at a step."
+                ),
                 "start",
             );
         } else if !self.steps.contains_key(self.ir.start.as_str()) {
@@ -926,6 +1263,12 @@ impl<'a> Validator<'a> {
                 }
             }
         }
+        for component in &ir.components {
+            let arestas = graph.entry(component.id()).or_default();
+            if let Some(id) = component.goes_to().is_open() {
+                arestas.push(id);
+            }
+        }
 
         let mut reached: BTreeSet<&str> = BTreeSet::new();
         let mut pilha = vec![start];
@@ -961,6 +1304,18 @@ impl<'a> Validator<'a> {
                         decision.id
                     ),
                     decision_path(i, decision),
+                );
+            }
+        }
+        for (i, component) in ir.components.iter().enumerate() {
+            if !reached.contains(component.id()) {
+                self.warning_at(
+                    Code::Unreachable,
+                    format!(
+                        "Component `{}` is not reachable from `start = \"{start}\"`. Check the `goes_to`.",
+                        component.id()
+                    ),
+                    component_path(i, component),
                 );
             }
         }
