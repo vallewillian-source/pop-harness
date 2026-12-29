@@ -289,6 +289,11 @@ The Console and the scripts match by `code`, never by `message`.
 | GET/POST | `…/agents/{agent_id}/integrations` | scope of the org | per-agent list and create; the routes are unchanged and their JSON also carries `agent_id`, `owner_kind` and `owner_actor_id` |
 | POST/GET/POST | `…/agents/{agent_id}/integrations/{integration_id}/whatsapp/{qrcode,state,disconnect}` | scope of the org | pairing, state and disconnection; `If-Match` on both writes |
 | GET | `…/agents/{agent_id}/files/{file_id}/content` | scope of the org | bytes of the library file (`Content-Type` recorded, `Content-Disposition` with the name, sha256 in `x-content-sha256`) |
+| GET/PUT | `…/agents/{agent_id}/files/{file_id}/fields` | scope of the org; write level to save | variable fields of a PDF template: `GET` inspects the PDF on first read, stores the template and answers `ETag`; `PUT` requires `If-Match` (`412` stale version, `422` invalid fields or unsupported document) |
+| POST | `…/agents/{agent_id}/files/{file_id}/fields/preview` | write level | `application/pdf` generated from `{fields, values}` without writing a file or template; `422 text_does_not_fit` with `details.fields` |
+| DELETE | `…/agents/{agent_id}/files/{file_id}` | write level | deletes a library file; `409 document_in_use` with `details.flows` when an active published flow or an active execution uses it; deleting removes its document template |
+| GET | `/admin/v1/orgs/{org_id}/documents` | scope of the org; the POP Flow credential reads it | PDF documents of the org (`search`, `limit`, `cursor`): `{id, name, agent: {id, name}, status, version, fields: [{key, label, type, page}]}` |
+| GET | `/admin/v1/orgs/{org_id}/documents/{file_id}` | scope of the org; the POP Flow credential reads it | one item of the document list (`404` when missing or not a PDF) |
 | GET | `…/agents/{agent_id}/test-chat/{conversation_id}/messages/{message_id}/attachments/{attachment_id}/content` | scope of the org | bytes of the attachment of a test chat message (same range and displayable MIME rules as conversation attachments) |
 | GET | `/admin/v1/orgs/{org_id}/backup` | scope of the org | snapshot file of the org (`poph-backup-org` v1) as an attachment; `?with_conversations=true` includes the history (default: no) |
 | POST | `/admin/v1/orgs/{org_id}/backup/import` | scope of the org | raw `application/json` body (cap of 64 MB) with the file from `…/backup`; rebuilds the org of the path and returns the report. Without `?overwrite=true`, it refuses (`409 import_overwrites`) when it would update an existing row |
@@ -598,6 +603,11 @@ Columns:
 | File library | GET | `/admin/v1/orgs/{org_id}/agents/{agent_id}/files/{file_id}` | yes | n/a | n/a | yes |
 | File library | GET | `/admin/v1/orgs/{org_id}/agents/{agent_id}/files/{file_id}/content` | exception: the CLI reads the local blob (`poph file show` prints the relative path) | n/a | n/a | yes |
 | File library | DELETE | `/admin/v1/orgs/{org_id}/agents/{agent_id}/files/{file_id}` | yes | n/a | yes | yes |
+| Document fields | GET | `/admin/v1/orgs/{org_id}/agents/{agent_id}/files/{file_id}/fields` | exception: no CLI or MCP command; the Console edits fields, like the authoring routes | n/a | n/a | yes |
+| Document fields | PUT | `/admin/v1/orgs/{org_id}/agents/{agent_id}/files/{file_id}/fields` | exception: no CLI or MCP command; the Console edits fields, like the authoring routes | yes | yes | yes |
+| Document fields | POST | `/admin/v1/orgs/{org_id}/agents/{agent_id}/files/{file_id}/fields/preview` | exception: no CLI or MCP command; the Console previews fields, like the authoring routes | n/a | n/a | yes |
+| Documents | GET | `/admin/v1/orgs/{org_id}/documents` | exception: no CLI or MCP command; the POP Flow service reads it | n/a | n/a | yes |
+| Documents | GET | `/admin/v1/orgs/{org_id}/documents/{file_id}` | exception: no CLI or MCP command; the POP Flow service reads it | n/a | n/a | yes |
 | Conversations | GET | `/admin/v1/orgs/{org_id}/conversations` | exception: the CLI has no conversation command | n/a | n/a | yes |
 | Conversations | GET | `/admin/v1/orgs/{org_id}/conversations/department-counts` | exception: the CLI has no conversation command | n/a | n/a | yes |
 | Conversations | GET | `/admin/v1/orgs/{org_id}/operation` | exception: the CLI has no conversation command | n/a | n/a | yes |
@@ -1988,6 +1998,74 @@ the provider text is cleaned by the client (no key, no number/JID). The response
 
 **No CLI:** the CLI has no integration subcommand, so the parity of these routes is proven by HTTP only
 (`crates/poph-server/tests/whatsapp_admin.rs`, with a fake Evolution).
+
+## Variable document fields and documents of the org
+
+The variable fields mark areas of a library PDF that a flow fills later. The template lives in `document_templates`
+(one per org and file, migration 0047) and follows the file on delete.
+
+| Operation | Route |
+| --- | --- |
+| Read fields | `GET /admin/v1/orgs/{org_id}/agents/{agent_id}/files/{file_id}/fields` |
+| Save fields | `PUT /admin/v1/orgs/{org_id}/agents/{agent_id}/files/{file_id}/fields` |
+| Preview | `POST /admin/v1/orgs/{org_id}/agents/{agent_id}/files/{file_id}/fields/preview` |
+| List documents | `GET /admin/v1/orgs/{org_id}/documents` |
+| Show document | `GET /admin/v1/orgs/{org_id}/documents/{file_id}` |
+
+**Fields document.** Both `GET` and `PUT …/fields` answer `{version, status, reason, signed, pages, fields, used_by}`
+and send `ETag: "<version>"` with `Cache-Control: no-store`:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `version` | integer | template version, starting at 1; changes on every saved edit |
+| `status` | `ready` or `unsupported` | result of the PDF inspection |
+| `reason` | `encrypted`, `damaged`, `not_pdf`, `too_many_pages` or `null` | why the PDF is unsupported |
+| `signed` | boolean | the PDF carries a digital signature; filling it invalidates the signature |
+| `pages` | `[{number, width, height}]` | display size of each page in points (CropBox intersected with MediaBox, already rotated); empty when unsupported |
+| `fields` | array | `{key, label, type, page, x, y, w, h}` |
+| `used_by` | `[{flow_id, name}]` | active flows and active executions that use this document |
+
+**First read inspects.** When no template exists, `GET …/fields` runs `poph-extractor document-inspect` in the
+isolated process (memory ceiling and time limit of `FileConfig`), stores the result with `fields: []` and version 1,
+and returns it. The following reads return the stored template. A file that is not a PDF answers `status:
+unsupported` and `reason: not_pdf` without starting the process. A missing blob is `404 not_found`.
+
+**Field rules.** Each field has a stable `key` matching `[a-z][a-z0-9_]*` (generated from the label on creation and kept
+across renames), a `label` trimmed of 1 to 80 characters, a `type` (`text` or `boolean`), a `page` from 1 to the page
+count, and an area `x`, `y`, `w`, `h` in fractions of the displayed page from 0 to 1, origin at the top-left corner;
+`w` and `h` are positive and the rectangle stays inside the page. At most 100 fields; keys are unique and labels are
+unique case-insensitively. Violations answer `422 invalid_document_fields` with `details.field` and `details.reason`.
+
+**Save.** `PUT …/fields` takes `{fields}` and requires `If-Match` with the version read before (`428
+precondition_required` without it, `412 version_conflict` with an old version, both with `details.expected_version`
+and `details.current_version`). Saving on an unsupported document answers `422 document_unsupported`. The write
+records the `update` audit on `document_template` and answers the new fields document with the next `ETag`. A token
+with read level receives `403`.
+
+**Preview.** `POST …/fields/preview` takes `{fields, values}` (values in the form accepted by the fill command:
+strings, booleans, or objects `{kind, value}` with `kind` `text`, `date`, `number`, `yes_no`, `mark`, `boolean` or
+`blank`) and answers `application/pdf` generated by `poph-extractor document-fill` in the isolated process. It writes
+neither a blob nor a template. A value that does not fit at the minimum font size answers `422 text_does_not_fit`
+with `details.fields` listing the keys; an unsupported document answers `422 document_unsupported`; invalid fields
+answer `422 invalid_document_fields`.
+
+**Documents of the org.** `GET /admin/v1/orgs/{org_id}/documents` lists the PDF files of all agents of the org, ordered
+by file id, with case-insensitive `search` over the file name and the agent name and cursor pagination (`limit`,
+`cursor`, `next_cursor`). Each item is `{id, name, agent: {id, name}, status, version, fields: [{key, label, type,
+page}]}`. A PDF never inspected has `status: ready`, `version: 0` and `fields: []`. `GET …/documents/{file_id}`
+returns one item and answers `404` for a missing file, a file of another org or a non-PDF file.
+
+**Delete blocked.** `DELETE …/files/{file_id}` refuses (`409 document_in_use`) a file referenced by an active published
+flow or an active execution, with `details.flows` listing `{flow_id, name}`. Without usage the file and its document
+template are deleted. The template is also removed by the foreign key cascade when the file is deleted.
+
+**Authorization.** All routes need the org of the token (`403` for another org path, `404` for an id of another org or
+agent); the reserved assistant is refused with `404`. A read-only token reads fields and documents; saving and preview
+need write level. The POP Flow credential reads only `GET …/documents` and `GET …/documents/{file_id}`; on
+`…/fields` and its preview it receives `403`.
+
+**No CLI or MCP.** There is no new CLI command or MCP tool for document fields or the org document list; the
+inventory marks them as exceptions, like the authoring routes.
 
 ## File content: library and attachment
 

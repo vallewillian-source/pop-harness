@@ -1108,7 +1108,20 @@ fn cases() -> Vec<IsolationCase> {
         isolation_case("post", &format!("{AG}/files"), File),
         isolation_case("get", &format!("{AG}/files/{{file_id}}"), Empty),
         isolation_case("get", &format!("{AG}/files/{{file_id}}/content"), Empty),
+        isolation_case("get", &format!("{AG}/files/{{file_id}}/fields"), Empty),
+        isolation_case(
+            "put",
+            &format!("{AG}/files/{{file_id}}/fields"),
+            Json(r#"{"fields":[]}"#),
+        ),
+        isolation_case(
+            "post",
+            &format!("{AG}/files/{{file_id}}/fields/preview"),
+            Json(r#"{"fields":[],"values":{}}"#),
+        ),
         isolation_case("delete", &format!("{AG}/files/{{file_id}}"), Empty),
+        isolation_case("get", "/admin/v1/orgs/{org_id}/documents", Empty),
+        isolation_case("get", "/admin/v1/orgs/{org_id}/documents/{file_id}", Empty),
         isolation_case("get", TC, Empty),
         isolation_case("post", TC, Empty),
         isolation_case("get", &format!("{TC}/{{conversation_id}}"), Empty),
@@ -1567,6 +1580,9 @@ fn expected_control(method: &str, model: &str) -> Option<u16> {
         return Some(404);
     }
     if model.ends_with("/agents/{agent_id}/avatar") {
+        return Some(404);
+    }
+    if model.ends_with("/documents/{file_id}") {
         return Some(404);
     }
     if model.ends_with("/conversations/{conversation_id}/reactions") {

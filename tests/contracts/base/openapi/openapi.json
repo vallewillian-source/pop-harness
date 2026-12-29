@@ -1629,6 +1629,242 @@
         ],
         "type": "object"
       },
+      "DocumentAgentJson": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "DocumentFieldJson": {
+        "properties": {
+          "h": {
+            "format": "double",
+            "type": "number"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "page": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": {
+            "type": "string"
+          },
+          "w": {
+            "format": "double",
+            "type": "number"
+          },
+          "x": {
+            "format": "double",
+            "type": "number"
+          },
+          "y": {
+            "format": "double",
+            "type": "number"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "type",
+          "page",
+          "x",
+          "y",
+          "w",
+          "h"
+        ],
+        "type": "object"
+      },
+      "DocumentFieldsBody": {
+        "properties": {
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentFieldJson"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "fields"
+        ],
+        "type": "object"
+      },
+      "DocumentFieldsJson": {
+        "properties": {
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentFieldJson"
+            },
+            "type": "array"
+          },
+          "pages": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentPageJson"
+            },
+            "type": "array"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "signed": {
+            "type": "boolean"
+          },
+          "status": {
+            "type": "string"
+          },
+          "used_by": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentUsageJson"
+            },
+            "type": "array"
+          },
+          "version": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "status",
+          "signed",
+          "pages",
+          "fields",
+          "used_by"
+        ],
+        "type": "object"
+      },
+      "DocumentJson": {
+        "properties": {
+          "agent": {
+            "$ref": "#/components/schemas/DocumentAgentJson"
+          },
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentSummaryFieldJson"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "agent",
+          "status",
+          "version",
+          "fields"
+        ],
+        "type": "object"
+      },
+      "DocumentPageJson": {
+        "properties": {
+          "height": {
+            "format": "float",
+            "type": "number"
+          },
+          "number": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "width": {
+            "format": "float",
+            "type": "number"
+          }
+        },
+        "required": [
+          "number",
+          "width",
+          "height"
+        ],
+        "type": "object"
+      },
+      "DocumentPreviewBody": {
+        "properties": {
+          "fields": {
+            "items": {
+              "$ref": "#/components/schemas/DocumentFieldJson"
+            },
+            "type": "array"
+          },
+          "values": {}
+        },
+        "required": [
+          "fields"
+        ],
+        "type": "object"
+      },
+      "DocumentSummaryFieldJson": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "page": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "type",
+          "page"
+        ],
+        "type": "object"
+      },
+      "DocumentUsageJson": {
+        "properties": {
+          "flow_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "flow_id",
+          "name"
+        ],
+        "type": "object"
+      },
       "EffectiveModelJson": {
         "description": "Effective model settings of the instance, with the origin and read-only flag of each field.",
         "properties": {
@@ -3804,6 +4040,62 @@
                 "version",
                 "created_at",
                 "updated_at"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "description": "Cursor for the next page; `null` when this is the last one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "ListJson_DocumentJson": {
+        "description": "Page of results.",
+        "properties": {
+          "items": {
+            "description": "The records of this page.",
+            "items": {
+              "properties": {
+                "agent": {
+                  "$ref": "#/components/schemas/DocumentAgentJson"
+                },
+                "fields": {
+                  "items": {
+                    "$ref": "#/components/schemas/DocumentSummaryFieldJson"
+                  },
+                  "type": "array"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "version": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "agent",
+                "status",
+                "version",
+                "fields"
               ],
               "type": "object"
             },
@@ -8687,6 +8979,16 @@
               }
             },
             "description": "Not found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Document in use by an active flow or execution"
           }
         },
         "security": [
@@ -8694,7 +8996,7 @@
             "bearer": []
           }
         ],
-        "summary": "Deletes a library file and records the author of the change.",
+        "summary": "Deletes a library file and records the author of the change. Refuses a file used by an active flow or execution.",
         "tags": [
           "files"
         ]
@@ -8834,6 +9136,284 @@
         "summary": "Library file content (HR-46b): the blob bytes, so the Console can download or\npreview what the agent may send to the customer.",
         "tags": [
           "files"
+        ]
+      }
+    },
+    "/admin/v1/orgs/{org_id}/agents/{agent_id}/files/{file_id}/fields": {
+      "get": {
+        "operationId": "document_fields_show",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentFieldsJson"
+                }
+              }
+            },
+            "description": "Fields of the document, with the version in the ETag header"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Org of another token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "File or content not found"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Reads the variable fields of a library PDF, inspecting and storing the template on first read.",
+        "tags": [
+          "documents"
+        ]
+      },
+      "put": {
+        "operationId": "document_fields_save",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Version read before in the GET or ETag",
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocumentFieldsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentFieldsJson"
+                }
+              }
+            },
+            "description": "Saved fields, with the new version in the ETag header"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Org of another token or read-only token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "File or content not found"
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "If-Match with an old version"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid fields or unsupported document"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Saves the variable fields of a library PDF. Requires `If-Match` with the version read before.",
+        "tags": [
+          "documents"
+        ]
+      }
+    },
+    "/admin/v1/orgs/{org_id}/agents/{agent_id}/files/{file_id}/fields/preview": {
+      "post": {
+        "operationId": "document_fields_preview",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "agent_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocumentPreviewBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "items": {
+                    "format": "int32",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Filled PDF preview"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Org of another token or read-only token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "File or content not found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid fields, unsupported document or text that does not fit"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Generates a preview PDF with the given field values, writing neither a file nor a template.",
+        "tags": [
+          "documents"
         ]
       }
     },
@@ -15701,6 +16281,142 @@
         ]
       }
     },
+    "/admin/v1/orgs/{org_id}/documents": {
+      "get": {
+        "operationId": "documents_list",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "search",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListJson_DocumentJson"
+                }
+              }
+            },
+            "description": "PDF documents of the org"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Org of another token"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Lists the PDF documents of the organization across all its agents.",
+        "tags": [
+          "documents"
+        ]
+      }
+    },
+    "/admin/v1/orgs/{org_id}/documents/{file_id}": {
+      "get": {
+        "operationId": "documents_show",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "file_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentJson"
+                }
+              }
+            },
+            "description": "Document"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Org of another token"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Document not found"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "Shows one PDF document of the organization.",
+        "tags": [
+          "documents"
+        ]
+      }
+    },
     "/admin/v1/orgs/{org_id}/events": {
       "get": {
         "operationId": "org_events",
@@ -21888,6 +22604,10 @@
     {
       "description": "Flows: script, validation, publishing, revisions, diff and preview",
       "name": "flows"
+    },
+    {
+      "description": "Variable-field documents: fields of a PDF and the organization's PDF list",
+      "name": "documents"
     },
     {
       "description": "Interaction Cases, flow executions and human actions",

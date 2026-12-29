@@ -10,7 +10,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use poph_server::ServerState;
-use poph_store::{NewAgent, NewFlow, NewOrg, Org, Page, Store};
+use poph_store::{NewAgent, NewFlow, NewLibraryFile, NewOrg, Org, Page, Store};
 use poph_types::HarnessConfig;
 use poph_types::config::{AuthLevel, AuthMode, ExternalAuthConfig, GlobalTokenConfig};
 use rand_core::OsRng;
@@ -430,6 +430,24 @@ async fn flow_credential_reads_the_contract_matrix_inside_its_tenant() {
     let b = scenario.org_b.id.to_string();
     let flow = scenario.flow_a.id.to_string();
     let agent = scenario.agent_a.id.to_string();
+    let document = scenario
+        .store
+        .library()
+        .create(
+            scenario.org_a.id,
+            NewLibraryFile {
+                agent_id: scenario.agent_a.id,
+                name: "Proposal.pdf".to_owned(),
+                description: String::new(),
+                mime: "application/pdf".to_owned(),
+                size_bytes: 1024,
+                sha256: "a".repeat(64),
+                blob_path: format!("{}/{}", scenario.org_a.id, "a".repeat(64)),
+            },
+        )
+        .expect("document")
+        .id
+        .to_string();
 
     let (status, body) = scenario
         .request(Method::GET, "/admin/v1/orgs", &token, None, None)
@@ -445,12 +463,26 @@ async fn flow_credential_reads_the_contract_matrix_inside_its_tenant() {
         format!("/admin/v1/orgs/{a}/agents"),
         format!("/admin/v1/orgs/{a}/departments"),
         format!("/admin/v1/orgs/{a}/agents/{agent}/flows"),
+        format!("/admin/v1/orgs/{a}/documents"),
+        format!("/admin/v1/orgs/{a}/documents/{document}"),
     ] {
         let (status, body) = scenario
             .request(Method::GET, &path, &token, None, None)
             .await;
         assert_eq!(status, StatusCode::OK, "GET {path}: {body}");
     }
+    let (status, body) = scenario
+        .request(
+            Method::GET,
+            &format!("/admin/v1/orgs/{a}/documents"),
+            &token,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["items"].as_array().map(Vec::len), Some(1));
+    assert_eq!(body["items"][0]["id"], json!(document));
 
     let version = scenario.agent_version();
     let (status, body) = scenario
@@ -519,6 +551,7 @@ async fn flow_credential_is_denied_outside_the_contract_matrix() {
     let agent = scenario.agent_a.id.to_string();
     let case = "019c2f4e-0000-7000-8000-0000000000aa";
     let run = "019c2f4e-0000-7000-8000-0000000000bb";
+    let file = "019c2f4e-0000-7000-8000-0000000000cc";
 
     let denied = [
         (
@@ -595,6 +628,22 @@ async fn flow_credential_is_denied_outside_the_contract_matrix() {
         ),
         (Method::GET, format!("/admin/v1/orgs/{b}/flows"), None),
         (Method::GET, format!("/admin/v1/orgs/{b}/agents"), None),
+        (Method::GET, format!("/admin/v1/orgs/{b}/documents"), None),
+        (
+            Method::GET,
+            format!("/admin/v1/orgs/{a}/agents/{agent}/files/{file}/fields"),
+            None,
+        ),
+        (
+            Method::PUT,
+            format!("/admin/v1/orgs/{a}/agents/{agent}/files/{file}/fields"),
+            Some(json!({ "fields": [] })),
+        ),
+        (
+            Method::POST,
+            format!("/admin/v1/orgs/{a}/agents/{agent}/files/{file}/fields/preview"),
+            Some(json!({ "fields": [], "values": {} })),
+        ),
         (Method::HEAD, format!("/admin/v1/orgs/{a}/flows"), None),
         (Method::HEAD, "/admin/v1/orgs".to_owned(), None),
     ];

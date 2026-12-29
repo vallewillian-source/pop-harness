@@ -100,6 +100,7 @@
           "updated_at": 1700000000000
         }
       ],
+      "document_templates": [],
       "file_library": [
         {
           "id": "<uuid>",
@@ -113,6 +114,7 @@
           "created_at": 1700000000000
         }
       ],
+      "flow_revision_documents": [],
       "flow_revisions": [
         {
           "id": "<uuid>",

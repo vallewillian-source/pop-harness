@@ -122,8 +122,8 @@ pub async fn content(
     ))
 }
 
-#[doc = " Deletes a library file and records the author of the change."]
-#[utoipa::path(delete, path = "/admin/v1/orgs/{org_id}/agents/{agent_id}/files/{file_id}", tag = "files", operation_id = "files_delete", security(("bearer" = [])), params(("org_id" = String, Path), ("agent_id" = String, Path), ("file_id" = String, Path)), responses((status = 200, description = "File deleted", body = serde_json::Value), (status = 404, description = "Not found", body = crate::error::ErrorResponse)))]
+#[doc = " Deletes a library file and records the author of the change. Refuses a file used by an active flow or execution."]
+#[utoipa::path(delete, path = "/admin/v1/orgs/{org_id}/agents/{agent_id}/files/{file_id}", tag = "files", operation_id = "files_delete", security(("bearer" = [])), params(("org_id" = String, Path), ("agent_id" = String, Path), ("file_id" = String, Path)), responses((status = 200, description = "File deleted", body = serde_json::Value), (status = 404, description = "Not found", body = crate::error::ErrorResponse), (status = 409, description = "Document in use by an active flow or execution", body = crate::error::ErrorResponse)))]
 pub async fn delete(
     State(state): State<ServerState>,
     identity: Identity,
@@ -134,6 +134,26 @@ pub async fn delete(
     let agent_id = parse_path_id::<AgentId>(&c.agent_id)?;
     super::integrations::reject_reserved_agent(&state.store, org, agent_id)?;
     let id = parse_path_id::<FileId>(&c.file_id)?;
+    let file = state.store.library().get(org, agent_id, id)?;
+    let usage = state.store.document_templates().usage(org, file.id)?;
+    if usage.in_use() {
+        let flows: Vec<serde_json::Value> = usage
+            .flows
+            .iter()
+            .map(|flow| {
+                serde_json::json!({
+                    "flow_id": flow.flow_id.to_string(),
+                    "name": flow.name.clone(),
+                })
+            })
+            .collect();
+        return Err(ApiError::new(
+            StatusCode::CONFLICT,
+            "document_in_use",
+            "this document is used by an active flow or execution",
+        )
+        .with_details(serde_json::json!({ "flows": flows })));
+    }
     state
         .store
         .library()

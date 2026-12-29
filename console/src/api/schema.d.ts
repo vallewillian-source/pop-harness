@@ -319,7 +319,7 @@ export interface paths {
         get: operations["files_show"];
         put?: never;
         post?: never;
-        /** Deletes a library file and records the author of the change. */
+        /** Deletes a library file and records the author of the change. Refuses a file used by an active flow or execution. */
         delete: operations["files_delete"];
         options?: never;
         head?: never;
@@ -343,6 +343,41 @@ export interface paths {
         get: operations["files_content"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/orgs/{org_id}/agents/{agent_id}/files/{file_id}/fields": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reads the variable fields of a library PDF, inspecting and storing the template on first read. */
+        get: operations["document_fields_show"];
+        /** Saves the variable fields of a library PDF. Requires `If-Match` with the version read before. */
+        put: operations["document_fields_save"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/orgs/{org_id}/agents/{agent_id}/files/{file_id}/fields/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Generates a preview PDF with the given field values, writing neither a file nor a template. */
+        post: operations["document_fields_preview"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1548,6 +1583,40 @@ export interface paths {
         };
         get?: never;
         put: operations["department_members_replace"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/orgs/{org_id}/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Lists the PDF documents of the organization across all its agents. */
+        get: operations["documents_list"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/orgs/{org_id}/documents/{file_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Shows one PDF document of the organization. */
+        get: operations["documents_show"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -3119,6 +3188,70 @@ export interface components {
              */
             rooms_forgotten: number;
         };
+        DocumentAgentJson: {
+            id: string;
+            name: string;
+        };
+        DocumentFieldJson: {
+            /** Format: double */
+            h: number;
+            key: string;
+            label: string;
+            /** Format: int32 */
+            page: number;
+            type: string;
+            /** Format: double */
+            w: number;
+            /** Format: double */
+            x: number;
+            /** Format: double */
+            y: number;
+        };
+        DocumentFieldsBody: {
+            fields: components["schemas"]["DocumentFieldJson"][];
+        };
+        DocumentFieldsJson: {
+            fields: components["schemas"]["DocumentFieldJson"][];
+            pages: components["schemas"]["DocumentPageJson"][];
+            reason?: string | null;
+            signed: boolean;
+            status: string;
+            used_by: components["schemas"]["DocumentUsageJson"][];
+            /** Format: int64 */
+            version: number;
+        };
+        DocumentJson: {
+            agent: components["schemas"]["DocumentAgentJson"];
+            fields: components["schemas"]["DocumentSummaryFieldJson"][];
+            id: string;
+            name: string;
+            status: string;
+            /** Format: int64 */
+            version: number;
+        };
+        DocumentPageJson: {
+            /** Format: float */
+            height: number;
+            /** Format: int32 */
+            number: number;
+            /** Format: float */
+            width: number;
+        };
+        DocumentPreviewBody: {
+            fields: components["schemas"]["DocumentFieldJson"][];
+            values?: unknown;
+        };
+        DocumentSummaryFieldJson: {
+            key: string;
+            label: string;
+            /** Format: int32 */
+            page: number;
+            type: string;
+        };
+        DocumentUsageJson: {
+            flow_id: string;
+            name: string;
+        };
         /** @description Effective model settings of the instance, with the origin and read-only flag of each field. */
         EffectiveModelJson: {
             /** @description True when an environment key or a saved key exists; never the value, a prefix or a mask. */
@@ -3913,6 +4046,21 @@ export interface components {
                  * Format: int64
                  * @description Version for `If-Match`.
                  */
+                version: number;
+            }[];
+            /** @description Cursor for the next page; `null` when this is the last one. */
+            next_cursor?: string | null;
+        };
+        /** @description Page of results. */
+        ListJson_DocumentJson: {
+            /** @description The records of this page. */
+            items: {
+                agent: components["schemas"]["DocumentAgentJson"];
+                fields: components["schemas"]["DocumentSummaryFieldJson"][];
+                id: string;
+                name: string;
+                status: string;
+                /** Format: int64 */
                 version: number;
             }[];
             /** @description Cursor for the next page; `null` when this is the last one. */
@@ -6342,6 +6490,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
+            /** @description Document in use by an active flow or execution */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     files_content: {
@@ -6377,6 +6534,170 @@ export interface operations {
             };
             /** @description File or content not found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    document_fields_show: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+                agent_id: string;
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Fields of the document, with the version in the ETag header */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentFieldsJson"];
+                };
+            };
+            /** @description Org of another token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description File or content not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    document_fields_save: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Version read before in the GET or ETag */
+                "If-Match": string;
+            };
+            path: {
+                org_id: string;
+                agent_id: string;
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocumentFieldsBody"];
+            };
+        };
+        responses: {
+            /** @description Saved fields, with the new version in the ETag header */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentFieldsJson"];
+                };
+            };
+            /** @description Org of another token or read-only token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description File or content not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description If-Match with an old version */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid fields or unsupported document */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    document_fields_preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+                agent_id: string;
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocumentPreviewBody"];
+            };
+        };
+        responses: {
+            /** @description Filled PDF preview */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": number[];
+                };
+            };
+            /** @description Org of another token or read-only token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description File or content not found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Invalid fields, unsupported document or text that does not fit */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -10474,6 +10795,82 @@ export interface operations {
                 };
             };
             /** @description Department not found in the org */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    documents_list: {
+        parameters: {
+            query?: {
+                search?: string;
+                limit?: number;
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description PDF documents of the org */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListJson_DocumentJson"];
+                };
+            };
+            /** @description Org of another token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    documents_show: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+                file_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Document */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentJson"];
+                };
+            };
+            /** @description Org of another token */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Document not found */
             404: {
                 headers: {
                     [name: string]: unknown;

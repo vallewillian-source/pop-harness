@@ -217,8 +217,32 @@ Table `file_library` (it already existed in the HR-07 schema, so there is no new
 The content is not kept in SQLite. The blob is stored at `<data.blobs>/<org>/<sha256>`, written by `poph-files`, and
 is shared by any record with the same hash within the org.
 
-There is no version or `If-Match`: the table is not editable. To change a file's content, delete it and upload it again
-(the blob is not duplicated if the content is the same).
+There is no version or `If-Match` on the file row: the table is not editable. To change a file's content, delete it and
+upload it again (the blob is not duplicated if the content is the same).
+
+### Variable document fields
+
+A PDF in the library can carry a **document template** (`document_templates`, one per org and file, migration 0047)
+with the areas a flow fills later (`docs/reference/api.md`, "Variable document fields and documents of the org").
+
+- **First read inspects.** `GET …/files/{file_id}/fields` runs `poph-extractor document-inspect` in the isolated
+  process and stores `status` (`ready` or `unsupported`), `reason` (`encrypted`, `damaged`, `not_pdf` or
+  `too_many_pages`), `signed` and the display size of each page. Later reads use the stored template. The answer
+  carries `ETag` and the template `version`; `used_by` lists the active flows and executions of the file.
+- **Saving uses the version.** `PUT …/fields` requires `If-Match`; an old version is `412` and the validated fields
+  are stored with the next version and an `update` audit on `document_template`. A read-level token cannot save.
+- **Preview.** `POST …/fields/preview` runs `poph-extractor document-fill` on `{fields, values}` and returns the PDF
+  without writing a blob or a template. Text that does not fit answers `422 text_does_not_fit` with the field keys.
+- **Fields of a PDF are validated:** at most 100; key `[a-z][a-z0-9_]*` unique; label trimmed non-empty up to 80
+  characters and unique case-insensitively; type `text` or `boolean`; page inside the document; area in fractions of
+  the displayed page from 0 to 1 with positive `w` and `h`.
+- **Org document list.** `GET /admin/v1/orgs/{org_id}/documents` lists the PDFs of every agent of the org (search by
+  file name or agent name, cursor pagination) for the POP Flow document picker. The POP Flow credential reads only
+  this list and its item route.
+- **Delete blocked while in use.** `DELETE …/files/{file_id}` answers `409 document_in_use` with `details.flows` when
+  an active published flow or an active execution uses the file. Without usage the delete removes the file and the
+  template follows it by cascade. There is no CLI or MCP command for fields: like the authoring routes, the API is
+  the reference and the Console is the client.
 
 ### Upload through the CLI
 

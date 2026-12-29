@@ -248,7 +248,7 @@ name	affordance_id	published column: affordance_id
 name	age_buckets	published json field: age_buckets
 name	age_ms	published json field: age_ms
 name	AgeBucket	published openapi schema: AgeBucket
-name	agent	published cli command: agent
+name	agent	published json field: agent
 name	agent_flows	published table: agent_flows
 name	agent_flows_list	published operation id: agent_flows_list
 name	agent_flows_replace	published operation id: agent_flows_replace
@@ -582,9 +582,24 @@ name	dispatch_interval_ms	published toml key: dispatch_interval_ms
 name	display_name	published column: display_name
 name	doctor	published cli command: doctor
 name	document	published json field: document
+name	document_fields_preview	published operation id: document_fields_preview
+name	document_fields_save	published operation id: document_fields_save
+name	document_fields_show	published operation id: document_fields_show
 name	document_links	published table: document_links
 name	document_templates	published table: document_templates
 name	document_value	flow language word, frozen by P6
+name	DocumentAgentJson	published openapi schema: DocumentAgentJson
+name	DocumentFieldJson	published openapi schema: DocumentFieldJson
+name	DocumentFieldsBody	published openapi schema: DocumentFieldsBody
+name	DocumentFieldsJson	published openapi schema: DocumentFieldsJson
+name	DocumentJson	published openapi schema: DocumentJson
+name	DocumentPageJson	published openapi schema: DocumentPageJson
+name	DocumentPreviewBody	published openapi schema: DocumentPreviewBody
+name	documents	published route: documents
+name	documents_list	published operation id: documents_list
+name	documents_show	published operation id: documents_show
+name	DocumentSummaryFieldJson	published openapi schema: DocumentSummaryFieldJson
+name	DocumentUsageJson	published openapi schema: DocumentUsageJson
 name	download_attempts	published column: download_attempts
 name	download_hosts	published toml key: download_hosts
 name	download_next_attempt_at	published column: download_next_attempt_at
@@ -655,7 +670,7 @@ name	failures	published column: failures
 name	False	flow language word, frozen by P6
 name	fetched_at	published column: fetched_at
 name	field	flow language word, frozen by P6
-name	fields	published json field: fields
+name	fields	published route: fields
 name	fields_json	published column: fields_json
 name	file	published json field: file
 name	file_id	published column: file_id
@@ -769,7 +784,7 @@ name	guidance_contact_product_ingestion	published toml key: guidance_contact_pro
 name	guidance_other_health_risk	published toml key: guidance_other_health_risk
 name	guidance_timeout_seconds	published toml key: guidance_timeout_seconds
 name	guidance_venomous_animal	published toml key: guidance_venomous_animal
-name	h	published cli flag: h
+name	h	published json field: h
 name	handback	published route: handback
 name	handoff	published json field: handoff
 name	handoff_department	published json field: handoff_department
@@ -997,6 +1012,7 @@ name	links	published json field: links
 name	list	flow language word, frozen by P6
 name	ListJson_CategoryJson	published openapi schema: ListJson_CategoryJson
 name	ListJson_DepartmentJson	published openapi schema: ListJson_DepartmentJson
+name	ListJson_DocumentJson	published openapi schema: ListJson_DocumentJson
 name	ListJson_FileJson	published openapi schema: ListJson_FileJson
 name	ListJson_FlowRunEffect	published openapi schema: ListJson_FlowRunEffect
 name	ListJson_FlowRunEvent	published openapi schema: ListJson_FlowRunEvent
@@ -1212,6 +1228,7 @@ name	owner_display_name	published json field: owner_display_name
 name	owner_kind	published json field: owner_kind
 name	p256dh	published column: p256dh
 name	page	published route: page
+name	pages	published json field: pages
 name	pages_json	published column: pages_json
 name	PairingData	published openapi schema: PairingData
 name	part_seq	published column: part_seq
@@ -1737,6 +1754,7 @@ name	url_base_read_only	published json field: url_base_read_only
 name	url_base_source	published json field: url_base_source
 name	usage	published route: usage
 name	usage_tokens	published operation id: usage_tokens
+name	used_by	published json field: used_by
 name	user_sub	published column: user_sub
 name	ux_admin_tokens_hash	published index: ux_admin_tokens_hash
 name	ux_agents_assistant	published index: ux_agents_assistant
@@ -1793,12 +1811,14 @@ name	v1	published route: v1
 name	valid_until	published column: valid_until
 name	validate	published route: validate
 name	value	published json field: value
+name	values	published json field: values
 name	verify	published cli flag: verify
 name	version	published column: version
 name	via	published column: via
 name	vision	published toml key: vision
 name	visited	published json field: visited
 name	voice	published column: voice
+name	w	published json field: w
 name	waiting	published json field: waiting
 name	whatsapp	published route: whatsapp
 name	whatsapp_disconnect	published operation id: whatsapp_disconnect
@@ -1813,5 +1833,7 @@ name	write_rate_limit_per_minute	published toml key: write_rate_limit_per_minute
 name	write_rate_per_minute	published json field: write_rate_per_minute
 name	write_tools	published json field: write_tools
 name	writes	published json field: writes
+name	x	published json field: x
+name	y	published json field: y
 name	zip	flow language word, frozen by P6
 # <<< generated by --update-allowlist
