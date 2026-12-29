@@ -482,20 +482,7 @@ pub async fn lower(
         edits: data.edits.into_iter().map(library_edit).collect(),
     };
     let limits = Limits::from_config(&state.config.flows);
-    let mut lowered = lower_source(&request, &limits);
-    if lowered.status != LowerStatus::Rejected
-        && let Some(ir) = &lowered.ir
-    {
-        let document_errors = crate::flow_service::document_diagnostics(&state.store, org, ir)?;
-        if !document_errors.is_empty() {
-            if document_errors.iter().any(Diagnostic::is_error)
-                && lowered.status == LowerStatus::Valid
-            {
-                lowered.status = LowerStatus::Invalid;
-            }
-            lowered.diagnostics.extend(document_errors);
-        }
-    }
+    let lowered = lower_source(&request, &limits);
     if lowered.status == LowerStatus::Rejected
         && let Some(issue) = lowered.issues.first()
     {
