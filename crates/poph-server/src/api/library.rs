@@ -191,7 +191,7 @@ pub async fn create(
         )
     })?;
 
-    let config = poph_files::FileConfig::default(state.config.blobs());
+    let config = (*state.files).clone();
     let limit = usize::try_from(config.byte_limit).unwrap_or(usize::MAX);
     let bytes = axum::body::to_bytes(request.into_body(), limit)
         .await
