@@ -16,6 +16,7 @@ const PODIUM_GAP_DAYS = 3;
 const GENERAL_TOPIC: MascotTopic = "settings";
 const AMBIENT_CHANCE = 0.4;
 const DWELL_MS: readonly [number, number] = [9000, 17000];
+const REMIND_DWELL_MS: readonly [number, number] = [5000, 8000];
 const SEEN_AFTER_MS = 1200;
 
 export const MOMENTS: ReadonlySet<MascotState> = new Set(["done", "declined", "error", "hello", "noticed", "nudge", "waking", "erased", "online", "dizzy", "sulk"]);
@@ -248,7 +249,7 @@ export class Director {
         const call = calls ? Math.max(this.now + SWAP_HOLD_MS, this.since + SECOND_CALL_MS) : Infinity;
         this.nextAct = clip.role === "base" ? Math.min(call, this.now + span(gap)) : Infinity;
         const rotates = clip.loop !== null && clip.role !== "base" && this.rotates();
-        this.leaveAt = rotates ? this.now + span(DWELL_MS) : Infinity;
+        this.leaveAt = rotates ? this.now + span(REMINDERS.has(this.state) ? REMIND_DWELL_MS : DWELL_MS) : Infinity;
         this.options.stage.play(clip);
         this.options.onSwap?.(clip, this.now);
     }

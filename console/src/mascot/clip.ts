@@ -163,10 +163,11 @@ function sampleTrack(track: Track, time: number): number {
     );
 }
 
-function trackMotion(track: Track, into: [number, number][]): void {
+function trackMotion(track: Track, into: [number, number][], starts: number[]): void {
     for (let index = 1; index < track.times.length; index += 1) {
         if (track.values[index] !== track.values[index - 1]) {
             into.push([track.times[index - 1] as number, track.times[index] as number]);
+            if (track.eases[index] !== EASES.linear) starts.push(track.times[index - 1] as number);
         }
     }
 }
@@ -184,12 +185,13 @@ function mergeIntervals(list: [number, number][]): [number, number][] {
 
 export function defineClip(source: ClipSource): Clip {
     const motion: [number, number][] = [];
+    const starts: number[] = [];
     const channels: { slot: number; multiply: boolean; track: Track }[] = [];
     for (const name of CHANNELS) {
         const keys = source.move?.[name];
         if (keys === undefined || keys.length === 0) continue;
         const track = compileTrack(keys, `${source.id}.${name}`);
-        trackMotion(track, motion);
+        trackMotion(track, motion, starts);
         channels.push({ slot: C[name], multiply: MULTIPLIED.has(name), track });
     }
     const faces: FaceStep[] = (source.faces ?? []).map(([time, shape, duration = 220]) => {
@@ -197,13 +199,16 @@ export function defineClip(source: ClipSource): Clip {
             .filter(([name]) => name !== "sizeL" && name !== "sizeR")
             .map(([name, value]) => [C[name as Channel], value] as const);
         motion.push([time, time + duration]);
+        starts.push(time);
         return { time, duration, values };
     });
     const gaze: GazeStep[] = (source.gaze ?? []).map(([time, x, y, duration = 170]) => {
         motion.push([time, time + duration]);
+        starts.push(time);
         return { time, duration, x, y };
     });
     for (const time of source.blinks ?? []) motion.push([time, time + BLINK_MS]);
+    starts.push(...(source.blinks ?? []));
 
     const props = (source.props ?? []).map((prop): CompiledProp => {
         const label = `${source.id}.${prop.id}`;
@@ -212,7 +217,7 @@ export function defineClip(source: ClipSource): Clip {
             const keys = prop.move[name];
             if (keys === undefined || keys.length === 0) return null;
             const track = compileTrack(keys, `${label}.${name}`);
-            trackMotion(track, own);
+            trackMotion(track, own, starts);
             return track;
         });
         motion.push(...own);
@@ -244,7 +249,7 @@ export function defineClip(source: ClipSource): Clip {
         props,
         blinks: source.blinks ?? [],
         motion: mergeIntervals(motion),
-        starts: [...new Set(motion.map(([from]) => from))].sort((a, b) => a - b),
+        starts: [...new Set(starts)].sort((a, b) => a - b),
         sample: (time, pose) => {
             pose.set(base);
             for (const [slot, value] of hi) pose[slot] = value;
