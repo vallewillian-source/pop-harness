@@ -614,14 +614,24 @@ fn is_pdf_mime(mime: &str) -> bool {
         .eq_ignore_ascii_case("application/pdf")
 }
 
-fn document_field_keys(fields_json: &str) -> Option<Vec<String>> {
+struct DocumentField {
+    key: String,
+    label: String,
+}
+
+fn document_fields(fields_json: &str) -> Option<Vec<DocumentField>> {
     let parsed: Value = serde_json::from_str(fields_json).ok()?;
     let entries = parsed.as_array()?;
-    let mut keys = Vec::with_capacity(entries.len());
+    let mut fields = Vec::with_capacity(entries.len());
     for entry in entries {
-        keys.push(entry.get("key")?.as_str()?.to_owned());
+        let key = entry.get("key")?.as_str()?.to_owned();
+        let label = entry.get("label")?.as_str()?.to_owned();
+        if label.trim().is_empty() {
+            return None;
+        }
+        fields.push(DocumentField { key, label });
     }
-    Some(keys)
+    Some(fields)
 }
 
 fn document_unavailable(reference: &str, path: String) -> Diagnostic {
@@ -678,23 +688,29 @@ fn resolve_documents(
             }
             None => "[]".to_owned(),
         };
-        let Some(keys) = document_field_keys(&fields_json) else {
+        let Some(fields) = document_fields(&fields_json) else {
             diagnostics.push(document_unavailable(reference, document_path));
             continue;
         };
         let mapped: BTreeSet<&str> = values.iter().map(|value| value.field.as_str()).collect();
-        for key in &keys {
-            if !mapped.contains(key.as_str()) {
+        for field in &fields {
+            if !mapped.contains(field.key.as_str()) {
+                let field_ref = if field.label == field.key {
+                    format!("`{}`", field.key)
+                } else {
+                    format!("`{}` (key `{}`)", field.label, field.key)
+                };
                 diagnostics.push(Diagnostic::error_at(
                     Code::DocumentFieldUnmapped,
                     format!(
-                        "Document `{reference}` has field `{key}` without a mapping in component `{id}`."
+                        "Document `{}` has field {field_ref} without a mapping in component `{id}`.",
+                        file.name
                     ),
                     format!("{base} > values"),
                 ));
             }
         }
-        let available: BTreeSet<&str> = keys.iter().map(String::as_str).collect();
+        let available: BTreeSet<&str> = fields.iter().map(|field| field.key.as_str()).collect();
         for (value_index, value) in values.iter().enumerate() {
             if value.field.trim().is_empty() {
                 continue;
@@ -703,8 +719,8 @@ fn resolve_documents(
                 diagnostics.push(Diagnostic::error_at(
                     Code::DocumentFieldUnmapped,
                     format!(
-                        "Component `{id}` maps field `{}`, which document `{reference}` no longer has.",
-                        value.field
+                        "Component `{id}` maps field key `{}`, which document `{}` no longer has.",
+                        value.field, file.name
                     ),
                     format!("{base} > values[{value_index}]"),
                 ));
@@ -827,4 +843,40 @@ pub fn preview_json(p: &Preview) -> Value {
         "revision": p.revision,
         "prompt": p.block,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::document_fields;
+
+    #[test]
+    fn document_fields_reads_key_and_label() {
+        let fields = document_fields(
+            r#"[{"key":"campo_1","label":"Aceite"},{"key":"name","label":"name"}]"#,
+        )
+        .expect("valid fields");
+        assert_eq!(fields.len(), 2);
+        assert_eq!(fields[0].key, "campo_1");
+        assert_eq!(fields[0].label, "Aceite");
+        assert_eq!(fields[1].key, "name");
+        assert_eq!(fields[1].label, "name");
+    }
+
+    #[test]
+    fn document_fields_rejects_malformed_entries() {
+        for malformed in [
+            r#"[{"key":"campo_1"}]"#,
+            r#"[{"label":"Aceite"}]"#,
+            r#"[{"key":"campo_1","label":"  "}]"#,
+            r#"[{"key":1,"label":"Aceite"}]"#,
+            r#"{"key":"campo_1","label":"Aceite"}"#,
+            "not json",
+        ] {
+            assert!(
+                document_fields(malformed).is_none(),
+                "must reject: {malformed}"
+            );
+        }
+        assert!(document_fields("[]").is_some_and(|fields| fields.is_empty()));
+    }
 }
