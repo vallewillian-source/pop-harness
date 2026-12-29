@@ -7,9 +7,9 @@ use axum::{
 };
 use poph_flows::Ir;
 use poph_flows::ir::Effect;
-use poph_store::{FlowEffect, FlowRun, RecordEvent, RunFilter};
+use poph_store::{Case, FlowEffect, FlowRun, RecordEvent, RunFilter};
 use poph_types::{
-    EffectId, ExecutionId, ExecutionStatus, FlowId, OrgId, RecordEventKind, RevisionId,
+    EffectId, EffectState, ExecutionId, ExecutionStatus, FlowId, OrgId, RecordEventKind, RevisionId,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -124,6 +124,12 @@ pub struct RunEventEffectJson {
     pub kind: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub node: Option<String>,
+    #[doc = " Component id, only for a verified `send_document` effect."]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub component: Option<String>,
+    #[doc = " Closed failure code, only for a `send_document` effect that failed."]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub attempt: Option<u32>,
 }
@@ -171,13 +177,16 @@ pub struct RunVisitedActionJson {
     pub action: String,
 }
 
-#[doc = " Step, action and decision ids the run visited, in first-visit order."]
+#[doc = " Step, action, decision and component ids the run visited, in first-visit order."]
 #[derive(Debug, Clone, Default, Serialize, ToSchema)]
 #[schema(as = FlowRunVisited)]
 pub struct RunVisitedJson {
     pub steps: Vec<String>,
     pub actions: Vec<RunVisitedActionJson>,
     pub decisions: Vec<String>,
+    #[doc = " Component ids the run passed through, first-visit order; omitted when the revision declares no component."]
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub components: Vec<String>,
 }
 
 #[doc = " Typed effect outcome of a run; the payload, the recipient and the last error stay out."]
@@ -195,6 +204,15 @@ pub struct RunEffectJson {
     pub attempts: u32,
     pub sent_at: Option<i64>,
     pub created_at: i64,
+    #[doc = " Component id, only for a verified `send_document` effect."]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub component: Option<String>,
+    #[doc = " Delivery mode once sent: `file` or `link`; omitted until the delivery record is found."]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
+    #[doc = " Closed failure code (`text_does_not_fit`, `no_file_output`, `no_public_base_url`, `attempts_exhausted`, `effect_unavailable` or `delivery_failed`), only for a `send_document` effect with a recorded failure."]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
 }
 
 #[doc = " Authorized destinations attached to a run."]
@@ -357,6 +375,7 @@ pub async fn show(
             .store
             .executions()
             .effects_page(org, case.id, execution.id, effect_after, limit)?;
+    let modes = document_modes(&state, org, &case, &effects);
     let (projected, visited) = project_events(&events, &graph);
     let event_next = if events.len() == limit as usize {
         events.last().map(|event| event.seq.to_string())
@@ -403,7 +422,7 @@ pub async fn show(
         effects: ListJson {
             items: effects
                 .iter()
-                .map(|effect| effect_json(effect, &graph))
+                .map(|effect| effect_json(effect, &graph, modes.get(&effect.id)))
                 .collect(),
             next_cursor: effect_next,
         },
@@ -465,7 +484,30 @@ fn summary(run: &FlowRun, graph: &RevisionGraph) -> RunSummaryJson {
     }
 }
 
-fn effect_json(effect: &FlowEffect, graph: &RevisionGraph) -> RunEffectJson {
+fn effect_json(
+    effect: &FlowEffect,
+    graph: &RevisionGraph,
+    mode: Option<&&'static str>,
+) -> RunEffectJson {
+    if let Some(component) = graph.document_component(&effect.key, Some(&effect.kind)) {
+        return RunEffectJson {
+            id: effect.id.to_string(),
+            key: Some(effect.key.clone()),
+            kind: Some("send_document".to_owned()),
+            state: effect.state.as_text().to_owned(),
+            attempts: effect.attempts,
+            sent_at: effect.sent_at,
+            created_at: effect.created_at,
+            component: Some(component),
+            mode: mode.map(ToString::to_string),
+            reason: effect
+                .last_error
+                .as_deref()
+                .filter(|text| !text.trim().is_empty())
+                .map(reason_code)
+                .map(ToString::to_string),
+        };
+    }
     let declared = graph.effect(&effect.key, Some(&effect.kind));
     RunEffectJson {
         id: effect.id.to_string(),
@@ -477,6 +519,68 @@ fn effect_json(effect: &FlowEffect, graph: &RevisionGraph) -> RunEffectJson {
         attempts: effect.attempts,
         sent_at: effect.sent_at,
         created_at: effect.created_at,
+        component: None,
+        mode: None,
+        reason: None,
+    }
+}
+
+fn document_modes(
+    state: &ServerState,
+    org: OrgId,
+    case: &Case,
+    effects: &[FlowEffect],
+) -> BTreeMap<EffectId, &'static str> {
+    let mut modes = BTreeMap::new();
+    let Some(conversation_id) = case.conversation_id else {
+        return modes;
+    };
+    if !effects
+        .iter()
+        .any(|effect| effect.kind == "send_document" && effect.state == EffectState::Sent)
+    {
+        return modes;
+    }
+    let Ok(messages) = state.store.messages().last_set(org, conversation_id, 1000) else {
+        return modes;
+    };
+    let mut by_external: BTreeMap<String, &'static str> = BTreeMap::new();
+    for message in &messages {
+        let Some(external_id) = message.external_id.as_deref() else {
+            continue;
+        };
+        let mode = if message.text.contains("/d/") {
+            "link"
+        } else {
+            "file"
+        };
+        by_external.entry(external_id.to_owned()).or_insert(mode);
+    }
+    for effect in effects {
+        if effect.kind != "send_document" || effect.state != EffectState::Sent {
+            continue;
+        }
+        let external_id = format!("flow-effect:{}:{}", effect.id, effect.key);
+        if let Some(mode) = by_external.get(&external_id) {
+            modes.insert(effect.id, *mode);
+        }
+    }
+    modes
+}
+
+fn reason_code(text: &str) -> &'static str {
+    if text.contains("text_does_not_fit") {
+        "text_does_not_fit"
+    } else if text.contains("public_base_url") {
+        "no_public_base_url"
+    } else if text.contains("does not accept file delivery") {
+        "no_file_output"
+    } else if text.contains("attempts exhausted") {
+        "attempts_exhausted"
+    } else if text.contains("not available") {
+        "effect_unavailable"
+    } else {
+        "delivery_failed"
     }
 }
 
@@ -549,6 +653,24 @@ fn project_events(
         {
             visited.decisions.push(decision.clone());
         }
+        if event.kind == RecordEventKind::EffectCreated
+            && let Some(component) = entry
+                .effect
+                .as_ref()
+                .and_then(|effect| effect.component.as_ref())
+            && !visited.components.contains(component)
+        {
+            visited.components.push(component.clone());
+        }
+        if matches!(
+            event.kind,
+            RecordEventKind::ActionExecuted | RecordEventKind::DecisionResolved
+        ) && let Some(destination) = entry.destination.as_ref()
+            && graph.is_component(destination)
+            && !visited.components.contains(destination)
+        {
+            visited.components.push(destination.clone());
+        }
         timeline.push(entry);
     }
     (timeline, visited)
@@ -601,7 +723,7 @@ fn project_event(event: &RecordEvent, graph: &RevisionGraph) -> RunEventJson {
         | RecordEventKind::EffectSent
         | RecordEventKind::EffectFailed
         | RecordEventKind::ServiceTransferred => {
-            entry.effect = effect_ref(&payload, graph);
+            entry.effect = effect_ref(&payload, graph, event.kind);
         }
         RecordEventKind::ExecutionCompleted => {
             entry.node = graph.end(text_of(&payload, "end"));
@@ -617,20 +739,45 @@ fn project_event(event: &RecordEvent, graph: &RevisionGraph) -> RunEventJson {
     entry
 }
 
-fn effect_ref(payload: &Value, graph: &RevisionGraph) -> Option<RunEventEffectJson> {
+fn effect_ref(
+    payload: &Value,
+    graph: &RevisionGraph,
+    event_kind: RecordEventKind,
+) -> Option<RunEventEffectJson> {
     let key = text_of(payload, "key")?;
     let expected = text_of(payload, "kind")?;
-    let (node, index, kind) = graph.effect(&key, Some(&expected))?;
     let id = text_of(payload, "effect").filter(|text| text.parse::<EffectId>().is_ok());
+    let attempt = payload
+        .get("attempt")
+        .and_then(Value::as_u64)
+        .and_then(|value| u32::try_from(value).ok());
+    if let Some(component) = graph.document_component(&key, Some(&expected)) {
+        let reason = if event_kind == RecordEventKind::EffectFailed {
+            text_of(payload, "detail")
+                .filter(|text| !text.trim().is_empty())
+                .map(|text| reason_code(&text).to_owned())
+        } else {
+            None
+        };
+        return Some(RunEventEffectJson {
+            id,
+            key: Some(key),
+            kind: Some("send_document".to_owned()),
+            node: Some(format!("component:{component}")),
+            component: Some(component),
+            reason,
+            attempt,
+        });
+    }
+    let (node, index, kind) = graph.effect(&key, Some(&expected))?;
     Some(RunEventEffectJson {
         id,
         key: Some(format!("{node}/{index}")),
         kind: Some(kind.to_owned()),
         node: Some(node),
-        attempt: payload
-            .get("attempt")
-            .and_then(Value::as_u64)
-            .and_then(|value| u32::try_from(value).ok()),
+        component: None,
+        reason: None,
+        attempt,
     })
 }
 
@@ -655,6 +802,7 @@ struct RevisionGraph {
     nodes: BTreeSet<String>,
     steps: BTreeSet<String>,
     decisions: BTreeSet<String>,
+    components: BTreeSet<String>,
     ends: BTreeSet<String>,
     actions: BTreeMap<String, BTreeSet<String>>,
     effects: BTreeMap<String, Vec<&'static str>>,
@@ -689,6 +837,10 @@ impl RevisionGraph {
             graph.decisions.insert(decision.id.clone());
             graph.nodes.insert(decision.id.clone());
         }
+        for component in &ir.components {
+            graph.components.insert(component.id().to_owned());
+            graph.nodes.insert(component.id().to_owned());
+        }
         for end in &ir.ends {
             graph.ends.insert(end.id.clone());
             graph.nodes.insert(end.id.clone());
@@ -716,6 +868,24 @@ impl RevisionGraph {
         self.ends.contains(&id).then_some(id)
     }
 
+    fn is_component(&self, id: &str) -> bool {
+        self.components.contains(id)
+    }
+
+    fn document_component(&self, key: &str, expected: Option<&str>) -> Option<String> {
+        if expected.is_some_and(|expected| expected != "send_document") {
+            return None;
+        }
+        let rest = key.strip_prefix("component:")?;
+        let (component, digest) = rest.rsplit_once(':')?;
+        if digest.len() != 16 || !digest.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return None;
+        }
+        self.components
+            .contains(component)
+            .then(|| component.to_owned())
+    }
+
     fn has_action(&self, step: &str, action: &str) -> bool {
         self.actions
             .get(step)
@@ -735,6 +905,8 @@ impl RevisionGraph {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
     use poph_types::{EventActor, OrgId, RecordEventId, RecordId};
 
@@ -926,5 +1098,179 @@ step(
                 .and_then(|effect| effect.key.as_deref()),
             Some("step:collect/0")
         );
+    }
+
+    const SCRIPT_WITH_DOCUMENT: &str = r#"flow(
+    id = "graph_document",
+    name = "Graph document",
+    start = "collect",
+    trigger = trigger(when = "a", not_when = "b", examples = ["c"]),
+)
+
+step(
+    id = "collect",
+    name = "Collect",
+    fields = [field("name", "Name", required = True)],
+    actions = [action("confirm", "Confirm", requires = ["name"], goes_to = "send_proposal")],
+)
+
+send_document(
+    id = "send_proposal",
+    name = "Send proposal",
+    document = "file-1",
+    values = [document_value("name", source = "collect.name")],
+    goes_to = end("done", result = "Done"),
+)
+"#;
+
+    const DOCUMENT_KEY: &str = "component:send_proposal:0123456789abcdef";
+
+    fn document_graph() -> RevisionGraph {
+        let compiled = poph_flows::compile(SCRIPT_WITH_DOCUMENT, &poph_flows::Limits::default());
+        RevisionGraph::from_definition(&compiled.ir.expect("IR").to_json()).expect("graph")
+    }
+
+    fn document_effect(state: EffectState, last_error: Option<&str>) -> FlowEffect {
+        FlowEffect {
+            id: EffectId::generate(),
+            org_id: OrgId::generate(),
+            case_id: RecordId::generate(),
+            execution_id: ExecutionId::generate(),
+            key: DOCUMENT_KEY.to_owned(),
+            kind: "send_document".to_owned(),
+            payload_json: json!({ "component": "send_proposal", "value": "customer text" })
+                .to_string(),
+            state,
+            attempts: 1,
+            last_error: last_error.map(str::to_owned),
+            next_attempt: None,
+            sent_at: Some(42),
+            created_at: 10,
+        }
+    }
+
+    #[test]
+    fn document_effect_links_component_and_marks_it_visited() {
+        let graph = document_graph();
+        let created = event(
+            RecordEventKind::EffectCreated,
+            &json!({
+                "key": DOCUMENT_KEY,
+                "kind": "send_document",
+                "node": "component:send_proposal",
+            })
+            .to_string(),
+        );
+        let (timeline, visited) = project_events(&[created], &graph);
+        let effect = timeline[0].effect.as_ref().expect("effect reference");
+        assert_eq!(effect.key.as_deref(), Some(DOCUMENT_KEY));
+        assert_eq!(effect.kind.as_deref(), Some("send_document"));
+        assert_eq!(effect.node.as_deref(), Some("component:send_proposal"));
+        assert_eq!(effect.component.as_deref(), Some("send_proposal"));
+        assert!(effect.reason.is_none());
+        assert_eq!(visited.components, vec!["send_proposal".to_owned()]);
+        let outcome = effect_json(
+            &document_effect(EffectState::Sent, None),
+            &graph,
+            Some(&"file"),
+        );
+        let value = serde_json::to_value(&outcome).expect("json");
+        assert_eq!(value["key"], DOCUMENT_KEY);
+        assert_eq!(value["kind"], "send_document");
+        assert_eq!(value["component"], "send_proposal");
+        assert_eq!(value["mode"], "file");
+        assert!(value.get("reason").is_none());
+        assert!(!value.to_string().contains("customer text"));
+    }
+
+    #[test]
+    fn unverified_document_effect_references_are_dropped() {
+        let graph = document_graph();
+        for (key, kind) in [
+            ("component:send_proposal:0123", "send_document"),
+            ("component:unknown:0123456789abcdef", "send_document"),
+            (
+                "component:send_proposal:0123456789abcdef",
+                "message_to_customer",
+            ),
+        ] {
+            let projected = project_event(
+                &event(
+                    RecordEventKind::EffectCreated,
+                    &json!({ "key": key, "kind": kind, "node": "component:send_proposal" })
+                        .to_string(),
+                ),
+                &graph,
+            );
+            assert!(projected.effect.is_none(), "{key} escaped verification");
+        }
+    }
+
+    #[test]
+    fn document_failure_reason_is_a_closed_code() {
+        let graph = document_graph();
+        let failed = project_event(
+            &event(
+                RecordEventKind::EffectFailed,
+                &json!({
+                    "effect": "019c2f4e-0000-7000-8000-000000000001",
+                    "key": DOCUMENT_KEY,
+                    "kind": "send_document",
+                    "attempt": 1,
+                    "detail": "text_does_not_fit: the text does not fit in the fields: nome",
+                })
+                .to_string(),
+            ),
+            &graph,
+        );
+        let effect = failed.effect.as_ref().expect("effect reference");
+        assert_eq!(effect.reason.as_deref(), Some("text_does_not_fit"));
+        let text = serde_json::to_string(&failed).expect("json");
+        assert!(!text.contains("does not fit in the fields"), "{text}");
+
+        let outcome = effect_json(
+            &document_effect(
+                EffectState::Failed,
+                Some("the document processor is not available"),
+            ),
+            &graph,
+            None,
+        );
+        assert_eq!(outcome.reason.as_deref(), Some("effect_unavailable"));
+        assert!(outcome.mode.is_none());
+        assert_eq!(
+            reason_code("the channel does not accept file delivery (no `file_out` capability)"),
+            "no_file_output"
+        );
+        assert_eq!(
+            reason_code(
+                "the document link cannot be sent: configure `[documents] public_base_url`"
+            ),
+            "no_public_base_url"
+        );
+        assert_eq!(
+            reason_code("effect delivery attempts exhausted"),
+            "attempts_exhausted"
+        );
+        assert_eq!(reason_code("something else entirely"), "delivery_failed");
+    }
+
+    #[test]
+    fn pending_document_effect_has_component_without_mode_or_reason() {
+        let graph = document_graph();
+        let outcome = effect_json(&document_effect(EffectState::Pending, None), &graph, None);
+        let value = serde_json::to_value(&outcome).expect("json");
+        let object = value.as_object().expect("object");
+        assert!(!object.contains_key("reason"));
+        assert!(!object.contains_key("mode"));
+        assert_eq!(object["component"], "send_proposal");
+
+        let created = event(
+            RecordEventKind::StepEntered,
+            &json!({ "step": "collect" }).to_string(),
+        );
+        let (_, visited) = project_events(&[created], &graph);
+        let value = serde_json::to_value(&visited).expect("json");
+        assert!(value.get("components").is_none());
     }
 }

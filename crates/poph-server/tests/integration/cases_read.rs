@@ -9,7 +9,7 @@ use argon2::password_hash::{PasswordHasher, SaltString};
 use poph_server::ServerState;
 use poph_store::{
     Conversation, ExecutionStart, ExecutionState, FlowTransition, NewConversation, NewRecord,
-    Store, StoredExecution, TransitionEvent, TransitionExtras,
+    Store, StoredExecution, TransitionEffect, TransitionEvent, TransitionExtras,
 };
 use poph_types::config::GlobalTokenConfig;
 use poph_types::{
@@ -834,4 +834,78 @@ async fn closed_case_remains_readable() {
         .map(item_id)
         .collect();
     assert_eq!(ids, vec![case.to_string()]);
+}
+
+#[tokio::test]
+async fn document_effect_payload_stays_out_of_case_history() {
+    let c = Scenario::new("docfx").await;
+    let org = c.create_org("docfx-a").await;
+    let token = c.create_token(&org).await;
+    let agent = c.create_agent(&org, &token, "agente-doc").await;
+    let (flow, revision) = c.published_flow(&org, "docfx-flow");
+    let (_conversation, case) = c.conversation(&org, &agent, "console");
+    c.release(&org, &agent, flow);
+    let stored = c
+        .store
+        .executions()
+        .start_execution(
+            parse_org(&org),
+            ExecutionStart {
+                idempotency_key: None,
+                case,
+                flow,
+                revision,
+                actor: EventActor::Agent,
+                actor_ref: Some("agente-de-teste"),
+                jev_decision: None,
+                initial_state: ExecutionState {
+                    status: ExecutionStatus::Active,
+                    current_node: "collect".to_owned(),
+                    data_json: "{}".to_owned(),
+                    acting_actors: Vec::new(),
+                    result: None,
+                    reason: None,
+                },
+                inbound_effects: vec![TransitionEffect {
+                    key: "component:send_proposal:0123456789abcdef".to_owned(),
+                    kind: "send_document".to_owned(),
+                    payload_json: json!({
+                        "component": "send_proposal",
+                        "document": "file-1",
+                        "values": {
+                            "nome": { "kind": "text", "value": "CUSTOMER-DOC-VALUE" }
+                        },
+                    })
+                    .to_string(),
+                }],
+            },
+        )
+        .expect("opens the execution with a document effect");
+    assert_eq!(stored.execution.case_id, case);
+
+    let (status, detail) = c
+        .get(&format!("/admin/v1/orgs/{org}/cases/{case}"), &token)
+        .await;
+    assert_eq!(status, StatusCode::OK, "detail: {detail}");
+    assert!(
+        !detail.to_string().contains("CUSTOMER-DOC-VALUE"),
+        "case detail exposed a document value: {detail}"
+    );
+
+    let (status, events) = c
+        .get(&format!("/admin/v1/orgs/{org}/cases/{case}/events"), &token)
+        .await;
+    assert_eq!(status, StatusCode::OK, "events: {events}");
+    assert!(
+        !events.to_string().contains("CUSTOMER-DOC-VALUE"),
+        "case events exposed a document value: {events}"
+    );
+    let items = events["items"].as_array().expect("event items");
+    assert!(
+        items.iter().any(|event| {
+            event["kind"] == "effect_created"
+                && event["payload"]["key"] == "component:send_proposal:0123456789abcdef"
+        }),
+        "the effect_created event does not reference the document effect: {events}"
+    );
 }

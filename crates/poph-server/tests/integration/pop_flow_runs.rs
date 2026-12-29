@@ -9,12 +9,12 @@ use argon2::password_hash::{PasswordHasher, SaltString};
 use poph_flows::{Limits, compile, sha256_of_source};
 use poph_server::ServerState;
 use poph_store::{
-    ExecutionStart, ExecutionState, FlowChange, FlowTransition, JevDecision, NewAgent, NewFlow,
-    NewRecord, NewRecordEvent, RevisionPublication, Status, Store, TransitionEffect,
-    TransitionEvent, TransitionExtras,
+    ExecutionStart, ExecutionState, FlowChange, FlowTransition, JevDecision, NewAgent,
+    NewConversation, NewFlow, NewRecord, NewRecordEvent, RevisionPublication, Status, Store,
+    TransitionEffect, TransitionEvent, TransitionExtras,
 };
 use poph_types::{
-    EffectId, EventActor, ExecutionId, ExecutionStatus, FlowId, HarnessConfig, OrgId,
+    EffectId, EventActor, ExecutionId, ExecutionStatus, FlowId, HarnessConfig, MessageId, OrgId,
     RecordEventKind, RecordId, RevisionId,
 };
 use rand_core::OsRng;
@@ -915,6 +915,10 @@ async fn run_detail_pins_the_exact_revision_and_redacts_freeform_fields() {
         json!([{ "step": "gather", "action": "approve" }])
     );
     assert_eq!(body["visited"]["decisions"], json!(["review"]));
+    assert!(
+        body["visited"].get("components").is_none(),
+        "a run without components keeps the legacy visited shape"
+    );
     assert!(body["events"]["next_cursor"].is_null());
     assert!(body["effects"]["next_cursor"].is_null());
 
@@ -932,6 +936,15 @@ async fn run_detail_pins_the_exact_revision_and_redacts_freeform_fields() {
         }
         assert!(object.get("payload").is_none());
         assert!(object.get("last_error").is_none());
+        assert!(
+            object.get("component").is_none(),
+            "legacy effect gained a component"
+        );
+        assert!(object.get("mode").is_none(), "legacy effect gained a mode");
+        assert!(
+            object.get("reason").is_none(),
+            "legacy effect gained a reason"
+        );
     }
 
     let events = body["events"]["items"].as_array().expect("events");
@@ -959,7 +972,16 @@ async fn run_detail_pins_the_exact_revision_and_redacts_freeform_fields() {
         if let Some(effect) = object.get("effect").and_then(Value::as_object) {
             for key in effect.keys() {
                 assert!(
-                    ["id", "key", "kind", "node", "attempt"].contains(&key.as_str()),
+                    [
+                        "id",
+                        "key",
+                        "kind",
+                        "node",
+                        "attempt",
+                        "component",
+                        "reason",
+                    ]
+                    .contains(&key.as_str()),
                     "unexpected effect event field `{key}`"
                 );
             }
@@ -1512,4 +1534,255 @@ impl Scenario {
             .await;
         (status, body)
     }
+}
+
+const SCRIPT_WITH_DOCUMENT: &str = r#"flow(
+    id = "document_flow",
+    name = "Document flow",
+    start = "collect",
+    trigger = trigger(
+        when = "The customer wants a document.",
+        not_when = "The customer wants another flow.",
+        examples = ["send the document"],
+    ),
+)
+
+step(
+    id = "collect",
+    name = "Collect",
+    fields = [field("name", "Name", required = True)],
+    actions = [
+        action("confirm", "Confirm", requires = ["name"], goes_to = "send_proposal"),
+    ],
+)
+
+send_document(
+    id = "send_proposal",
+    name = "Send proposal",
+    document = "file-1",
+    values = [document_value("name", source = "collect.name")],
+    goes_to = end("done", result = "Done"),
+)
+"#;
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn document_run_exposes_component_mode_and_closed_reason() {
+    let scenario = Scenario::new("document").await;
+    let org = scenario.seeded.org;
+    let (document_flow, document_revision) =
+        single_revision_flow(&scenario.store, org, "document_flow", SCRIPT_WITH_DOCUMENT);
+    scenario
+        .store
+        .flows()
+        .release(org, scenario.seeded.agent, document_flow)
+        .expect("document flow grant");
+    let conversation = scenario
+        .store
+        .conversations()
+        .create(
+            org,
+            NewConversation {
+                agent_id: scenario.seeded.agent,
+                integration_id: None,
+                channel: "console".to_owned(),
+                external_peer: Some("peer-doc".to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("conversation");
+    let case = scenario
+        .store
+        .cases()
+        .by_conversation(org, conversation.id)
+        .expect("case lookup")
+        .expect("the conversation has a Case")
+        .id;
+    let run = start_run(
+        &scenario.store,
+        org,
+        case,
+        document_flow,
+        document_revision,
+        "collect",
+        "CUSTOMER-JEV-CHOICE",
+        Vec::new(),
+    );
+
+    let keys = [
+        "component:send_proposal:0123456789abcdef",
+        "component:send_proposal:fedcba9876543210",
+        "component:send_proposal:aaaaaaaaaaaaaaaa",
+    ];
+    let effect_ids: Vec<EffectId> = keys.iter().map(|_| EffectId::generate()).collect();
+    let connection =
+        rusqlite::Connection::open(scenario.store.harness_path()).expect("test database");
+    let failure = "text_does_not_fit: the text does not fit in the fields: nome";
+    for (index, (key, effect_id)) in keys.iter().zip(&effect_ids).enumerate() {
+        let (state, last_error, sent_at): (&str, Option<&str>, Option<i64>) = match index {
+            2 => ("failed", Some(failure), None),
+            _ => ("sent", None, Some(5_000 + index as i64)),
+        };
+        connection
+            .execute(
+                "INSERT INTO flow_effects
+                    (id, org_id, case_id, execution_id, key, kind, payload_json, state,
+                     attempts, last_error, next_attempt_at, sent_at, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, 'send_document', ?6, ?7, 1, ?8, NULL, ?9, ?10)",
+                rusqlite::params![
+                    effect_id.to_string(),
+                    org.to_string(),
+                    case.to_string(),
+                    run.to_string(),
+                    key,
+                    json!({
+                        "component": "send_proposal",
+                        "document": "file-1",
+                        "values": { "name": { "kind": "text", "value": "CUSTOMER-DOC-VALUE" } },
+                    })
+                    .to_string(),
+                    state,
+                    last_error,
+                    sent_at,
+                    4_900 + index as i64,
+                ],
+            )
+            .expect("document effect");
+        scenario
+            .store
+            .cases()
+            .register_event(
+                org,
+                case,
+                NewRecordEvent {
+                    execution_id: Some(run),
+                    kind: RecordEventKind::EffectCreated,
+                    actor_kind: EventActor::System,
+                    actor_ref: Some("fluxo"),
+                    payload_json: json!({
+                        "key": key,
+                        "kind": "send_document",
+                        "node": "component:send_proposal",
+                    })
+                    .to_string(),
+                    idempotency_key: Some(&format!("document-created-{index}")),
+                },
+            )
+            .expect("effect created event");
+    }
+    scenario
+        .store
+        .cases()
+        .register_event(
+            org,
+            case,
+            NewRecordEvent {
+                execution_id: Some(run),
+                kind: RecordEventKind::EffectFailed,
+                actor_kind: EventActor::System,
+                actor_ref: Some("fluxo"),
+                payload_json: json!({
+                    "effect": effect_ids[2].to_string(),
+                    "key": keys[2],
+                    "kind": "send_document",
+                    "attempt": 1,
+                    "detail": failure,
+                })
+                .to_string(),
+                idempotency_key: Some("document-failed"),
+            },
+        )
+        .expect("effect failed event");
+    for (index, text) in [
+        (0, String::new()),
+        (
+            1,
+            "Open your document: https://example.test/d/customer-link-code-must-not-leak"
+                .to_owned(),
+        ),
+    ] {
+        connection
+            .execute(
+                "INSERT INTO messages
+                    (id, org_id, conversation_id, direction, role, text, attachments_json,
+                     external_id, turn_id, created_at, origin, author_name)
+                 VALUES (?1, ?2, ?3, 'out', 'assistant', ?4, '[]', ?5, NULL, ?6, 'agent', NULL)",
+                rusqlite::params![
+                    MessageId::generate().to_string(),
+                    org.to_string(),
+                    conversation.id.to_string(),
+                    text,
+                    format!("flow-effect:{}:{}", effect_ids[index], keys[index]),
+                    5_100 + index as i64,
+                ],
+            )
+            .expect("delivery message");
+    }
+
+    let (status, text, body) = scenario
+        .get(
+            &scenario.path(&format!("/flows/{document_flow}/runs/{run}")),
+            Some(&scenario.seeded.token),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{text}");
+    for marker in [
+        "CUSTOMER-DOC-VALUE",
+        "customer-link-code-must-not-leak",
+        "does not fit in the fields",
+        "peer-doc",
+    ] {
+        assert!(
+            !text.contains(marker),
+            "document detail leaked `{marker}`: {text}"
+        );
+    }
+    assert_eq!(body["visited"]["components"], json!(["send_proposal"]));
+
+    let effects = body["effects"]["items"].as_array().expect("effects");
+    assert_eq!(effects.len(), 3);
+    let by_id = |id: &EffectId| {
+        effects
+            .iter()
+            .find(|effect| effect["id"] == id.to_string())
+            .unwrap_or_else(|| panic!("effect {id} missing"))
+            .clone()
+    };
+    let file = by_id(&effect_ids[0]);
+    assert_eq!(file["key"], keys[0]);
+    assert_eq!(file["kind"], "send_document");
+    assert_eq!(file["component"], "send_proposal");
+    assert_eq!(file["mode"], "file");
+    assert!(
+        file.get("reason").is_none(),
+        "sent file effect gained a reason"
+    );
+    let link = by_id(&effect_ids[1]);
+    assert_eq!(link["component"], "send_proposal");
+    assert_eq!(link["mode"], "link");
+    assert!(
+        link.get("reason").is_none(),
+        "sent link effect gained a reason"
+    );
+    let failed = by_id(&effect_ids[2]);
+    assert_eq!(failed["component"], "send_proposal");
+    assert_eq!(failed["reason"], "text_does_not_fit");
+    assert!(failed.get("mode").is_none(), "failed effect gained a mode");
+
+    let events = body["events"]["items"].as_array().expect("events");
+    assert!(
+        events.iter().any(|event| {
+            event["kind"] == "effect_created"
+                && event["effect"]["component"] == "send_proposal"
+                && event["effect"]["key"] == keys[0]
+        }),
+        "effect_created does not link the component: {events:?}"
+    );
+    assert!(
+        events.iter().any(|event| {
+            event["kind"] == "effect_failed"
+                && event["effect"]["component"] == "send_proposal"
+                && event["effect"]["reason"] == "text_does_not_fit"
+        }),
+        "effect_failed does not carry the closed reason: {events:?}"
+    );
 }
