@@ -619,6 +619,17 @@ and delivered after the text of the turn is final; the model's answer has no int
 A database or read error inside this step never breaks the turn: the turn continues without a flow, and the reason
 goes to the log.
 
+**Sent document.** Crossing a `send_document` component sends nothing inside the turn: the engine resolves the
+collected, fixed and blank mappings and queues the `send_document` effect in the same atomic transition, and the
+delivery loop processes it only after the turn's text is final (§4 in
+[`flows-and-cases.md`](flows-and-cases.md)). The flow prompt block tells the model that the system will send the
+named document after its reply, so it must not promise another file, produce a link, or paste the content; it
+never chooses the values and never sees the link code. The document therefore arrives after the reply that
+triggered it: as a file message in the Console test chat (§12, with no outbox item), as a file through the
+output queue on WhatsApp, or as a public-link message on channels without file output — adapter conversations
+included. The end-to-end proof with a simulated model is `document_flow_e2e.rs` in the server integration
+tests; the operator view is [Variable documents](../guides/variable-documents.md).
+
 Tests: `poph-agent/tests/flow_turn.rs`, `poph-agent/tests/flow_tools.rs`, `poph-jev/tests/g9_flow.rs`; end to
 end in `poph-server/tests/flows_e2e.rs`. Details in [`flows-and-cases.md`](flows-and-cases.md) §3.
 
