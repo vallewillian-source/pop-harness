@@ -160,6 +160,42 @@ describe("AssistantInstructions", () => {
         expect(screen.getByText(/# Beatriz Lima/)).toBeInTheDocument();
     });
 
+    it("enables the service flow tools from the tools section", async () => {
+        const user = userEvent.setup();
+        const server = new FakeServer()
+            .respond("GET", `/agents/${AGENT}/instructions/current`, {
+                status: 200,
+                body: instructions(),
+            })
+            .respond("GET", `/agents/${AGENT}`, { status: 200, body: agent() })
+            .respond("GET", `/admin/v1/orgs/${ORG}`, {
+                status: 200,
+                body: { id: ORG, name: "Example Dentistry" },
+            })
+            .respond("PATCH", `/agents/${AGENT}/instructions/current`, {
+                status: 200,
+                body: instructions({ version: 3 }),
+            })
+            .install();
+        build();
+
+        const start = await screen.findByRole("switch", { name: /Start service flow/ });
+        expect(start).not.toBeChecked();
+        await user.click(start);
+        const save = screen.getByRole("button", { name: "Save (v2)" });
+        await waitFor(() => expect(save).toBeEnabled());
+        await user.click(save);
+
+        await waitFor(() => expect(screen.getByText(/If-Match: v3/)).toBeInTheDocument());
+        const [order] = server.callsFor("PATCH", `/agents/${AGENT}/instructions/current`);
+        const body = order?.body as { structured: typeof STRUCTURED };
+        expect(body.structured.tools).toContainEqual({
+            name: "fluxo_iniciar",
+            enabled: true,
+            when_to_use: "",
+        });
+    });
+
     it("on 412 re-reads the instructions, adopts the new version and keeps what was typed", async () => {
         const user = userEvent.setup();
         let versionCurrent = 2;

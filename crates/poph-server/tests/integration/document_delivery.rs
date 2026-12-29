@@ -373,6 +373,14 @@ impl Scenario {
     }
 
     fn effects(&self) -> FlowEffects {
+        self.effects_with_delays(Duration::from_millis(10), Duration::from_millis(10))
+    }
+
+    fn effects_with_delays(
+        &self,
+        interval: Duration,
+        missing_integration_delay: Duration,
+    ) -> FlowEffects {
         let mut files = FileConfig::default(&self.blobs);
         files.extractor_path = Some(real_extractor_path());
         FlowEffects::new(
@@ -386,7 +394,8 @@ impl Scenario {
                     factor: 2,
                     cap: Duration::from_millis(5),
                 },
-                missing_integration_delay: Duration::from_millis(10),
+                interval,
+                missing_integration_delay,
                 files: Some(files),
                 ..FlowEffectOptions::default()
             },
@@ -789,7 +798,7 @@ async fn delivery_waits_for_the_assistant_turn_to_finish() {
         .turns()
         .start(scenario.org, scenario.conversation, Some(scenario.agent))
         .expect("opens the turn");
-    let effects = scenario.effects();
+    let effects = scenario.effects_with_delays(Duration::from_millis(10), Duration::from_secs(30));
     let report = effects.cycle_for_org(scenario.org).await.expect("cycle");
     assert_eq!(report.deferred, 1, "{report:?}");
     assert_eq!(report.sent, 0);

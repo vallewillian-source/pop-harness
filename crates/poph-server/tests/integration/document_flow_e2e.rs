@@ -100,23 +100,6 @@ fn real_extractor_path() -> PathBuf {
         })
 }
 
-fn ensure_extractor_sibling() {
-    let real = real_extractor_path();
-    let executable = std::env::current_exe().expect("current executable");
-    let Some(folder) = executable.parent() else {
-        return;
-    };
-    let sibling = folder.join("poph-extractor");
-    if sibling.is_file() {
-        return;
-    }
-    let temporary = folder.join(format!("poph-extractor.tmp-{}", std::process::id()));
-    if fs::copy(&real, &temporary).is_ok() {
-        let _ = fs::rename(&temporary, &sibling);
-        let _ = fs::remove_file(&temporary);
-    }
-}
-
 fn cli_poph_exe() -> &'static Path {
     static EXE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     EXE.get_or_init(|| {
@@ -217,7 +200,6 @@ impl Scenario {
         ));
         let _ = fs::remove_dir_all(&folder);
         fs::create_dir_all(folder.join("dados")).expect("data folder");
-        ensure_extractor_sibling();
 
         let link_listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
