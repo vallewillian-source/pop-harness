@@ -1111,6 +1111,11 @@ fn describe_effect(effect: &Effect) -> String {
                 end.as_deref().unwrap_or("the flow duration")
             ),
         },
+        Effect::SendDocument {
+            component,
+            document,
+            ..
+        } => format!("send document `{document}` from component `{component}`"),
     }
 }
 

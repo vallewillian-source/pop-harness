@@ -342,6 +342,7 @@ fn effect_paths(effect: &poph_flows::ir::Effect, base: &str) -> Vec<String> {
                 }
             }
         }
+        Effect::SendDocument { .. } => {}
     }
     paths
 }

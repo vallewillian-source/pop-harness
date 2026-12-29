@@ -365,14 +365,6 @@ pub fn simulate(
     let Some(ir) = ir else {
         return Err(SimulationError::InvalidSource { diagnostics });
     };
-    if let Some(component) = ir.components.first() {
-        return Err(SimulationError::InvalidStructure {
-            message: format!(
-                "component `{}` is not supported in this version of the simulation",
-                component.id()
-            ),
-        });
-    }
     let stop_target = match request.stop.as_ref() {
         Some(block) if !node_exists(&ir, &block.node) => {
             return Err(SimulationError::UnknownStop {
@@ -594,10 +586,33 @@ fn action_trace_of(
                 && let Some(produced) = produced.remove(key)
             {
                 let intent = intent_of(produced);
+                let component = match &intent.effect {
+                    Effect::SendDocument { component, .. } => Some(component.clone()),
+                    _ => None,
+                };
                 entries.push(TimelineEntry::EffectCreated {
                     effect: intent.clone(),
                 });
                 effects.push(intent);
+                if let (Some(target), Some(component)) = (stop, component)
+                    && target == component
+                {
+                    state.current_node = Destination::Component {
+                        id: component.clone(),
+                    };
+                    state.status = ExecutionStatus::Active;
+                    state.result = None;
+                    state.reason = None;
+                    state.actors_who_acted.clear();
+                    checkpoint = Some(SimulationStopResult {
+                        node: component,
+                        status: SimulationStopStatus::Reached,
+                        kind: Some("component".to_owned()),
+                        result: None,
+                        destination: None,
+                    });
+                    break;
+                }
             }
             continue;
         }
@@ -827,10 +842,15 @@ fn failure_of(state: &State, rule_error: bool) -> SimulationFailure {
 fn visited_of(timeline: &[TimelineEntry], state: &State) -> Vec<String> {
     let mut visited: Vec<String> = Vec::new();
     for entry in timeline {
-        if let Some(node) = timeline_node(entry)
-            && !visited.iter().any(|seen| seen == node)
+        if let Some(node) = timeline_node(entry) {
+            if !visited.iter().any(|seen| seen == node) {
+                visited.push(node.to_owned());
+            }
+        } else if let TimelineEntry::EffectCreated { effect } = entry
+            && let Effect::SendDocument { component, .. } = &effect.effect
+            && !visited.iter().any(|seen| seen == component)
         {
-            visited.push(node.to_owned());
+            visited.push(component.clone());
         }
     }
     let current = state.current_node.id();

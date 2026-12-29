@@ -7,7 +7,11 @@ use poph_types::{
     ActionActor, DomainError, DomainResult, EventActor, ExecutionStatus, FieldKind, RecordEventKind,
 };
 
-use crate::ir::{Decision, Destination, Effect, Field, Ir, Step};
+use crate::cache::sha256_of_source;
+use crate::ir::{
+    Component, Decision, Destination, DocumentFieldValue, DocumentSource, DocumentValue, Effect,
+    Field, Ir, Step, send_document_payload_json,
+};
 use crate::rules::{Data, RuleEvaluator, canonical_text, preenchido};
 
 pub type Fields = Map<String, Json>;
@@ -155,7 +159,10 @@ pub fn execute_action(
     let mut events: Vec<Event> = Vec::new();
     let mut effects: Vec<ProducedEffect> = Vec::new();
 
-    if let Destination::Decision { .. } = work.current_node {
+    if matches!(
+        work.current_node,
+        Destination::Decision { .. } | Destination::Component { .. }
+    ) {
         let halted = work.current_node.clone();
         let outcome = follow(ir, &mut work, halted, context, &mut events, &mut effects)?;
         if work.status != ExecutionStatus::Active {
@@ -182,9 +189,7 @@ pub fn execute_action(
         Destination::Component { id } => {
             return Err(DomainError::IrDivergent {
                 flow: ir.flow.id.clone(),
-                reason: format!(
-                    "component `{id}` is not supported in this version of the flow engine"
-                ),
+                reason: format!("component `{id}` did not advance to a step"),
             });
         }
     };
@@ -264,7 +269,7 @@ pub fn execute_action(
         .collect();
     sort_actors(&mut waiting);
 
-    let decisive = matches!(action_def.goes_to, Destination::End { .. });
+    let decisive = destination_reaches_end(ir, &action_def.goes_to);
     let advances = decisive || waiting.is_empty();
 
     let author = event_actor(actor);
@@ -296,7 +301,13 @@ pub fn execute_action(
     let mut rule_error = false;
     let result_waiting = if advances {
         let action_node = format!("action:{}.{action}", step.id);
-        for effect in declared_effects(&action_def.effects, action_node, &new_state.data, context) {
+        for effect in declared_effects(
+            ir,
+            &action_def.effects,
+            action_node,
+            &new_state.data,
+            context,
+        )? {
             events.push(effect_event(&effect));
             effects.push(effect);
         }
@@ -420,7 +431,7 @@ pub fn entry_effects(
     context: &Context<'_>,
 ) -> DomainResult<Vec<ProducedEffect>> {
     let step = step_by_id(ir, step_id)?;
-    Ok(step_effects(step, data, context))
+    step_effects(ir, step, data, context)
 }
 
 #[derive(Debug, Clone, Default)]
@@ -439,6 +450,7 @@ fn follow(
 ) -> DomainResult<Outcome> {
     let mut jumps = 0usize;
     let mut visited: Vec<String> = Vec::new();
+    let mut visited_components: Vec<String> = Vec::new();
 
     loop {
         match destination.clone() {
@@ -451,7 +463,7 @@ fn follow(
                     actor: EventActor::System,
                     payload: json!({ "step": id }),
                 });
-                let entered_effects = step_effects(step, &state.data, context);
+                let entered_effects = step_effects(ir, step, &state.data, context)?;
                 for effect in entered_effects {
                     events.push(effect_event(&effect));
                     effects.push(effect);
@@ -513,12 +525,35 @@ fn follow(
                 destination = branch;
             }
             Destination::Component { id } => {
-                return Err(DomainError::IrDivergent {
-                    flow: ir.flow.id.clone(),
-                    reason: format!(
-                        "component `{id}` is not supported in this version of the flow engine"
-                    ),
-                });
+                let component = component_by_id(ir, &id)?;
+                if visited_components.contains(&id) {
+                    let path = format!("{} → {id}", visited_components.join(" → "));
+                    let reason = format!(
+                        "component cycle: {path}; the execution stopped so it does not repeat the path (publication refuses this cycle with FLX35)"
+                    );
+                    return Ok(stop_with_failure(
+                        state,
+                        Destination::Component { id },
+                        reason,
+                        events,
+                        false,
+                    ));
+                }
+                visited_components.push(id.clone());
+                state.current_node = Destination::Component { id: id.clone() };
+                let Component::SendDocument {
+                    id: component_id,
+                    name: _,
+                    document,
+                    message,
+                    values,
+                    goes_to,
+                } = component;
+                let produced =
+                    send_document_effect(ir, &state.data, component_id, document, message, values);
+                events.push(effect_event(&produced));
+                effects.push(produced);
+                destination = goes_to.clone();
             }
             Destination::End {
                 id,
@@ -589,63 +624,213 @@ fn halted_result(
     }
 }
 
-fn step_effects(step: &Step, data: &Data, context: &Context<'_>) -> Vec<ProducedEffect> {
-    declared_effects(&step.on_enter, format!("step:{}", step.id), data, context)
+fn step_effects(
+    ir: &Ir,
+    step: &Step,
+    data: &Data,
+    context: &Context<'_>,
+) -> DomainResult<Vec<ProducedEffect>> {
+    declared_effects(
+        ir,
+        &step.on_enter,
+        format!("step:{}", step.id),
+        data,
+        context,
+    )
 }
 
 fn declared_effects(
+    ir: &Ir,
     declarations: &[Effect],
     no: String,
     data: &Data,
     context: &Context<'_>,
-) -> Vec<ProducedEffect> {
-    declarations
-        .iter()
-        .enumerate()
-        .map(|(index, declaration)| {
-            let effect = match declaration {
-                Effect::MessageToCustomer { text } => Effect::MessageToCustomer {
-                    text: interpolate(text, data, context),
-                },
-                Effect::NotifyWhatsApp { to, message } => Effect::NotifyWhatsApp {
-                    to: to.clone(),
-                    message: interpolate(message, data, context),
-                },
-                Effect::Forward { department } => Effect::Forward {
-                    department: department.clone(),
-                },
-                Effect::SyncCalendar {
-                    operation,
-                    start,
-                    end,
-                    title,
-                    location,
-                    executor,
-                } => Effect::SyncCalendar {
-                    operation: operation.clone(),
-                    start: start
-                        .as_deref()
-                        .map(|text| interpolate(text, data, context)),
-                    end: end.as_deref().map(|text| interpolate(text, data, context)),
-                    title: title
-                        .as_deref()
-                        .map(|text| interpolate(text, data, context)),
-                    location: location
-                        .as_deref()
-                        .map(|text| interpolate(text, data, context)),
-                    executor: executor
-                        .as_deref()
-                        .map(|text| interpolate(text, data, context)),
-                },
-            };
-            ProducedEffect {
-                key: format!("{no}/{index}"),
-                no: no.clone(),
-                index,
-                effect,
+) -> DomainResult<Vec<ProducedEffect>> {
+    let mut produced = Vec::with_capacity(declarations.len());
+    for (index, declaration) in declarations.iter().enumerate() {
+        let effect = match declaration {
+            Effect::MessageToCustomer { text } => Effect::MessageToCustomer {
+                text: interpolate(text, data, context),
+            },
+            Effect::NotifyWhatsApp { to, message } => Effect::NotifyWhatsApp {
+                to: to.clone(),
+                message: interpolate(message, data, context),
+            },
+            Effect::Forward { department } => Effect::Forward {
+                department: department.clone(),
+            },
+            Effect::SyncCalendar {
+                operation,
+                start,
+                end,
+                title,
+                location,
+                executor,
+            } => Effect::SyncCalendar {
+                operation: operation.clone(),
+                start: start
+                    .as_deref()
+                    .map(|text| interpolate(text, data, context)),
+                end: end.as_deref().map(|text| interpolate(text, data, context)),
+                title: title
+                    .as_deref()
+                    .map(|text| interpolate(text, data, context)),
+                location: location
+                    .as_deref()
+                    .map(|text| interpolate(text, data, context)),
+                executor: executor
+                    .as_deref()
+                    .map(|text| interpolate(text, data, context)),
+            },
+            Effect::SendDocument { .. } => {
+                return Err(DomainError::IrDivergent {
+                    flow: ir.flow.id.clone(),
+                    reason: "`send_document` is created by the engine at a component and cannot be declared in effects".to_owned(),
+                });
             }
+        };
+        produced.push(ProducedEffect {
+            key: format!("{no}/{index}"),
+            no: no.clone(),
+            index,
+            effect,
+        });
+    }
+    Ok(produced)
+}
+
+fn component_by_id<'a>(ir: &'a Ir, id: &str) -> DomainResult<&'a Component> {
+    ir.components
+        .iter()
+        .find(|component| component.id() == id)
+        .ok_or_else(|| DomainError::IrDivergent {
+            flow: ir.flow.id.clone(),
+            reason: format!("component `{id}` does not exist in the flow structure"),
+        })
+}
+
+fn destination_reaches_end(ir: &Ir, destination: &Destination) -> bool {
+    let mut current = destination;
+    let mut seen: Vec<&str> = Vec::new();
+    loop {
+        match current {
+            Destination::End { .. } => return true,
+            Destination::Component { id } => {
+                if seen.contains(&id.as_str()) {
+                    return false;
+                }
+                seen.push(id.as_str());
+                let Some(component) = ir.components.iter().find(|component| component.id() == id)
+                else {
+                    return false;
+                };
+                current = component.goes_to();
+            }
+            _ => return false,
+        }
+    }
+}
+
+fn send_document_effect(
+    ir: &Ir,
+    data: &Data,
+    component: &str,
+    document: &str,
+    message: &Option<String>,
+    values: &[DocumentValue],
+) -> ProducedEffect {
+    let resolved = resolve_document_values(ir, data, values);
+    let payload = send_document_payload_json(component, document, message.as_deref(), &resolved);
+    let digest = sha256_of_source(&payload);
+    let effect = Effect::SendDocument {
+        component: component.to_owned(),
+        document: document.to_owned(),
+        message: message.clone(),
+        values: resolved,
+    };
+    ProducedEffect {
+        key: format!("component:{component}:{}", &digest[..16]),
+        no: format!("component:{component}"),
+        index: 0,
+        effect,
+    }
+}
+
+fn resolve_document_values(
+    ir: &Ir,
+    data: &Data,
+    values: &[DocumentValue],
+) -> BTreeMap<String, DocumentFieldValue> {
+    values
+        .iter()
+        .map(|value| {
+            (
+                value.field.clone(),
+                resolve_document_value(ir, data, &value.source),
+            )
         })
         .collect()
+}
+
+fn resolve_document_value(ir: &Ir, data: &Data, source: &DocumentSource) -> DocumentFieldValue {
+    match source {
+        DocumentSource::Collected { path } => collected_document_value(ir, data, path),
+        DocumentSource::CollectedEquals { path, value } => {
+            let collected = collected_source(ir, data, path);
+            match collected {
+                Some((_, actual)) => DocumentFieldValue::Mark {
+                    value: canonical_text(actual).as_deref() == Some(value.as_str()),
+                },
+                None => DocumentFieldValue::Blank,
+            }
+        }
+        DocumentSource::Fixed { value } => DocumentFieldValue::Text {
+            value: value.clone(),
+        },
+        DocumentSource::FixedMark { value } => DocumentFieldValue::Mark { value: *value },
+        DocumentSource::Blank => DocumentFieldValue::Blank,
+    }
+}
+
+fn collected_source<'a>(ir: &Ir, data: &'a Data, path: &str) -> Option<(FieldKind, &'a Json)> {
+    let (step_id, field_id) = path.split_once('.')?;
+    let step = ir.steps.iter().find(|step| step.id == step_id)?;
+    let field = step.fields.iter().find(|field| field.id == field_id)?;
+    let value = data.get(step_id)?.get(field_id)?;
+    if !preenchido(Some(value)) {
+        return None;
+    }
+    Some((field.kind, value))
+}
+
+fn collected_document_value(ir: &Ir, data: &Data, path: &str) -> DocumentFieldValue {
+    let Some((kind, value)) = collected_source(ir, data, path) else {
+        return DocumentFieldValue::Blank;
+    };
+    match kind {
+        FieldKind::Text | FieldKind::Option => match canonical_text(value) {
+            Some(text) => DocumentFieldValue::Text { value: text },
+            None => DocumentFieldValue::Blank,
+        },
+        FieldKind::Data => match canonical_text(value) {
+            Some(text) => {
+                let date = text.split('T').next().unwrap_or(&text);
+                DocumentFieldValue::Date {
+                    value: date.get(..10).unwrap_or(date).to_owned(),
+                }
+            }
+            None => DocumentFieldValue::Blank,
+        },
+        FieldKind::Number => match canonical_text(value) {
+            Some(text) => DocumentFieldValue::Number { value: text },
+            None => DocumentFieldValue::Blank,
+        },
+        FieldKind::Boolean => match value {
+            Json::Bool(flag) => DocumentFieldValue::YesNo { value: *flag },
+            _ => DocumentFieldValue::Blank,
+        },
+        FieldKind::Attachment => DocumentFieldValue::Blank,
+    }
 }
 
 fn effect_event(effect: &ProducedEffect) -> Event {
