@@ -2,10 +2,10 @@ import {
     IconClock,
     IconClose,
     IconPlus,
-    SofaIcon,
     SofaIconButton,
 } from "@sofacoding/sofa-ui";
 import { useI18n } from "../../i18n";
+import { Mascot, type MascotProps } from "../../mascot";
 import { IconChat, IconChevronsUpDown } from "../shell/icons";
 
 export type AssistantHeaderProps = {
@@ -13,6 +13,7 @@ export type AssistantHeaderProps = {
     onToggleHistory: () => void;
     onNew: () => void;
     onClose?: () => void;
+    mascot?: MascotProps;
 };
 
 export function AssistantHeader({
@@ -20,11 +21,20 @@ export function AssistantHeader({
     onToggleHistory,
     onNew,
     onClose,
+    mascot,
 }: AssistantHeaderProps) {
     const { translate: t } = useI18n();
 
     return (
         <header className="poph-assistant__header">
+            <Mascot
+                {...mascot}
+                {...(mascot?.active === false ? { label: undefined } : {})}
+                size={40}
+                playful
+                area=".poph-assistant"
+                className="poph-assistant__mascot"
+            />
             <button
                 type="button"
                 className="poph-assistant__selector"
@@ -32,16 +42,6 @@ export function AssistantHeader({
                 aria-label={t("assistant.historyTitle")}
                 onClick={onToggleHistory}
             >
-                <span className="poph-assistant__avatar" aria-hidden="true">
-                    <SofaIcon size={18}>
-                        <path d="M12 8V4H8" />
-                        <rect width="16" height="12" x="4" y="8" rx="2" />
-                        <path d="M2 14h2" />
-                        <path d="M20 14h2" />
-                        <path d="M15 13v2" />
-                        <path d="M9 13v2" />
-                    </SofaIcon>
-                </span>
                 <span className="poph-assistant__identity">
                     <span className="poph-assistant__name">{t("assistant.headerTitle")}</span>
                     <span className="poph-assistant__subtitle">

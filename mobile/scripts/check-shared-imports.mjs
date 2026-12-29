@@ -46,6 +46,7 @@ const ALLOWED = new Set([
     "console/src/media/audioSession.ts",
     "console/src/media/transcriptState.ts",
     "console/src/hooks/useAvatarSource.ts",
+    "console/src/mascot/geometry.ts",
     "console/src/session/access.ts",
     "console/src/session/human.ts",
     "console/src/session/loginMode.ts",

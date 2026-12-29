@@ -68,3 +68,4 @@ export {
     IconXCircle,
 } from "./icons";
 export type { IconComponent, IconProps } from "./icons";
+export { MascotIcon, type MascotIconProps } from "./MascotIcon";

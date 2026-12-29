@@ -2,7 +2,7 @@ import { useContext, type ReactNode } from "react";
 import { Pressable, useWindowDimensions, View } from "react-native";
 import { SafeAreaInsetsContext, type EdgeInsets } from "react-native-safe-area-context";
 import { useI18n } from "../i18n";
-import { IconAddressBook, IconBot, IconMessage, IconUser, IconUsers } from "../icons";
+import { IconAddressBook, IconMessage, IconUser, IconUsers, MascotIcon } from "../icons";
 import { radii, spacing, useTheme } from "../theme";
 import { AppText, Badge } from "../ui";
 import type { ShellTabId } from "./routes";
@@ -108,7 +108,13 @@ export function ShellTabBar({
     tabs.push({
         id: "bot",
         label: labels.bot,
-        icon: <IconBot size={20} color={active === "bot" ? tokens.pophAccentInk : tokens.popTextMuted} />,
+        icon: (
+            <MascotIcon
+                size={22}
+                color={active === "bot" ? tokens.pophAccentInk : tokens.popTextMuted}
+                faceColor={tokens.popSurfacePanel}
+            />
+        ),
         badge: 0,
     });
     if (showAccount) {

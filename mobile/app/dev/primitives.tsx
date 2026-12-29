@@ -1,6 +1,6 @@
 import { useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Image, View } from "react-native";
+import { View } from "react-native";
 import { ThemeProvider, useTheme } from "../../src/theme";
 import {
     IconAlertTriangle,
@@ -33,25 +33,7 @@ import {
     Toast,
     UnderlineTabs,
 } from "../../src/ui";
-
-function resolveAssetUri(value: unknown): string {
-    if (typeof value === "string") return value;
-    if (value !== null && typeof value === "object" && "uri" in value) {
-        const uri = (value as { uri?: unknown }).uri;
-        return typeof uri === "string" ? uri : "";
-    }
-    if (typeof value === "number") {
-        const resolver = (Image as unknown as {
-            resolveAssetSource?: (id: number) => { uri?: string } | null;
-        }).resolveAssetSource;
-        const resolved = resolver?.(value);
-        return resolved?.uri ?? "";
-    }
-    return "";
-}
-
-const avatarAsset: unknown = require("../../assets/popbot-avatar.png");
-const avatarUri = resolveAssetUri(avatarAsset);
+import { BotAvatar } from "../../src/features/bot/thread/BotAvatar";
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
     const { spacing, tokens } = useTheme();
@@ -256,11 +238,7 @@ function PrimitivesGallery() {
                     <Avatar name="Maria Silva" size={32} />
                     <Avatar name="Ana Souza" size={36} ringColor={tokens.popIdentityAgents} />
                     <Avatar name="Pedro Lima" size={48} status="active" />
-                    <Avatar
-                        name="Harness Bot"
-                        size={40}
-                        imageSource={avatarUri === "" ? undefined : { uri: avatarUri }}
-                    />
+                    <BotAvatar size={40} testID="dev-bot-avatar" />
                     <DepartmentSeal id="d" name="Reception" size={24} />
                     <DepartmentSeal id="a" name="Sales" size={24} />
                     <DepartmentSeal id="b" name="Finance" size={24} />

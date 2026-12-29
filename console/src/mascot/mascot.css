@@ -1,0 +1,180 @@
+.mascot {
+    --mascot-main: #c3ccd2;
+    --mascot-shade: #84909a;
+    --mascot-paper: #eef1f4;
+    --mascot-dark: #2f363c;
+    --mascot-glass: #c3ccd2;
+    --mascot-good: #5cbd90;
+    --mascot-warm: #ea8573;
+    --mascot-sky: #82b9df;
+    --mascot-tan: #cfae86;
+    display: inline-flex;
+    flex: none;
+    line-height: 0;
+    contain: layout style;
+}
+
+[data-theme="light"] .mascot {
+    --mascot-main: #5d6871;
+    --mascot-shade: #3a4148;
+    --mascot-paper: #fbfcfd;
+    --mascot-dark: #23282d;
+    --mascot-glass: #98a4ae;
+    --mascot-good: #2f9569;
+    --mascot-warm: #d4624f;
+    --mascot-sky: #4a8dbd;
+    --mascot-tan: #a9834f;
+}
+
+.mascot-seat {
+    display: block;
+    width: var(--mascot-size);
+    height: var(--mascot-size);
+    contain: size layout style;
+    position: relative;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.mascot-stage {
+    position: absolute;
+    pointer-events: none;
+}
+
+.mascot-stage[hidden] {
+    display: none;
+}
+
+.mascot svg {
+    display: block;
+    overflow: visible;
+}
+
+.mascot-ground {
+    fill: #0c0e10;
+}
+
+.mascot-main {
+    fill: var(--mascot-main);
+}
+
+.mascot-shade {
+    fill: var(--mascot-shade);
+}
+
+.mascot-paper {
+    fill: var(--mascot-paper);
+}
+
+.mascot-glass {
+    fill: var(--mascot-glass);
+}
+
+.mascot-dark {
+    fill: var(--mascot-dark);
+}
+
+.mascot-line-main,
+.mascot-line-good,
+.mascot-line-sky,
+.mascot-line-warm,
+.mascot-line-paper,
+.mascot-line-ink,
+.mascot-line-ring,
+.mascot-line-shade,
+.mascot-line-dark,
+.mascot-line-lit {
+    fill: none;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.mascot-line-main {
+    stroke: var(--mascot-main);
+}
+
+.mascot-line-ring {
+    stroke: #dde3e8;
+}
+
+.mascot-line-shade {
+    stroke: var(--mascot-shade);
+}
+
+.mascot-line-dark {
+    stroke: #16120a;
+}
+
+.mascot-line-lit {
+    stroke: #ffd766;
+}
+
+[data-theme="light"] .mascot-line-lit {
+    stroke: #c98508;
+}
+
+.mascot-lit {
+    fill: #ffe08a;
+}
+
+.mascot-lens {
+    fill: #fff;
+    fill-opacity: 0.34;
+}
+
+.mascot-drop {
+    fill: #a9d3ee;
+}
+
+[data-theme="light"] .mascot-drop {
+    fill: #5d9fc9;
+}
+
+.mascot-good {
+    fill: var(--mascot-good);
+}
+
+.mascot-warm {
+    fill: var(--mascot-warm);
+}
+
+.mascot-sky {
+    fill: var(--mascot-sky);
+}
+
+.mascot-tan {
+    fill: var(--mascot-tan);
+}
+
+.mascot-ink {
+    fill: #2a3036;
+}
+
+.mascot-line-good {
+    stroke: var(--mascot-good);
+}
+
+.mascot-line-warm {
+    stroke: var(--mascot-warm);
+}
+
+.mascot-line-paper {
+    stroke: var(--mascot-paper);
+}
+
+.mascot-line-ink {
+    stroke: #2a3036;
+}
+
+.mascot-line-sky {
+    stroke: var(--mascot-sky);
+}
+
+.mascot-beam {
+    fill: #ffe7a6;
+    fill-opacity: 0.88;
+}
+
+[data-theme="light"] .mascot-beam {
+    fill: #ffd25c;
+}

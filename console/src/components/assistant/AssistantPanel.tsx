@@ -38,6 +38,7 @@ import { AssistantHeader } from "./AssistantHeader";
 import { AssistantHistory } from "./AssistantHistory";
 import { AssistantThread } from "./AssistantThread";
 import { AssistantTray } from "./AssistantTray";
+import { mascotLabelFor, useAssistantMascot } from "./mascotSignals";
 import type { AssistantActivityStep, AssistantChatMessage } from "./AssistantMessage";
 import "../../styles/assistant-panel.css";
 
@@ -52,6 +53,8 @@ const ROUTE_BY_PREFIX: ReadonlyArray<{ prefix: string; route: string }> = [
     { prefix: "equipe", route: "team" },
     { prefix: "empresa", route: "company" },
     { prefix: "ajuda", route: "help" },
+    { prefix: "flows", route: "flows" },
+    { prefix: "operacao", route: "operation" },
 ];
 
 export function routeIdForPath(pathname: string): string {
@@ -171,6 +174,18 @@ function AssistantPanelView({
     const [activityOpenId, setActivityOpenId] = useState<string | null>(null);
     const [reauth, setReauth] = useState<ReauthState>(EMPTY_REAUTH);
 
+    const awaitingApproval = tray.some((item) => item.state === "pending");
+    const mascot = useAssistantMascot({
+        disabled,
+        streaming,
+        busy: busy || reauth.busy,
+        awaitingApproval: awaitingApproval || reauth.open,
+        risky: tray.some((item) => item.state === "pending" && item.destructive),
+        draft,
+        routeId,
+    });
+    const { wrote, acted, react } = mascot;
+
     const activeIdRef = useRef<string | null>(null);
     const turnRef = useRef<string | null>(null);
     const abortRef = useRef<AbortController | null>(null);
@@ -195,6 +210,10 @@ function AssistantPanelView({
     useEffect(() => {
         activeIdRef.current = activeId;
     }, [activeId]);
+
+    useEffect(() => {
+        if (error !== null) react("error");
+    }, [error, react]);
 
     useEffect(() => {
         if (!loading && !disabled) lastThreadByOrg.set(orgId, activeId);
@@ -349,6 +368,7 @@ function AssistantPanelView({
             turnId: string | null,
         ) => {
             const read = actions.map(readActionOf).find((action) => action !== undefined);
+            acted(read === undefined ? "using" : "reading");
             if (read !== undefined) {
                 const current = { route: routeId, level, scope: scope };
                 const answer =
@@ -424,7 +444,7 @@ function AssistantPanelView({
                 }
             }
         },
-        [level, onNavigate, orgId, patchMessage, pauseController, registry, routeId, scope, t],
+        [acted, level, onNavigate, orgId, patchMessage, pauseController, registry, routeId, scope, t],
     );
 
     const handleEvent = useCallback(
@@ -434,6 +454,7 @@ function AssistantPanelView({
                     turnRef.current = event.turnId;
                     break;
                 case "message.text":
+                    wrote();
                     patchMessage(threadId, messageId, (message) => ({
                         ...message,
                         text: `${message.text}${event.delta}`,
@@ -450,6 +471,7 @@ function AssistantPanelView({
                     break;
                 case "tray.update":
                     setTray(event.items);
+                    if (event.items.some((item) => item.state === "refused")) react("declined");
                     setSelected(
                         new Set(
                             event.items
@@ -467,6 +489,7 @@ function AssistantPanelView({
                     setStreaming(false);
                     streamingRef.current = false;
                     turnRef.current = null;
+                    react("done");
                     break;
                 case "error":
                     setError(event.message === "" ? t("assistant.error") : event.message);
@@ -477,7 +500,7 @@ function AssistantPanelView({
                     break;
             }
         },
-        [patchMessage, runUiRequest, t],
+        [patchMessage, react, runUiRequest, t, wrote],
     );
 
     const send = useCallback(
@@ -592,6 +615,8 @@ function AssistantPanelView({
                             .map((item) => item.id),
                     ),
                 );
+                if (result.stale > 0) react("error");
+                else if (result.applied > 0) react("done", result.applied);
                 if (result.applied > 0) {
                     appendMessages(threadId, [
                         {
@@ -629,7 +654,7 @@ function AssistantPanelView({
                 setBusy(false);
             }
         },
-        [appendMessages, orgId, t],
+        [appendMessages, orgId, react, t],
     );
 
     const reauthenticate = useCallback(
@@ -674,14 +699,18 @@ function AssistantPanelView({
 
     const activeMessages = activeId === null ? [] : (messages[activeId] ?? []);
 
-    const toggleSelected = useCallback((id: string) => {
-        setSelected((previous) => {
-            const next = new Set(previous);
-            if (next.has(id)) next.delete(id);
-            else next.add(id);
-            return next;
-        });
-    }, []);
+    const toggleSelected = useCallback(
+        (id: string) => {
+            if (selected.has(id)) react("declined");
+            setSelected((previous) => {
+                const next = new Set(previous);
+                if (next.has(id)) next.delete(id);
+                else next.add(id);
+                return next;
+            });
+        },
+        [react, selected],
+    );
 
     const toggleAll = useCallback(
         (checked: boolean) => {
@@ -698,6 +727,15 @@ function AssistantPanelView({
         [tray],
     );
 
+    const mascotLabel = mascotLabelFor(mascot.state);
+    const mascotProps = {
+        state: mascot.state,
+        topic: mascot.topic,
+        moment: mascot.moment,
+        cues: mascot.cues,
+        label: mascotLabel === null ? undefined : t(mascotLabel),
+    };
+
     return (
         <div className={`poph-assistant poph-assistant--${variant}`}>
             <AssistantHeader
@@ -705,6 +743,7 @@ function AssistantPanelView({
                 onToggleHistory={() => setHistoryOpen((value) => !value)}
                 onNew={startNew}
                 onClose={onClose}
+                mascot={{ ...mascotProps, active: historyOpen || activeMessages.length > 0 }}
             />
 
             {historyOpen ? (
@@ -718,6 +757,7 @@ function AssistantPanelView({
                 <>
                     <AssistantThread
                         messages={activeMessages}
+                        mascot={mascotProps}
                         activityOpenId={activityOpenId}
                         onToggleActivity={(id) =>
                             setActivityOpenId((current) => (current === id ? null : id))

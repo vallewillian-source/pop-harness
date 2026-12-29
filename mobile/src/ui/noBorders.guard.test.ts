@@ -43,7 +43,6 @@ const COLOR_PROPERTIES = new Set([
 
 const ALLOWED_BORDERS: Readonly<Record<string, number>> = {
     "src/ui/Avatar.tsx": 2,
-    "src/features/bot/thread/BotAvatar.tsx": 1,
     "src/ui/UnderlineTabs.tsx": 1,
     "src/features/inbox/ScopeTabs.tsx": 1,
     "src/shell/OrgShell.tsx": 1,

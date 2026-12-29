@@ -61,13 +61,13 @@ import {
     IconXCircle,
     type SofaIconProps,
 } from "@sofacoding/sofa-ui";
+import { MascotIcon } from "../../mascot/MascotIcon";
 import { departmentInitial, departmentTone } from "../departments/DepartmentAvatar";
 import type { TranslationKey } from "../../i18n/catalog";
 import type { UiConfig, UiModuleConfig } from "../../ui/config";
 import {
     IconAddressBook,
     IconBookOpen,
-    IconBotOutline,
     IconChat,
     IconGlobe,
     IconHome,
@@ -315,7 +315,7 @@ export const SHELL_NAV: readonly ShellNavItem[] = [
     {
         id: "assistant",
         labelKey: "shell.navAssistant",
-        icon: IconBotOutline,
+        icon: MascotIcon,
         route: (orgId) => shellRoute("assistant", orgId),
         section: 4,
         toggle: "assistant",
