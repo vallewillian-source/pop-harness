@@ -71,6 +71,27 @@ uses `soft`; the names are in `ease.ts`.
 linear gradients and dashes. It has no clip path, mask, text, `use` or `pathLength`: an object that needs
 one is drawn in another way.
 
+## Tools of the server
+
+The assistant stream reports the tools the server runs (`tool.start` and `tool.end`, in
+[`docs/reference/assistant.md`](../../../docs/reference/assistant.md), section 4.2). The panel hands them to
+`mascotSignals.ts`:
+
+| Category | State | Why |
+|---|---|---|
+| `query`, `knowledge`, `products` | `searching` | The server is looking something up |
+| `cart`, `files`, `flow`, `transfer`, `http`, `other` and any unknown one | `thinking` | No clip says it truly: the `using` clips are about the screen |
+
+- A search stays on for `TOOL_MS` (2.6 s) counted from its start, because the object takes about 1.3 s to arrive
+  and begin to work. When the previous swap was too recent the director holds the clip for up to a second, and
+  the search still gets about 1.6 s.
+- After its end it waits `TOOL_GAP_MS` for the next tool of the same batch. From the second search of an answer
+  on it waits `TOOL_RUN_MS`, so that a chain of quick searches reads as one.
+- Only the mascot waits. Text, a screen action, an error or a refusal ends the wait at once.
+- The end of the answer, an error, the stop button, another conversation and a lost connection clear the tool. One
+  that never ends is dropped after `TOOL_LIMIT_MS`.
+- A tool that ends as `failed` or `timeout` is not an error of the answer, so the mascot does not show one.
+
 ## Frequency
 
 `picker.ts` draws by weight, avoids the latest clips and sets aside novelties. `seen.ts` keeps in the browser what

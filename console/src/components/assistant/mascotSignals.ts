@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { AssistantToolEvent } from "../../api/assistant";
 import type { TranslationKey } from "../../i18n/catalog";
 import type { Cue, MascotMoment, MascotState, MascotTopic } from "../../mascot";
 
@@ -19,6 +20,10 @@ export type AssistantSignals = {
 export const TYPING_MS = 2600;
 export const WRITING_MS = 1800;
 export const ACTIVITY_MS = 1600;
+export const TOOL_MS = 2600;
+export const TOOL_GAP_MS = 600;
+export const TOOL_RUN_MS = 4000;
+export const TOOL_LIMIT_MS = 60000;
 export const ERASED_MS = 300;
 export const LONG_DRAFT = 280;
 export const ERASED_DRAFT = 12;
@@ -29,13 +34,15 @@ export function mascotStateFor(signals: AssistantSignals): MascotState {
     if (signals.disabled) return "asleep";
     if (signals.busy) return "using";
     if (signals.streaming) {
-        if (signals.searching) return "searching";
         if (signals.activity !== null) return signals.activity;
-        return signals.writing ? "writing" : "thinking";
+        if (signals.writing) return "writing";
+        return signals.searching ? "searching" : "thinking";
     }
     if (signals.typing) return "listening";
     return signals.awaitingApproval ? "approval" : "idle";
 }
+
+const SEARCHES: ReadonlySet<string> = new Set(["query", "knowledge", "products"]);
 
 const TOPIC_BY_ROUTE: Readonly<Record<string, MascotTopic>> = {
     agents: "settings",
@@ -112,6 +119,68 @@ function usePulse(span: number): [boolean, () => void, () => void] {
     return [on, beat, drop];
 }
 
+type ToolSignal = {
+    searching: boolean;
+    start: (id: string) => void;
+    end: (id: string) => void;
+    release: () => void;
+    clear: () => void;
+};
+
+function useToolSignal(): ToolSignal {
+    const [searching, setSearching] = useState(false);
+    const timer = useRef<number | null>(null);
+    const open = useRef<string | null>(null);
+    const begun = useRef(0);
+    const runs = useRef(0);
+    const drop = useCallback(() => {
+        if (timer.current !== null) window.clearTimeout(timer.current);
+        timer.current = null;
+        open.current = null;
+        setSearching(false);
+    }, []);
+    const dropAfter = useCallback(
+        (ms: number) => {
+            if (timer.current !== null) window.clearTimeout(timer.current);
+            timer.current = window.setTimeout(drop, ms);
+        },
+        [drop],
+    );
+    const start = useCallback(
+        (id: string) => {
+            open.current = id;
+            begun.current = performance.now();
+            runs.current += 1;
+            setSearching(true);
+            dropAfter(TOOL_LIMIT_MS);
+        },
+        [dropAfter],
+    );
+    const end = useCallback(
+        (id: string) => {
+            if (open.current !== id) return;
+            open.current = null;
+            const left = TOOL_MS - (performance.now() - begun.current);
+            dropAfter(Math.max(left, runs.current > 1 ? TOOL_RUN_MS : TOOL_GAP_MS));
+        },
+        [dropAfter],
+    );
+    const release = useCallback(() => {
+        if (timer.current !== null && open.current === null) drop();
+    }, [drop]);
+    const clear = useCallback(() => {
+        runs.current = 0;
+        drop();
+    }, [drop]);
+    useEffect(
+        () => () => {
+            if (timer.current !== null) window.clearTimeout(timer.current);
+        },
+        [],
+    );
+    return { searching, start, end, release, clear };
+}
+
 export type AssistantMascotInput = {
     disabled: boolean;
     streaming: boolean;
@@ -120,7 +189,6 @@ export type AssistantMascotInput = {
     risky?: boolean;
     draft: string;
     routeId: string;
-    tool?: string | null;
 };
 
 export type AssistantMascot = {
@@ -129,16 +197,19 @@ export type AssistantMascot = {
     moment: MascotMoment | null;
     cues: readonly Cue[];
     wrote: () => void;
+    tool: (event: AssistantToolEvent) => void;
+    clearTools: () => void;
     acted: (activity: AssistantActivity) => void;
     react: (state: "done" | "error" | "declined", applied?: number) => void;
 };
 
 export function useAssistantMascot(input: AssistantMascotInput): AssistantMascot {
-    const { disabled, streaming, busy, awaitingApproval, risky = false, draft, routeId, tool = null } = input;
+    const { disabled, streaming, busy, awaitingApproval, risky = false, draft, routeId } = input;
     const offline = useOffline();
-    const [writing, wrote, wroteEnough] = usePulse(WRITING_MS);
+    const [writing, write, wroteEnough] = usePulse(WRITING_MS);
     const [acting, act, settled] = usePulse(ACTIVITY_MS);
     const [typing, typed, sent] = usePulse(TYPING_MS);
+    const { searching, start: startTool, end: endTool, release: releaseTool, clear: clearTools } = useToolSignal();
     const [activity, setActivity] = useState<AssistantActivity>("reading");
     const [moment, setMoment] = useState<MascotMoment | null>(null);
     const drafted = useRef(draft);
@@ -173,30 +244,52 @@ export function useAssistantMascot(input: AssistantMascotInput): AssistantMascot
 
     useEffect(() => {
         if (wasOffline.current && !offline) show("online");
+        if (offline) clearTools();
         wasOffline.current = offline;
-    }, [offline, show]);
+    }, [clearTools, offline, show]);
 
     useEffect(() => {
         if (streaming) return;
         wroteEnough();
         settled();
-    }, [settled, streaming, wroteEnough]);
+        clearTools();
+    }, [clearTools, settled, streaming, wroteEnough]);
+
+    const wrote = useCallback(() => {
+        releaseTool();
+        write();
+    }, [releaseTool, write]);
+    const tool = useCallback(
+        (event: AssistantToolEvent) => {
+            if (event.type === "tool.end") {
+                endTool(event.id);
+                return;
+            }
+            if (!SEARCHES.has(event.tool)) return;
+            wroteEnough();
+            settled();
+            startTool(event.id);
+        },
+        [endTool, settled, startTool, wroteEnough],
+    );
 
     const acted = useCallback(
         (next: AssistantActivity) => {
+            releaseTool();
             setActivity(next);
             act();
         },
-        [act],
+        [act, releaseTool],
     );
     const react = useCallback(
         (state: "done" | "error" | "declined", count = 0) => {
+            releaseTool();
             applied.current += count;
             const spree = applied.current >= SPREE;
             if (spree) applied.current = 0;
             show(state, spree ? "spree" : undefined);
         },
-        [show],
+        [releaseTool, show],
     );
     const state = mascotStateFor({
         offline,
@@ -204,7 +297,7 @@ export function useAssistantMascot(input: AssistantMascotInput): AssistantMascot
         streaming,
         writing,
         activity: acting ? activity : null,
-        searching: tool !== null,
+        searching,
         busy,
         awaitingApproval,
         typing,
@@ -213,7 +306,7 @@ export function useAssistantMascot(input: AssistantMascotInput): AssistantMascot
     const long = draft.length >= LONG_DRAFT;
     const cues = useMemo<readonly Cue[]>(() => [...(long ? (["long"] as const) : []), ...(risky ? (["risk"] as const) : [])], [long, risky]);
     return useMemo(
-        () => ({ state, topic, moment, cues, wrote, acted, react }),
-        [acted, cues, moment, react, state, topic, wrote],
+        () => ({ state, topic, moment, cues, wrote, tool, clearTools, acted, react }),
+        [acted, clearTools, cues, moment, react, state, tool, topic, wrote],
     );
 }

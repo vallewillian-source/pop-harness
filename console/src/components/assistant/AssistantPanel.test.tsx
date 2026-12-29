@@ -593,33 +593,88 @@ describe("AssistantPanel", () => {
         expect(onPromptConsumed).toHaveBeenCalledTimes(1);
     });
 
-    it("ignores tool.start and tool.end events it does not know", async () => {
-        const server = baseServer();
-        installStream(server, [
-            frame("message.start", {
-                thread_id: THREAD.id,
-                turn_id: "turn_tools",
-                message_id: "msg_tools",
-            }),
-            frame("tool.start", { id: "tool-1", tool: "query" }),
-            frame("message.text", { delta: "Looking that up." }),
-            frame("tool.end", { id: "tool-1", tool: "query", state: "ok" }),
-            frame("message.end", {
-                turn_id: "turn_tools",
-                state: "done",
-                reason: null,
-                resources: [],
-            }),
-        ]);
-        renderPanel(server);
-        await sendMessage("Look it up");
+    describe("server tools", () => {
+        const searching = () => screen.queryByRole("img", { name: "Searching" });
+        const thinking = () => screen.queryByRole("img", { name: "Thinking" });
+        const started = frame("message.start", { thread_id: THREAD.id, turn_id: "turn_tools", message_id: "msg_tools" });
+        const ended = frame("message.end", { turn_id: "turn_tools", state: "done", reason: null, resources: [] });
+        const toolStart = frame("tool.start", { id: "tool-1", tool: "query" });
+        const toolEnd = (state = "ok") => frame("tool.end", { id: "tool-1", tool: "query", state });
 
-        expect(await screen.findByText("Looking that up.")).toBeInTheDocument();
-        await waitFor(() =>
-            expect(
-                server.callsFor("POST", `/assistant/threads/${THREAD.id}/messages`),
-            ).toHaveLength(1),
-        );
+        async function talk() {
+            const encoder = new TextEncoder();
+            let line!: ReadableStreamDefaultController<Uint8Array>;
+            const server = baseServer()
+                .respond("POST", `/assistant/threads/${THREAD.id}/messages`, () => ({
+                    status: 200,
+                    headers: { "content-type": "text/event-stream" },
+                    stream: new ReadableStream<Uint8Array>({
+                        start(controller) {
+                            line = controller;
+                        },
+                    }),
+                }))
+                .respond("POST", "/cancel", { status: 200, body: {} });
+            renderPanel(server);
+            await sendMessage("Look it up");
+            await waitFor(() => expect(line).toBeDefined());
+            const push = (...frames: string[]) => line.enqueue(encoder.encode(frames.join("")));
+            push(started);
+            return { push, close: () => line.close(), fail: () => line.error(new TypeError("network error")) };
+        }
+
+        it("searches between tool.start and tool.end and never delays the answer", async () => {
+            const { push } = await talk();
+            await waitFor(() => expect(thinking()).toBeInTheDocument());
+            push(toolStart);
+            await waitFor(() => expect(searching()).toBeInTheDocument());
+            push(toolEnd(), frame("message.text", { delta: "Two conversations." }));
+            expect(await screen.findByText("Two conversations.")).toBeInTheDocument();
+            expect(searching()).toBeNull();
+            expect(screen.getByRole("img", { name: "Writing the reply" })).toBeInTheDocument();
+            push(ended);
+            await waitFor(() => expect(screen.getByRole("button", { name: "Send" })).toBeInTheDocument());
+        });
+
+        it("still shows a search that started and ended in the same chunk", async () => {
+            const { push } = await talk();
+            push(toolStart, toolEnd());
+            await waitFor(() => expect(searching()).toBeInTheDocument());
+        });
+
+        it.each(["failed", "timeout"])("does not report a tool that ends as %s as an error", async (state) => {
+            const { push } = await talk();
+            push(toolStart, toolEnd(state));
+            await waitFor(() => expect(searching()).toBeInTheDocument());
+            expect(screen.queryByRole("alert")).toBeNull();
+            push(frame("message.text", { delta: "I could not look it up." }), ended);
+            expect(await screen.findByText("I could not look it up.")).toBeInTheDocument();
+            expect(screen.queryByRole("alert")).toBeNull();
+        });
+
+        it.each([
+            ["message.end", (line: Awaited<ReturnType<typeof talk>>) => line.push(ended)],
+            ["error", (line: Awaited<ReturnType<typeof talk>>) => line.push(frame("error", { code: "failed", message: "Broken" }))],
+            ["the end of the stream", (line: Awaited<ReturnType<typeof talk>>) => line.close()],
+            ["a dropped connection", (line: Awaited<ReturnType<typeof talk>>) => line.fail()],
+            ["the stop button", () => fireEvent.keyDown(window, { key: "Escape" })],
+            ["a new conversation", () => fireEvent.click(screen.getByRole("button", { name: "New conversation" }))],
+        ])("stops searching on %s", async (_, finish) => {
+            const line = await talk();
+            line.push(toolStart);
+            await waitFor(() => expect(searching()).toBeInTheDocument());
+            finish(line);
+            await waitFor(() => expect(searching()).toBeNull());
+        });
+
+        it("ignores the tools of a conversation the person left", async () => {
+            const { push } = await talk();
+            await waitFor(() => expect(thinking()).toBeInTheDocument());
+            fireEvent.click(screen.getByRole("button", { name: "New conversation" }));
+            push(toolStart, frame("tray.update", { thread_id: THREAD.id, items: [trayItem()] }));
+            expect(await screen.findByText(/1 change/i)).toBeInTheDocument();
+            expect(searching()).toBeNull();
+        });
     });
 
     it("sends a second pending prompt under a new id", async () => {

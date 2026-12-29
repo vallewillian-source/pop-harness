@@ -1,11 +1,17 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AssistantToolEvent } from "../../api/assistant";
+import { SWAP_HOLD_MS } from "../../mascot/director";
 import { routeIdForPath } from "./AssistantPanel";
 import {
     ACTIVITY_MS,
     ERASED_MS,
     LONG_DRAFT,
     SPREE,
+    TOOL_GAP_MS,
+    TOOL_LIMIT_MS,
+    TOOL_MS,
+    TOOL_RUN_MS,
     TYPING_MS,
     WRITING_MS,
     mascotLabelFor,
@@ -53,6 +59,15 @@ describe("mascotStateFor", () => {
         [{ offline: true, streaming: true }, "offline"],
     ] as const)("%o shows %s", (change, state) => {
         expect(mascotStateFor({ ...QUIET, ...change })).toBe(state);
+    });
+
+    it("lets arriving text and screen actions show over a search", () => {
+        const searching = { ...QUIET, streaming: true, searching: true };
+        expect(mascotStateFor(searching)).toBe("searching");
+        expect(mascotStateFor({ ...searching, writing: true })).toBe("writing");
+        expect(mascotStateFor({ ...searching, activity: "using" })).toBe("using");
+        expect(mascotStateFor({ ...searching, busy: true })).toBe("using");
+        expect(mascotStateFor({ ...searching, streaming: false, awaitingApproval: true })).toBe("approval");
     });
 
     it("never claims a search unless a tool was named", () => {
@@ -203,11 +218,151 @@ describe("useAssistantMascot", () => {
         expect(result.current.moment?.cue).toBeUndefined();
     });
 
-    it("enters the search only through the tool entry point", () => {
-        const { result, rerender } = setup({ streaming: true });
-        expect(result.current.state).toBe("thinking");
-        rerender({ streaming: true, tool: "knowledge.search" });
-        expect(result.current.state).toBe("searching");
+    describe("tools", () => {
+        const start = (id: string, tool = "query") => ({ type: "tool.start", id, tool }) as const;
+        const end = (id: string, state = "ok", tool = "query") => ({ type: "tool.end", id, tool, state }) as const;
+        const answer = () => {
+            const view = setup({ streaming: true });
+            return {
+                ...view,
+                send: (...events: AssistantToolEvent[]) => act(() => events.forEach((event) => view.result.current.tool(event))),
+                state: () => view.result.current.state,
+            };
+        };
+
+        it.each([
+            ["query", "searching"],
+            ["knowledge", "searching"],
+            ["products", "searching"],
+            ["cart", "thinking"],
+            ["files", "thinking"],
+            ["flow", "thinking"],
+            ["transfer", "thinking"],
+            ["http", "thinking"],
+            ["other", "thinking"],
+            ["a-category-from-the-future", "thinking"],
+            ["", "thinking"],
+        ])("%s shows %s", (tool, state) => {
+            const { send, state: shown } = answer();
+            send(start("tool-1", tool));
+            expect(shown()).toBe(state);
+        });
+
+        it("lasts while the tool runs and leaves soon after its own end", () => {
+            const { send, state } = answer();
+            send(start("tool-1"));
+            pass(TOOL_MS * 4);
+            expect(state()).toBe("searching");
+            send(end("tool-9"));
+            pass(TOOL_MS * 4);
+            expect(state()).toBe("searching");
+            send(end("tool-1"));
+            pass(TOOL_GAP_MS + 10);
+            expect(state()).toBe("thinking");
+        });
+
+        it("keeps a tool of milliseconds on screen long enough to be read", () => {
+            const { send, state } = answer();
+            send(start("tool-1"), end("tool-1"));
+            pass(TOOL_MS - 20);
+            expect(state()).toBe("searching");
+            pass(40);
+            expect(state()).toBe("thinking");
+            expect(TOOL_MS - SWAP_HOLD_MS).toBeGreaterThan(1500);
+        });
+
+        it("shows a chain of short tools as one search with at most one break", () => {
+            const { send, state } = answer();
+            const seen: string[] = [];
+            for (let index = 1; index <= 6; index += 1) {
+                send(start(`tool-${index}`), end(`tool-${index}`));
+                for (let step = 0; step < 32; step += 1) {
+                    if (seen[seen.length - 1] !== state()) seen.push(state());
+                    pass(100);
+                }
+            }
+            expect(seen).toEqual(["searching", "thinking", "searching"]);
+            pass(TOOL_RUN_MS);
+            expect(state()).toBe("thinking");
+        });
+
+        it("does not blink between tools of the same batch", () => {
+            const { send, state } = answer();
+            send(start("tool-1"));
+            pass(TOOL_MS + 1000);
+            send(end("tool-1"));
+            pass(20);
+            expect(state()).toBe("searching");
+            send(start("tool-2", "cart"), end("tool-2", "ok", "cart"), start("tool-3", "products"));
+            expect(state()).toBe("searching");
+        });
+
+        it.each(["failed", "timeout", "cancelled"])("does not treat a tool that ends as %s as an error of the answer", (outcome) => {
+            const { send, state, result } = answer();
+            send(start("tool-1"));
+            pass(TOOL_MS);
+            send(end("tool-1", outcome));
+            expect(result.current.moment).toBeNull();
+            pass(TOOL_GAP_MS + 10);
+            expect(state()).toBe("thinking");
+            expect(result.current.moment).toBeNull();
+        });
+
+        it("gives way at once to text, screen actions and reactions", () => {
+            const text = answer();
+            text.send(start("tool-1"), end("tool-1"));
+            act(() => text.result.current.wrote());
+            expect(text.state()).toBe("writing");
+            pass(WRITING_MS + 10);
+            expect(text.state()).toBe("thinking");
+            const screenAction = answer();
+            screenAction.send(start("tool-1"), end("tool-1"));
+            act(() => screenAction.result.current.acted("reading"));
+            expect(screenAction.state()).toBe("reading");
+            const trouble = answer();
+            trouble.send(start("tool-1"), end("tool-1"));
+            act(() => trouble.result.current.react("error"));
+            expect(trouble.state()).toBe("thinking");
+            expect(trouble.result.current.moment?.state).toBe("error");
+        });
+
+        it("takes over from text that already stopped", () => {
+            const { send, state, result } = answer();
+            act(() => result.current.wrote());
+            expect(state()).toBe("writing");
+            send(start("tool-1"));
+            expect(state()).toBe("searching");
+        });
+
+        it("forgets an open tool when the answer ends and does not bring it to the next one", () => {
+            const { send, state, rerender } = answer();
+            send(start("tool-1"));
+            rerender({ streaming: false, awaitingApproval: true });
+            expect(state()).toBe("approval");
+            rerender({ streaming: true });
+            expect(state()).toBe("thinking");
+        });
+
+        it("forgets an open tool when asked and when the network drops", () => {
+            const { send, state, result } = answer();
+            send(start("tool-1"));
+            act(() => result.current.clearTools());
+            expect(state()).toBe("thinking");
+            const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+            send(start("tool-2"));
+            act(() => void window.dispatchEvent(new Event("offline")));
+            expect(state()).toBe("offline");
+            online.mockReturnValue(true);
+            act(() => void window.dispatchEvent(new Event("online")));
+            expect(state()).toBe("thinking");
+        });
+
+        it("gives up on a tool that never ends", () => {
+            const { send, state } = answer();
+            send(start("tool-1"));
+            pass(TOOL_LIMIT_MS + 10);
+            expect(state()).toBe("thinking");
+        });
     });
 });
 

@@ -184,7 +184,7 @@ function AssistantPanelView({
         draft,
         routeId,
     });
-    const { wrote, acted, react } = mascot;
+    const { wrote, tool: usedTool, clearTools, acted, react } = mascot;
 
     const activeIdRef = useRef<string | null>(null);
     const turnRef = useRef<string | null>(null);
@@ -326,6 +326,7 @@ function AssistantPanelView({
         streamingRef.current = false;
         turnRef.current = null;
         setStreaming(false);
+        clearTools();
         if (threadId !== null) {
             const list = messagesRef.current[threadId] ?? [];
             const pending = [...list].reverse().find((message) => message.pending === true);
@@ -346,7 +347,7 @@ function AssistantPanelView({
                 return;
             }
         }
-    }, [appendMessages, orgId, patchMessage, t]);
+    }, [appendMessages, clearTools, orgId, patchMessage, t]);
 
     useEffect(() => {
         const onKey = (event: KeyboardEvent) => {
@@ -542,6 +543,7 @@ function AssistantPanelView({
                     },
                 ]);
                 setDraft("");
+                clearTools();
                 setStreaming(true);
                 streamingRef.current = true;
                 turnRef.current = null;
@@ -551,6 +553,10 @@ function AssistantPanelView({
                     signal: controller.signal,
                     context: first || context !== undefined ? context : undefined,
                     onEvent: (event) => handleEvent(currentThread, assistantId, event),
+                    onTool: (event) => {
+                        if (controller.signal.aborted || !streamingRef.current) return;
+                        if (activeIdRef.current === currentThread) usedTool(event);
+                    },
                 });
                 return true;
             } catch (failure) {
@@ -576,6 +582,7 @@ function AssistantPanelView({
         },
         [
             appendMessages,
+            clearTools,
             disabled,
             handleEvent,
             level,
@@ -586,6 +593,7 @@ function AssistantPanelView({
             routeId,
             scope,
             t,
+            usedTool,
         ],
     );
 
@@ -678,6 +686,7 @@ function AssistantPanelView({
     );
 
     const startNew = useCallback(() => {
+        clearTools();
         setActiveId(null);
         activeIdRef.current = null;
         setTray([]);
@@ -687,15 +696,16 @@ function AssistantPanelView({
         setError(null);
         setReauth(EMPTY_REAUTH);
         setActivityOpenId(null);
-    }, []);
+    }, [clearTools]);
 
     const selectThread = useCallback((thread: AssistantThreadRecord) => {
+        clearTools();
         setActiveId(thread.id);
         activeIdRef.current = thread.id;
         setHistoryOpen(false);
         setError(null);
         setReauth(EMPTY_REAUTH);
-    }, []);
+    }, [clearTools]);
 
     const activeMessages = activeId === null ? [] : (messages[activeId] ?? []);
 
