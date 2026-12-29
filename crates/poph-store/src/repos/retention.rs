@@ -20,6 +20,7 @@ pub struct ScanRetention {
     pub reaction_pending: u64,
     pub reaction_dirty_chats: u64,
     pub reply_thumbnails: u64,
+    pub document_links: u64,
     pub conversation_ids: Vec<String>,
     pub hashes_referenciados: Vec<String>,
 }
@@ -147,6 +148,11 @@ fn scan_in_transaction(
             ],
         )? as u64;
 
+    scan.document_links = conn.execute(
+        "DELETE FROM document_links WHERE org_id = ?1 AND expires_at <= ?2",
+        params![org, now],
+    )? as u64;
+
     scan.turns = conn.execute(
         "DELETE FROM turns
           WHERE org_id = ?1
@@ -198,6 +204,19 @@ fn scan_in_transaction(
             "SELECT sha256 FROM attachments WHERE org_id = ?1 AND sha256 <> ''
              UNION
              SELECT sha256 FROM file_library WHERE org_id = ?1 AND sha256 <> ''
+             UNION
+             SELECT d.sha256 FROM flow_revision_documents d
+               JOIN flow_revisions r
+                 ON r.org_id = d.org_id AND r.id = d.revision_id
+               JOIN flows f
+                 ON f.org_id = r.org_id AND r.flow_id = f.id
+                AND r.number = f.current_revision
+              WHERE d.org_id = ?1 AND f.status = 'active' AND d.sha256 <> ''
+             UNION
+             SELECT d.sha256 FROM flow_revision_documents d
+               JOIN flow_executions e
+                 ON e.org_id = d.org_id AND e.revision_id = d.revision_id
+              WHERE d.org_id = ?1 AND d.sha256 <> '' AND e.status = 'active'
              ORDER BY 1",
         )?;
         let rows = statement.query_map(params![org], |row| row.get::<_, String>(0))?;

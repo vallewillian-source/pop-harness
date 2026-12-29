@@ -64,6 +64,10 @@ const ALWAYS_TABLES: &[Table] = &[
         key: &["id"],
     },
     Table {
+        name: "document_templates",
+        key: &["file_id"],
+    },
+    Table {
         name: "integrations",
         key: &["id"],
     },
@@ -78,6 +82,10 @@ const ALWAYS_TABLES: &[Table] = &[
     Table {
         name: "flow_revisions",
         key: &["id"],
+    },
+    Table {
+        name: "flow_revision_documents",
+        key: &["revision_id", "component_id"],
     },
     Table {
         name: "agent_flows",
@@ -2744,6 +2752,21 @@ fn origin_exists(
 }
 
 fn row_identifier(table: &str, row: &Value) -> String {
+    if table == "document_templates" {
+        return row
+            .get("file_id")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+            .unwrap_or_else(|| "(no identifier)".to_owned());
+    }
+    if table == "flow_revision_documents" {
+        let revision = row.get("revision_id").and_then(Value::as_str);
+        let component = row.get("component_id").and_then(Value::as_str);
+        return match (revision, component) {
+            (Some(revision), Some(component)) => format!("{revision}:{component}"),
+            _ => "(no identifier)".to_owned(),
+        };
+    }
     if matches!(
         table,
         "channel_contacts" | "org_contacts" | "org_contact_origins"

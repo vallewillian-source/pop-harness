@@ -28,7 +28,8 @@ poph --org <slug|id> retention show         # one org only
 | `inbox` | `processed_at` filled in and earlier than the cutoff |
 | `turns` | `state` other than `running`, finished before the cutoff, with no unsent output and no message pointing to it |
 | `conversations` | created before the cutoff and **empty**: no messages, turns, output or cart |
-| blobs in `<blobs>/<org>/` | sha256 with no live attachment or library file; abandoned `.tmp` files |
+| `document_links` | `expires_at` reached at sweep time (its own expiry, independent of the cutoff) |
+| blobs in `<blobs>/<org>/` | sha256 with no live attachment or library file and not cited by an active published revision or a running execution (see below); abandoned `.tmp` files |
 
 A conversation is only removed after the cutoff has deleted its messages. A conversation created before the
 cutoff that has a recent message stays in full.
@@ -58,6 +59,14 @@ Flows and Cases (FX-34) are not removed either:
   already been removed.
 - **Flows, published revisions and agent permissions** (`flows`, `flow_revisions`, `agent_flows`): a published
   revision is immutable and only leaves with the whole flow (deletion with `force`) or with the org.
+- **Variable-document PDFs cited by a revision** (`flow_revision_documents`, migration `0047`): the frozen hash stays
+  referenced while the revision is the current revision of an active flow, or while a `flow_executions` row on that
+  revision is still active. The sweep therefore never removes the blob of a document a live flow can still send, even
+  when the expired attachment that carried a copy is deleted. Once the flow is inactive or superseded and no execution
+  is running on the revision, the hash stops being referenced and the blob is collected like any other orphan. The
+  library row and its template (`file_library`, `document_templates`) are never removed by retention, as above.
+- **Unexpired document links** (`document_links`): a link whose validity has not been reached survives the sweep,
+  whatever the cutoff; only links at or past `expires_at` are deleted.
 
 There is no retention for Cases: while the product decision does not change, a Case does not expire.
 
