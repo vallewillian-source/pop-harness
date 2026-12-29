@@ -651,13 +651,18 @@ async fn project_reports_flx32_for_missing_and_unknown_field_mappings() {
         .create_org("Projection Fields", "projection-fields")
         .await;
     let token = scenario.create_token(&org, "projection").await;
+    let labelled_fields = json!([
+        { "key": "name", "label": "Nome", "type": "text", "page": 1, "x": 0.1, "y": 0.1, "w": 0.4, "h": 0.03 },
+        { "key": "accept", "label": "Aceite", "type": "text", "page": 1, "x": 0.1, "y": 0.2, "w": 0.4, "h": 0.03 },
+    ])
+    .to_string();
     let document = scenario.create_document(
         &org,
         "Proposal.pdf",
         "application/pdf",
         DocumentStatus::Ready,
         None,
-        &fields(&["name", "accept"]),
+        &labelled_fields,
     );
     let project = |source: String| {
         let scenario = &scenario;
@@ -692,9 +697,7 @@ async fn project_reports_flx32_for_missing_and_unknown_field_mappings() {
     assert_eq!(unmapped["severity"], "error");
     assert_eq!(
         unmapped["message"],
-        format!(
-            "Document `{document}` has field `accept` without a mapping in component `send_proposal`."
-        )
+        "Document `Proposal.pdf` has field `Aceite` (key `accept`) without a mapping in component `send_proposal`."
     );
     assert_eq!(
         unmapped["path"],
@@ -720,9 +723,7 @@ async fn project_reports_flx32_for_missing_and_unknown_field_mappings() {
         .expect("FLX32 for unknown field");
     assert_eq!(
         ghost["message"],
-        format!(
-            "Component `send_proposal` maps field `ghost`, which document `{document}` no longer has."
-        )
+        "Component `send_proposal` maps field key `ghost`, which document `Proposal.pdf` no longer has."
     );
     assert_eq!(
         ghost["path"],
@@ -767,7 +768,7 @@ async fn project_reports_flx32_for_missing_and_unknown_field_mappings() {
                 diagnostic["code"] == "FLX32"
                     && diagnostic["message"]
                         .as_str()
-                        .is_some_and(|message| message.contains("`extra`"))
+                        .is_some_and(|message| message.contains("`Field extra` (key `extra`)"))
             })
     );
 
