@@ -195,12 +195,83 @@ pub enum TurnEvent {
     },
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolCategory {
+    Query,
+    Knowledge,
+    Products,
+    Cart,
+    Files,
+    Flow,
+    Transfer,
+    Http,
+    Other,
+}
+
+impl ToolCategory {
+    pub fn as_text(self) -> &'static str {
+        match self {
+            Self::Query => "query",
+            Self::Knowledge => "knowledge",
+            Self::Products => "products",
+            Self::Cart => "cart",
+            Self::Files => "files",
+            Self::Flow => "flow",
+            Self::Transfer => "transfer",
+            Self::Http => "http",
+            Self::Other => "other",
+        }
+    }
+
+    pub fn of_tool(name: &str) -> Self {
+        match name {
+            assistant_tools::NAME_QUERY => Self::Query,
+            crate::base_knowledge::NAME_TOOL => Self::Knowledge,
+            crate::products::NAME_TOOL => Self::Products,
+            crate::cart::NAME_ADD
+            | crate::cart::NAME_REMOVE
+            | crate::cart::NAME_SUMMARY
+            | crate::cart::NAME_CLEAN => Self::Cart,
+            crate::library::NAME_TOOL => Self::Files,
+            flow_tools::NAME_RUN_ACTION
+            | flow_tools::NAME_ABANDON
+            | flow_tools::NAME_START
+            | flow_tools::NAME_CLOSE => Self::Flow,
+            transfer::NAME_TOOL => Self::Transfer,
+            _ => Self::Other,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolState {
+    Ok,
+    Failed,
+    Timeout,
+    Cancelled,
+}
+
+impl ToolState {
+    pub fn as_text(self) -> &'static str {
+        match self {
+            Self::Ok => "ok",
+            Self::Failed => "failed",
+            Self::Timeout => "timeout",
+            Self::Cancelled => "cancelled",
+        }
+    }
+}
+
 pub trait TurnObserver: Send {
     fn event(&mut self, event: TurnEvent);
 
     fn tool_result(&mut self, _name: &str, _outcome: Outcome) {}
 
     fn ui_result(&mut self, _call_id: &str, _outcome: &client_tools::Outcome) {}
+
+    fn tool_started(&mut self, _category: ToolCategory) {}
+
+    fn tool_finished(&mut self, _category: ToolCategory, _state: ToolState) {}
 }
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -208,6 +279,37 @@ pub struct NoopObserver;
 
 impl TurnObserver for NoopObserver {
     fn event(&mut self, _event: TurnEvent) {}
+}
+
+struct ToolRun<'a> {
+    observer: &'a mut dyn TurnObserver,
+    category: ToolCategory,
+    active: bool,
+}
+
+impl<'a> ToolRun<'a> {
+    fn start(observer: &'a mut dyn TurnObserver, category: ToolCategory) -> Self {
+        observer.tool_started(category);
+        Self {
+            observer,
+            category,
+            active: true,
+        }
+    }
+
+    fn finish(mut self, state: ToolState) {
+        self.active = false;
+        self.observer.tool_finished(self.category, state);
+    }
+}
+
+impl Drop for ToolRun<'_> {
+    fn drop(&mut self) {
+        if self.active {
+            self.observer
+                .tool_finished(self.category, ToolState::Cancelled);
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -1913,6 +2015,7 @@ impl TurnEngine {
                             channel,
                             &call.arguments,
                             hot_agent.locale,
+                            observer,
                         )
                         .await;
                     reply.resources.extend(resources);
@@ -1928,7 +2031,10 @@ impl TurnEngine {
                     && round < max_rounds
                     && hot_agent.tool_enabled(&call.name)
                 {
-                    match http_calls.execute(tool, http_context, call).await {
+                    let run = ToolRun::start(observer, ToolCategory::Http);
+                    let result = http_calls.execute(tool, http_context, call).await;
+                    run.finish(http_tool_state(&result));
+                    match result {
                         Ok(text) => ToolOutcome::Executed(text),
                         Err(error) => ToolOutcome::rejected(
                             tool_error_reason(&error, hot_agent.locale),
@@ -1936,7 +2042,8 @@ impl TurnEngine {
                         ),
                     }
                 } else {
-                    self.execute_tool(target, hot_agent, usage, call).await
+                    self.execute_tool(target, hot_agent, usage, call, observer)
+                        .await
                 };
                 let duration = call_started_at.elapsed();
                 observer.tool_result(&call.name, outcome.for_record());
@@ -2779,6 +2886,7 @@ impl TurnEngine {
         channel: &str,
         arguments: &serde_json::Value,
         locale: PromptLocale,
+        observer: &mut dyn TurnObserver,
     ) -> (ToolOutcome, Vec<assistant_tools::ResourceRow>) {
         if channel != client_tools::CHANNEL_ASSISTANT {
             return (
@@ -2798,17 +2906,24 @@ impl TurnEngine {
             target.conversation,
             caller,
         );
+        let run = ToolRun::start(observer, ToolCategory::Query);
         match assistant_tools::run_with_resources(
             self.store.as_ref(),
             target.org,
             &caller,
             arguments,
         ) {
-            Ok(result) => (ToolOutcome::Executed(result.text), result.resources),
-            Err(error) => (
-                ToolOutcome::rejected(error.reason, format!("error: {error}")),
-                Vec::new(),
-            ),
+            Ok(result) => {
+                run.finish(ToolState::Ok);
+                (ToolOutcome::Executed(result.text), result.resources)
+            }
+            Err(error) => {
+                run.finish(ToolState::Failed);
+                (
+                    ToolOutcome::rejected(error.reason, format!("error: {error}")),
+                    Vec::new(),
+                )
+            }
         }
     }
 
@@ -2818,6 +2933,7 @@ impl TurnEngine {
         hot_agent: &HotAgent,
         usage: &Arc<UseTools>,
         call: &ToolCall,
+        observer: &mut dyn TurnObserver,
     ) -> ToolOutcome {
         if !hot_agent.tool_enabled(&call.name) {
             return ToolOutcome::rejected(
@@ -2845,12 +2961,19 @@ impl TurnEngine {
             locale: hot_agent.locale,
             usage: Arc::clone(usage),
         };
+        let run = ToolRun::start(observer, ToolCategory::of_tool(&call.name));
         match tool.run(context, call.arguments.clone()).await {
-            Ok(text) => ToolOutcome::Executed(text),
-            Err(error) => ToolOutcome::rejected(
-                tool_error_reason(&error, hot_agent.locale),
-                format!("error: {error}"),
-            ),
+            Ok(text) => {
+                run.finish(ToolState::Ok);
+                ToolOutcome::Executed(text)
+            }
+            Err(error) => {
+                run.finish(ToolState::Failed);
+                ToolOutcome::rejected(
+                    tool_error_reason(&error, hot_agent.locale),
+                    format!("error: {error}"),
+                )
+            }
         }
     }
 
@@ -3901,6 +4024,14 @@ impl ToolOutcome {
     }
 }
 
+fn http_tool_state(result: &Result<String, String>) -> ToolState {
+    match result {
+        Ok(_) => ToolState::Ok,
+        Err(error) if error.starts_with(http_tools::TIMEOUT_ERROR) => ToolState::Timeout,
+        Err(_) => ToolState::Failed,
+    }
+}
+
 pub(crate) fn tool_error_reason(error: &str, locale: PromptLocale) -> &'static str {
     if crate::locales::ToolsText::of(locale).is_argument_error(error) {
         REASON_ARGUMENT_INVALID
@@ -4419,5 +4550,30 @@ mod tests {
         merge_guard_record(&mut base, &guard);
         assert_eq!(base["guard_acao"][0]["ferramenta"], "start_exchange");
         assert_eq!(base["guard_redacao"]["respostas"], 1);
+    }
+
+    #[test]
+    fn tool_categories_cover_the_registered_server_tools() {
+        let cases = [
+            (assistant_tools::NAME_QUERY, ToolCategory::Query),
+            (crate::base_knowledge::NAME_TOOL, ToolCategory::Knowledge),
+            (crate::products::NAME_TOOL, ToolCategory::Products),
+            (crate::cart::NAME_ADD, ToolCategory::Cart),
+            (crate::cart::NAME_REMOVE, ToolCategory::Cart),
+            (crate::cart::NAME_SUMMARY, ToolCategory::Cart),
+            (crate::cart::NAME_CLEAN, ToolCategory::Cart),
+            (crate::library::NAME_TOOL, ToolCategory::Files),
+            (flow_tools::NAME_RUN_ACTION, ToolCategory::Flow),
+            (flow_tools::NAME_ABANDON, ToolCategory::Flow),
+            (flow_tools::NAME_START, ToolCategory::Flow),
+            (flow_tools::NAME_CLOSE, ToolCategory::Flow),
+            (transfer::NAME_TOOL, ToolCategory::Transfer),
+            ("brand_new_tool", ToolCategory::Other),
+        ];
+        for (name, expected) in cases {
+            assert_eq!(ToolCategory::of_tool(name), expected, "{name}");
+        }
+        assert_eq!(ToolCategory::Http.as_text(), "http");
+        assert_eq!(ToolState::Cancelled.as_text(), "cancelled");
     }
 }

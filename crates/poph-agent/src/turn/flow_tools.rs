@@ -19,6 +19,7 @@ use crate::locales::ToolsText;
 pub const NAME_RUN_ACTION: &str = "fluxo_executar_acao";
 pub const NAME_ABANDON: &str = "fluxo_abandonar";
 pub const NAME_START: &str = flow::NAME_TOOL_START;
+pub const NAME_CLOSE: &str = "atendimento_encerrar";
 
 pub fn is_flow_tool(name: &str) -> bool {
     matches!(name, NAME_RUN_ACTION | NAME_ABANDON | NAME_START)
@@ -66,7 +67,7 @@ fn close_parameters() -> Value {
 
 impl InternalTool for CloseService {
     fn name(&self) -> &'static str {
-        "atendimento_encerrar"
+        NAME_CLOSE
     }
     fn description(&self) -> &'static str {
         ToolsText::of(PromptLocale::En).close_service_description

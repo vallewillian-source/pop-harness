@@ -7889,7 +7889,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Turn in `text/event-stream`: `message.start`, `message.text`, `message.end` or `error` */
+            /** @description Turn in `text/event-stream`: `message.start`, `message.text`, `tool.start`, `tool.end`, `ui.request`, `tray.update`, `message.end` or `error` */
             200: {
                 headers: {
                     [name: string]: unknown;

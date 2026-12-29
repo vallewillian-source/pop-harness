@@ -91,6 +91,40 @@ describe("assistant transport on the mobile platform", () => {
         expect(fetch).not.toHaveBeenCalled();
     });
 
+    it("ignores tool events the client does not know", async () => {
+        const streamFetch = jest.fn(async () =>
+            responseWith([
+                sse("message.start", {
+                    thread_id: "t1",
+                    turn_id: "turn-tools",
+                    message_id: "m1",
+                }),
+                sse("tool.start", { id: "tool-1", tool: "query" }),
+                sse("message.text", { delta: "Looking that up." }),
+                sse("tool.end", { id: "tool-1", tool: "query", state: "ok" }),
+                sse("message.end", {
+                    turn_id: "turn-tools",
+                    state: "done",
+                    reason: null,
+                    resources: [],
+                }),
+            ]),
+        );
+        configurePlatform({
+            streamFetch: streamFetch as unknown as typeof fetch,
+            fetch: jest.fn(async () => responseWith([])) as unknown as typeof fetch,
+        });
+        const events: AssistantStreamEvent[] = [];
+        await sendMessage("org_1", "t1", "Look it up", "client-2", {
+            onEvent: (event) => events.push(event),
+        });
+        expect(events.map((event) => event.type)).toEqual([
+            "message.start",
+            "message.text",
+            "message.end",
+        ]);
+    });
+
     it("sends ui results and cancels turns through the platform fetch", async () => {
         const fetch = jest.fn(async () => new Response(null, { status: 200 }));
         configurePlatform({ fetch: fetch as unknown as typeof fetch });
