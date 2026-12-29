@@ -6,18 +6,21 @@ use poph_agent::Backoff;
 use poph_evolution::{AttachmentSource, DiskBlobs, WhatsAppEvolution};
 use poph_files::FileConfig;
 use poph_store::{FlowEffect, NewOutboxItem, Store, StoreError};
-use poph_types::{ClosedBy, EventActor, OrgId, RecordEventKind, TurnId};
+use poph_types::config::DocumentsConfig;
+use poph_types::{ClosedBy, EventActor, IntegrationId, OrgId, RecordEventKind, TurnId};
 use serde_json::Value;
 
 use crate::api::test_chat::CHANNEL_OF_TEST;
 use crate::document_delivery::{
-    self, DocumentJob, DocumentTarget, NO_FILE_CHANNEL_REASON, SendDocumentPayload,
+    self, ChannelCapability, DocumentJob, DocumentTarget, NO_FILE_CHANNEL_REASON,
+    SendDocumentPayload,
 };
 use crate::evolution::WhatsAppResolver;
 use crate::flow_metrics::FlowMetrics;
 use crate::http_effects::{
     CALENDAR_KIND, CalendarContext, HttpEffect, HttpEffectRegistry, calendar_body,
 };
+use crate::manifests::ManifestCatalog;
 use crate::state::ServerState;
 use crate::whatsapp_output::ChannelSource;
 
@@ -29,6 +32,8 @@ pub struct FlowEffectOptions {
     pub interval: Duration,
     pub missing_integration_delay: Duration,
     pub files: Option<FileConfig>,
+    pub documents: DocumentsConfig,
+    pub channel_capability: Option<ChannelCapability>,
 }
 
 impl Default for FlowEffectOptions {
@@ -40,6 +45,8 @@ impl Default for FlowEffectOptions {
             interval: Duration::from_secs(1),
             missing_integration_delay: Duration::from_secs(30),
             files: None,
+            documents: DocumentsConfig::default(),
+            channel_capability: None,
         }
     }
 }
@@ -61,6 +68,7 @@ pub struct FlowEffects {
     options: FlowEffectOptions,
     files: FileConfig,
     http_effects: Arc<HttpEffectRegistry>,
+    manifests: Option<Arc<ManifestCatalog>>,
 }
 
 enum Plan {
@@ -114,6 +122,7 @@ impl FlowEffects {
             options,
             files,
             http_effects: Arc::default(),
+            manifests: None,
         }
     }
 
@@ -129,6 +138,11 @@ impl FlowEffects {
 
     pub fn with_http_effects(mut self, registry: Arc<HttpEffectRegistry>) -> Self {
         self.http_effects = registry;
+        self
+    }
+
+    pub fn with_manifests(mut self, manifests: Arc<ManifestCatalog>) -> Self {
+        self.manifests = Some(manifests);
         self
     }
 
@@ -186,7 +200,7 @@ impl FlowEffects {
             return Ok(());
         }
 
-        let plan = self.plan(org, &effect)?;
+        let plan = self.plan(org, &effect).await?;
         match plan {
             Plan::Wait(reason) => {
                 let delay = self.missing_integration_delay();
@@ -265,7 +279,7 @@ impl FlowEffects {
         Ok(())
     }
 
-    fn plan(&self, org: OrgId, effect: &FlowEffect) -> Result<Plan, StoreError> {
+    async fn plan(&self, org: OrgId, effect: &FlowEffect) -> Result<Plan, StoreError> {
         let payload = match serde_json::from_str::<Value>(&effect.payload_json) {
             Ok(payload) => payload,
             Err(error) => {
@@ -408,14 +422,14 @@ impl FlowEffects {
                     Err(reason) => Ok(Plan::Fail(reason)),
                 }
             }
-            "send_document" => self.plan_document(org, effect, payload),
+            "send_document" => self.plan_document(org, effect, payload).await,
             other => Ok(Plan::Fail(format!(
                 "unknown effect type in the queue: `{other}`"
             ))),
         }
     }
 
-    fn plan_document(
+    async fn plan_document(
         &self,
         org: OrgId,
         effect: &FlowEffect,
@@ -465,19 +479,18 @@ impl FlowEffects {
         let target = if current.channel == CHANNEL_OF_TEST {
             DocumentTarget::Test
         } else if self.store.adapter_chat().is_adapter(org, conversation_id)? {
-            return Ok(Plan::Fail(NO_FILE_CHANNEL_REASON.to_owned()));
+            DocumentTarget::Adapter
         } else {
             let Some(integration) = current.integration_id else {
                 return Ok(Plan::Fail(NO_FILE_CHANNEL_REASON.to_owned()));
             };
-            let supported = self
-                .store
-                .channel_integration(org, integration)?
-                .is_some_and(|channel| channel.kind == "whatsapp");
-            if !supported {
+            let Some(channel) = self.store.channel_integration(org, integration)? else {
                 return Ok(Plan::Fail(NO_FILE_CHANNEL_REASON.to_owned()));
-            }
-            DocumentTarget::WhatsApp
+            };
+            let capability = self
+                .channel_capability(org, integration, &channel.kind)
+                .await;
+            DocumentTarget::Channel { capability }
         };
         if self.store.turns().in_progress(org, conversation_id)? {
             return Ok(Plan::Wait("the conversation turn is still in progress"));
@@ -516,7 +529,44 @@ impl FlowEffects {
             message,
             values: payload.values,
             target,
+            documents: self.options.documents.clone(),
         }))))
+    }
+
+    async fn channel_capability(
+        &self,
+        org: OrgId,
+        integration: IntegrationId,
+        kind: &str,
+    ) -> ChannelCapability {
+        if let Some(declared) = self.options.channel_capability.clone() {
+            return declared;
+        }
+        if let Some(manifests) = self.manifests.as_ref()
+            && let Ok(manifest) = manifests.manifest(kind).await
+        {
+            return ChannelCapability {
+                file_out: manifest.capabilities.file_out,
+                max_attachment_bytes: manifest.limits.max_attachment_bytes,
+                accepted_types: manifest.limits.accepted_types,
+            };
+        }
+        if kind == "whatsapp" {
+            let max_attachment_bytes = self
+                .resolver
+                .by_integration(org, integration)
+                .map_or(self.files.byte_limit, |channel| channel.attachment_limit);
+            return ChannelCapability {
+                file_out: true,
+                max_attachment_bytes,
+                accepted_types: vec!["application/pdf".to_owned()],
+            };
+        }
+        ChannelCapability {
+            file_out: false,
+            max_attachment_bytes: 0,
+            accepted_types: Vec::new(),
+        }
     }
 
     async fn deliver(
@@ -714,10 +764,12 @@ pub fn start(state: &ServerState) -> Option<tokio::task::JoinHandle<()>> {
             state.flow_metrics(),
             FlowEffectOptions {
                 files: Some((*state.files).clone()),
+                documents: state.config.documents.clone(),
                 ..FlowEffectOptions::default()
             },
         )
-        .with_http_effects(Arc::clone(&state.http_effects)),
+        .with_http_effects(Arc::clone(&state.http_effects))
+        .with_manifests(Arc::clone(&state.manifests)),
     );
     let interval = effects.options.interval;
     Some(tokio::spawn(async move {

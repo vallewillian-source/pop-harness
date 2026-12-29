@@ -12,18 +12,24 @@ use poph_store::{
     Direction, FlowRevisionDocument, NewChannelAttachment, NewMessage, NewOutboxItem, Origin, Role,
     Store, StoreError,
 };
+use poph_types::config::DocumentsConfig;
 use poph_types::{AgentId, ConversationId, EffectId, OrgId, PromptLocale, TurnId};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use crate::api::document_links::{generate_code, hash_code};
 use crate::document_text::format_document_values;
 use crate::flow_effects::DeliveryFailure;
 
 const EXTRACTOR_POLL: Duration = Duration::from_millis(5);
 const MAX_EXTRACTOR_OUTPUT: u64 = 4 * 1024 * 1024;
+const DOCUMENT_MIME: &str = "application/pdf";
+const MILLIS_PER_DAY: i64 = 86_400_000;
 
-pub const NO_FILE_CHANNEL_REASON: &str =
-    "the channel does not accept file delivery (no `file_out` capability)";
+pub const NO_FILE_CHANNEL_REASON: &str = "the channel does not accept file delivery (no `file_out` capability) and no public document link is available (`[documents] public_base_url`)";
+
+pub const NO_PUBLIC_BASE_REASON: &str =
+    "the document link cannot be sent: configure `[documents] public_base_url`";
 
 #[derive(Debug, Deserialize)]
 pub struct SendDocumentPayload {
@@ -35,10 +41,50 @@ pub struct SendDocumentPayload {
     pub values: BTreeMap<String, Value>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChannelCapability {
+    pub file_out: bool,
+    pub max_attachment_bytes: u64,
+    pub accepted_types: Vec<String>,
+}
+
+impl ChannelCapability {
+    pub fn accepts(&self, mime: &str) -> bool {
+        if self.accepted_types.is_empty() {
+            return true;
+        }
+        let mime = mime.trim().to_ascii_lowercase();
+        self.accepted_types.iter().any(|pattern| {
+            let pattern = pattern.trim().to_ascii_lowercase();
+            if pattern == "*" || pattern == "*/*" {
+                return true;
+            }
+            if let Some(prefix) = pattern.strip_suffix("/*") {
+                return mime
+                    .split('/')
+                    .next()
+                    .is_some_and(|kind| !prefix.is_empty() && kind == prefix);
+            }
+            pattern == mime
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DocumentTarget {
     Test,
-    WhatsApp,
+    Channel { capability: ChannelCapability },
+    Adapter,
+}
+
+impl DocumentTarget {
+    fn without_file_out(&self) -> bool {
+        match self {
+            DocumentTarget::Test => false,
+            DocumentTarget::Channel { capability } => !capability.file_out,
+            DocumentTarget::Adapter => true,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -52,6 +98,7 @@ pub struct DocumentJob {
     pub message: Option<String>,
     pub values: BTreeMap<String, Value>,
     pub target: DocumentTarget,
+    pub documents: DocumentsConfig,
 }
 
 struct PreparedDocument {
@@ -79,6 +126,16 @@ pub async fn deliver(
     files: FileConfig,
     job: DocumentJob,
 ) -> Result<(), DeliveryFailure> {
+    let link_required_before_fill = match &job.target {
+        DocumentTarget::Test => false,
+        DocumentTarget::Adapter => true,
+        DocumentTarget::Channel { capability } => {
+            !capability.file_out || !capability.accepts(DOCUMENT_MIME)
+        }
+    };
+    if link_required_before_fill && job.documents.public_base().is_none() {
+        return Err(DeliveryFailure::Permanent(missing_base_reason(&job.target)));
+    }
     let fields: Vec<Value> = serde_json::from_str(&job.frozen.fields_json).map_err(|_| {
         DeliveryFailure::Permanent(
             "the frozen fields of the revision document are invalid".to_owned(),
@@ -108,7 +165,7 @@ pub async fn deliver(
     })??;
     let attachment = NewChannelAttachment {
         name: job.frozen.name.clone(),
-        mime: "application/pdf".to_owned(),
+        mime: DOCUMENT_MIME.to_owned(),
         size_bytes: prepared.size_bytes,
         sha256: prepared.sha256.clone(),
         blob_path: prepared.blob_ref.clone(),
@@ -117,6 +174,57 @@ pub async fn deliver(
         stored_at: None,
     };
     let external_id = format!("flow-effect:{}:{}", job.effect_id, job.effect_key);
+    let link_required = match &job.target {
+        DocumentTarget::Test => false,
+        DocumentTarget::Adapter => true,
+        DocumentTarget::Channel { capability } => {
+            !capability.file_out
+                || prepared.size_bytes > capability.max_attachment_bytes
+                || !capability.accepts(DOCUMENT_MIME)
+        }
+    };
+    if link_required {
+        let Some(base) = job.documents.public_base() else {
+            return Err(DeliveryFailure::Permanent(missing_base_reason(&job.target)));
+        };
+        let code = generate_code();
+        let link = format!("{base}/d/{code}");
+        let expires_at = store.now().saturating_add(job.documents.link_ttl_ms());
+        let line = link_message(job.locale, &link, expires_at);
+        let text = match job.message.as_deref() {
+            Some(configured) if !configured.is_empty() => format!("{configured}\n{line}"),
+            _ => line,
+        };
+        let outbox = matches!(&job.target, DocumentTarget::Channel { .. });
+        let fresh = NewMessage {
+            conversation_id: job.conversation_id,
+            direction: Direction::Outbound,
+            role: Role::Assistant,
+            origin: Origin::Agent,
+            author_name: None,
+            text: text.clone(),
+            attachments_json: "[]".to_owned(),
+            external_id: Some(external_id),
+            turn_id: None,
+        };
+        let output = outbox.then(|| NewOutboxItem {
+            conversation_id: job.conversation_id,
+            turn_id: TurnId::generate(),
+            seq: 0,
+            kind: "text".to_owned(),
+            content_json: json!({ "text": text }).to_string(),
+        });
+        let code_hash = hash_code(&code);
+        store
+            .adapter_chat()
+            .record_effect_link(org, fresh, attachment, &code_hash, expires_at, output)
+            .map_err(|error| {
+                DeliveryFailure::Transient(format!(
+                    "could not record the document delivery: {error}"
+                ))
+            })?;
+        return Ok(());
+    }
     let fresh = NewMessage {
         conversation_id: job.conversation_id,
         direction: Direction::Outbound,
@@ -129,13 +237,13 @@ pub async fn deliver(
         turn_id: None,
     };
     let output = match job.target {
-        DocumentTarget::Test => None,
-        DocumentTarget::WhatsApp => {
+        DocumentTarget::Test | DocumentTarget::Adapter => None,
+        DocumentTarget::Channel { .. } => {
             let mut payload = json!({
                 "blob_ref": prepared.blob_ref,
                 "file_id": job.frozen.file_id.to_string(),
                 "name": job.frozen.name,
-                "mime": "application/pdf",
+                "mime": DOCUMENT_MIME,
                 "size_bytes": prepared.size_bytes,
                 "sha256": prepared.sha256,
             });
@@ -158,6 +266,51 @@ pub async fn deliver(
             DeliveryFailure::Transient(format!("could not record the document delivery: {error}"))
         })?;
     Ok(())
+}
+
+fn missing_base_reason(target: &DocumentTarget) -> String {
+    if target.without_file_out() {
+        NO_FILE_CHANNEL_REASON.to_owned()
+    } else {
+        NO_PUBLIC_BASE_REASON.to_owned()
+    }
+}
+
+pub fn link_message(locale: PromptLocale, link: &str, expires_at: i64) -> String {
+    let (month, day) = expiry_day_month(expires_at);
+    match locale {
+        PromptLocale::PtBr => format!(
+            "Abra se\u{75} documento: {link} (dispon\u{ed}vel at\u{e9} {day:02}/{month:02})"
+        ),
+        PromptLocale::Es => {
+            format!("Abra su documento: {link} (disponible hasta {day:02}/{month:02})")
+        }
+        PromptLocale::En => {
+            format!("Open your document: {link} (available until {month:02}/{day:02})")
+        }
+    }
+}
+
+fn expiry_day_month(expires_at: i64) -> (u32, u32) {
+    let days = expires_at.div_euclid(MILLIS_PER_DAY);
+    let shifted = days + 719_468;
+    let era = if shifted >= 0 {
+        shifted
+    } else {
+        shifted - 146_096
+    } / 146_097;
+    let day_of_era = shifted - era * 146_097;
+    let year_of_era =
+        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let shifted_month = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * shifted_month + 2) / 5 + 1;
+    let month = if shifted_month < 10 {
+        shifted_month + 3
+    } else {
+        shifted_month - 9
+    };
+    (month as u32, day as u32)
 }
 
 fn fill_document_blob(

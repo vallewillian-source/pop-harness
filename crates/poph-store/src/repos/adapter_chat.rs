@@ -1,10 +1,18 @@
-use poph_types::{AgentId, ConversationId, MessageId, OrgId, RecordId, TurnId};
+use poph_types::{
+    AgentId, ConversationId, DomainError, MessageId, OrgId, OutboxId, RecordId, TurnId,
+};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 
 use crate::Store;
 use crate::error::{StoreError, TransitionOutcome};
-use crate::model::{Direction, Origin, Role};
+use crate::model::{
+    Direction, Message, NewChannelAttachment, NewMessage, NewOutboxItem, Origin, OutboxItem, Role,
+};
+use crate::repos::boxes::{COLUMNS_OUTPUT, new_output_item, output_row};
+use crate::repos::messages::{
+    insert_channel_attachment, publishes_org_events, row as stored_message_row,
+};
 use crate::repos::org_events::{MessageEvent, publish_conversation, publish_message};
 use crate::repos::{belongs, column_id, column_u64, id_optional, require};
 
@@ -162,6 +170,10 @@ struct Fingerprint<'a> {
 
 const MESSAGE_COLUMNS: &str = "m.id, m.role, m.origin, m.author_name, m.text,
     k.external_message_id, m.created_at";
+
+const RECORD_MESSAGE_COLUMNS: &str =
+    "id, org_id, conversation_id, direction, role, text, attachments_json, external_id,
+     turn_id, created_at, origin, author_name";
 
 impl AdapterChat<'_> {
     pub fn create_or_resume(
@@ -357,6 +369,229 @@ impl AdapterChat<'_> {
         })
     }
 
+    pub fn record_effect_link(
+        &self,
+        org: OrgId,
+        fresh: NewMessage,
+        attachment: NewChannelAttachment,
+        code_hash: &str,
+        expires_at: i64,
+        output: Option<NewOutboxItem>,
+    ) -> TransitionOutcome<(Message, Option<OutboxItem>, bool)> {
+        let now = self.0.now();
+        let code_hash = validate_link_code_hash(code_hash)?;
+        if expires_at <= now {
+            return Err(StoreError::Domain(DomainError::Validation {
+                field: "expires_at",
+                reason: "must be in the future".to_owned(),
+            }));
+        }
+        let text_org = org.to_string();
+        self.0.write(move |conn| {
+            let NewMessage {
+                conversation_id,
+                direction,
+                role,
+                origin,
+                author_name,
+                text,
+                attachments_json: _,
+                external_id,
+                turn_id,
+            } = fresh;
+            let Some(external_id) = external_id
+                .map(|value| value.trim().to_owned())
+                .filter(|value| !value.is_empty())
+            else {
+                return Err(StoreError::Domain(DomainError::Validation {
+                    field: "external_id",
+                    reason: "the effect link delivery needs its identifier".to_owned(),
+                }));
+            };
+            let conversation = conversation_id.to_string();
+            let existing = conn
+                .query_row(
+                    &format!(
+                        "SELECT {RECORD_MESSAGE_COLUMNS} FROM messages
+                          WHERE org_id = ?1 AND conversation_id = ?2 AND external_id = ?3"
+                    ),
+                    params![&text_org, &conversation, &external_id],
+                    stored_message_row,
+                )
+                .optional()
+                .map_err(StoreError::from)?;
+            if let Some(message) = existing {
+                let item = conn
+                    .query_row(
+                        &format!(
+                            "SELECT {COLUMNS_OUTPUT} FROM outbox
+                              WHERE org_id = ?1 AND conversation_id = ?2 AND message_id = ?3
+                              ORDER BY created_at, id LIMIT 1"
+                        ),
+                        params![&text_org, &conversation, message.id.to_string()],
+                        output_row,
+                    )
+                    .optional()
+                    .map_err(StoreError::from)?;
+                return Ok((message, item, false));
+            }
+            let message_id = MessageId::generate();
+            let text_message = message_id.to_string();
+            conn.execute(
+                "INSERT INTO messages
+                    (id, org_id, conversation_id, direction, role, text, attachments_json,
+                     external_id, turn_id, created_at, origin, author_name)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, '[]', ?7, ?8, ?9, ?10, ?11)",
+                params![
+                    &text_message,
+                    &text_org,
+                    &conversation,
+                    direction.as_text(),
+                    role.as_text(),
+                    &text,
+                    &external_id,
+                    turn_id.map(|value| value.to_string()),
+                    now,
+                    origin.as_text(),
+                    author_name.as_deref()
+                ],
+            )
+            .map_err(StoreError::from)?;
+            let attachment_id = insert_channel_attachment(
+                conn,
+                &text_org,
+                &text_message,
+                &attachment,
+                None,
+                None,
+                now,
+            )?;
+            let attachments_json = serde_json::json!([&attachment_id]).to_string();
+            conn.execute(
+                "UPDATE messages SET attachments_json = ?2 WHERE org_id = ?1 AND id = ?3",
+                params![&text_org, &attachments_json, &text_message],
+            )
+            .map_err(StoreError::from)?;
+            conn.execute(
+                "INSERT INTO document_links
+                    (org_id, code_hash, attachment_id, created_at, expires_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![&text_org, &code_hash, &attachment_id, now, expires_at],
+            )
+            .map_err(|error| {
+                StoreError::from_write_with(
+                    "code_hash",
+                    &[
+                        ("code_hash", "code_hash"),
+                        ("attachment_id", "attachment_id"),
+                        ("expires_at", "expires_at"),
+                    ],
+                    error,
+                )
+            })?;
+            let is_adapter: bool = conn
+                .query_row(
+                    "SELECT EXISTS (
+                        SELECT 1 FROM adapter_conversations WHERE org_id = ?1 AND id = ?2
+                    )",
+                    params![&text_org, &conversation],
+                    |row| row.get(0),
+                )
+                .map_err(StoreError::from)?;
+            if is_adapter {
+                let fingerprint =
+                    message_fingerprint(&text, origin.as_text(), author_name.as_deref(), None)?;
+                conn.execute(
+                    "INSERT INTO adapter_message_keys
+                        (org_id, conversation_id, idempotency_key, message_id, fingerprint,
+                         external_message_id, created_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6)",
+                    params![
+                        &text_org,
+                        &conversation,
+                        &external_id,
+                        &text_message,
+                        fingerprint,
+                        now
+                    ],
+                )
+                .map_err(StoreError::from)?;
+            }
+            let outbox = match output {
+                Some(output) => {
+                    if output.conversation_id != conversation_id {
+                        return Err(StoreError::Internal(
+                            "the effect link message and the outbox item must belong to the same conversation"
+                                .to_owned(),
+                        ));
+                    }
+                    let output_id = OutboxId::generate();
+                    conn.execute(
+                        "INSERT INTO outbox
+                            (id, org_id, conversation_id, turn_id, seq, kind, payload_json, state,
+                             attempts, last_error, created_at, sent_at, message_id)
+                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 'pending', 0, NULL, ?8, NULL, ?9)",
+                        params![
+                            output_id.to_string(),
+                            &text_org,
+                            &conversation,
+                            output.turn_id.to_string(),
+                            i64::from(output.seq),
+                            &output.kind,
+                            &output.content_json,
+                            now,
+                            &text_message
+                        ],
+                    )
+                    .map_err(StoreError::from)?;
+                    Some(new_output_item(output_id, org, output, now))
+                }
+                None => None,
+            };
+            conn.execute(
+                "UPDATE conversations SET last_message_at = ?3, updated_at = ?3
+                  WHERE org_id = ?1 AND id = ?2",
+                params![&text_org, &conversation, now],
+            )
+            .map_err(StoreError::from)?;
+            let publish_events = publishes_org_events(conn, &text_org, &conversation)?;
+            if publish_events {
+                publish_message(
+                    conn,
+                    &text_org,
+                    MessageEvent {
+                        conversation: &conversation,
+                        message: &text_message,
+                        direction: direction.as_text(),
+                        role: role.as_text(),
+                        origin: origin.as_text(),
+                        author_id: None,
+                    },
+                    now,
+                )?;
+                publish_conversation(conn, &text_org, &conversation, now)?;
+            }
+            Ok((
+                Message {
+                    id: message_id,
+                    org_id: org,
+                    conversation_id,
+                    direction,
+                    role,
+                    origin,
+                    author_name,
+                    text,
+                    attachments_json,
+                    external_id: Some(external_id),
+                    turn_id,
+                    created_at: now,
+                },
+                outbox,
+                true,
+            ))
+        })
+    }
+
     pub fn history(
         &self,
         org: OrgId,
@@ -385,6 +620,18 @@ impl AdapterChat<'_> {
             Ok(rows.collect::<rusqlite::Result<_>>()?)
         })
     }
+}
+
+fn validate_link_code_hash(value: &str) -> TransitionOutcome<String> {
+    let clean = value.trim().to_ascii_lowercase();
+    let valid = clean.len() == 64 && clean.chars().all(|character| character.is_ascii_hexdigit());
+    if !valid {
+        return Err(StoreError::Domain(DomainError::Validation {
+            field: "code_hash",
+            reason: "must be the hexadecimal hash (64 characters)".to_owned(),
+        }));
+    }
+    Ok(clean)
 }
 
 fn load(
