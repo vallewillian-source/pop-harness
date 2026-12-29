@@ -6,6 +6,10 @@ export const LIMIT_FILE_BYTES = 16 * 1024 * 1024;
 
 export const LIMIT_CONVERSATIONS = 50;
 
+export const LATE_MESSAGE_POLL_INTERVAL_MS = 1500;
+
+export const LATE_MESSAGE_POLL_MAX_ATTEMPTS = 20;
+
 export type TestConversationStatus = "open" | "transferred" | "closed" | string;
 
 export type TestConversation = {

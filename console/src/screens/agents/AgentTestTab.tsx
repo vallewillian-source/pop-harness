@@ -11,6 +11,8 @@ import {
 } from "@sofacoding/sofa-ui";
 import { ApiError } from "../../api/client";
 import {
+    LATE_MESSAGE_POLL_INTERVAL_MS,
+    LATE_MESSAGE_POLL_MAX_ATTEMPTS,
     LIMIT_FILE_BYTES,
     createTestConversation,
     getTestHistory,
@@ -103,6 +105,37 @@ function aborted(failure: unknown): boolean {
     );
 }
 
+function wait(milliseconds: number): Promise<void> {
+    return new Promise((resolve) => {
+        setTimeout(resolve, milliseconds);
+    });
+}
+
+function messageSignature(read: TestHistory): Set<string> {
+    const signature = new Set<string>();
+    for (const message of read.messages) {
+        signature.add(`message:${message.id}`);
+        for (const attachment of message.attachments) {
+            signature.add(`attachment:${attachment.id}`);
+        }
+    }
+    return signature;
+}
+
+function hasUnseenContent(baseline: Set<string>, read: TestHistory): boolean {
+    return read.messages.some(
+        (message) =>
+            !baseline.has(`message:${message.id}`) ||
+            message.attachments.some((attachment) => !baseline.has(`attachment:${attachment.id}`)),
+    );
+}
+
+function hasUnseenAttachment(baseline: Set<string>, read: TestHistory): boolean {
+    return read.messages.some((message) =>
+        message.attachments.some((attachment) => !baseline.has(`attachment:${attachment.id}`)),
+    );
+}
+
 export function AgentTestTab() {
     const { orgId, agentId } = useAgentWorkspace();
     const { translate, locale } = useI18n();
@@ -147,6 +180,7 @@ export function AgentTestTab() {
 
     const activeRef = useRef<string | null>(null);
     const controlRef = useRef<AbortController | null>(null);
+    const latePollRef = useRef(0);
     const logRef = useRef<HTMLDivElement | null>(null);
     const previewOrder = useRef(0);
     const downloadUrls = useRef<Set<string>>(new Set());
@@ -163,26 +197,60 @@ export function AgentTestTab() {
         setNextCursor(list.next_cursor);
     }, [orgId, agentId]);
 
+    const applyHistory = useCallback((read: TestHistory) => {
+        setHistory(read);
+        setConversations((current) =>
+            current.map((item) => (item.id === read.conversation.id ? read.conversation : item)),
+        );
+    }, []);
+
     const loadHistory = useCallback(
-        async (conversationId: string) => {
+        async (conversationId: string): Promise<TestHistory | null> => {
             setHistoryLoading(true);
             setHistoryError(null);
             try {
                 const read = await getTestHistory(orgId, agentId, conversationId);
-                if (activeRef.current !== conversationId) return;
-                setHistory(read);
-                setConversations((current) =>
-                    current.map((item) =>
-                        item.id === read.conversation.id ? read.conversation : item,
-                    ),
-                );
+                if (activeRef.current !== conversationId) return null;
+                applyHistory(read);
+                return read;
             } catch (error) {
                 if (activeRef.current === conversationId) setHistoryError(failureText(error));
+                return null;
             } finally {
                 if (activeRef.current === conversationId) setHistoryLoading(false);
             }
         },
-        [orgId, agentId, translate],
+        [orgId, agentId, translate, applyHistory],
+    );
+
+    const pollLateMessages = useCallback(
+        async (conversationId: string, baseline: Set<string>) => {
+            const generation = latePollRef.current + 1;
+            latePollRef.current = generation;
+            let seen = baseline;
+            for (let attempt = 0; attempt < LATE_MESSAGE_POLL_MAX_ATTEMPTS; attempt += 1) {
+                await wait(LATE_MESSAGE_POLL_INTERVAL_MS);
+                if (latePollRef.current !== generation || activeRef.current !== conversationId) {
+                    return;
+                }
+                let fresh: TestHistory;
+                try {
+                    fresh = await getTestHistory(orgId, agentId, conversationId);
+                } catch {
+                    continue;
+                }
+                if (latePollRef.current !== generation || activeRef.current !== conversationId) {
+                    return;
+                }
+                if (!hasUnseenContent(seen, fresh)) continue;
+                const delivered = hasUnseenAttachment(seen, fresh);
+                seen = messageSignature(fresh);
+                applyHistory(fresh);
+                void updateList().catch(() => undefined);
+                if (delivered) return;
+            }
+        },
+        [orgId, agentId, applyHistory, updateList],
     );
 
     const releaseUrls = useCallback(() => {
@@ -192,6 +260,7 @@ export function AgentTestTab() {
 
     const openConversation = useCallback(
         (conversationId: string) => {
+            latePollRef.current += 1;
             controlRef.current?.abort();
             controlRef.current = null;
             activeRef.current = conversationId;
@@ -242,7 +311,13 @@ export function AgentTestTab() {
         };
     }, [orgId, agentId, openConversation]);
 
-    useEffect(() => () => releaseUrls(), [releaseUrls]);
+    useEffect(
+        () => () => {
+            latePollRef.current += 1;
+            releaseUrls();
+        },
+        [releaseUrls],
+    );
 
     useEffect(() => {
         const log = logRef.current;
@@ -377,6 +452,7 @@ export function AgentTestTab() {
     };
 
     const sendMessage = async (conversationId: string, typed: string, sent: File[]) => {
+        latePollRef.current += 1;
         setDraftError(null);
         setFileError(null);
         setNotice(null);
@@ -434,8 +510,11 @@ export function AgentTestTab() {
             }
         } finally {
             if (activeRef.current === conversationId) {
-                await loadHistory(conversationId);
+                const read = await loadHistory(conversationId);
                 void updateList().catch(() => undefined);
+                if (read !== null && activeRef.current === conversationId) {
+                    void pollLateMessages(conversationId, messageSignature(read));
+                }
             }
             if (controlRef.current === control) {
                 controlRef.current = null;
@@ -635,6 +714,25 @@ export function AgentTestTab() {
         }));
     };
 
+    const outboundFiles = (message: TestMessage): BubbleFile[] => {
+        const turn = message.turn_id ? turnsById.get(message.turn_id) : undefined;
+        const sent = agentFiles(turn);
+        const seenHashes = new Set(turnFiles(turn).map((file) => file.sha256));
+        const shaByKey = new Map(
+            message.attachments.map((attachment) => [
+                `attachment:${attachment.id}`,
+                attachment.sha256,
+            ]),
+        );
+        const attached = filesOf(message).filter((file) => {
+            const sha256 = shaByKey.get(file.key) ?? "";
+            if (sha256 !== "" && seenHashes.has(sha256)) return false;
+            if (sha256 !== "") seenHashes.add(sha256);
+            return true;
+        });
+        return [...sent, ...attached];
+    };
+
     const indicators = (item: TestTurn | undefined) => {
         if (item === undefined) return null;
         const retrieved = readTurnRetrieved(item.retrieved);
@@ -777,11 +875,7 @@ export function AgentTestTab() {
                                         <AgentBubble
                                             key={item.message.id}
                                             text={item.message.text}
-                                            files={agentFiles(
-                                                item.message.turn_id
-                                                    ? turnsById.get(item.message.turn_id)
-                                                    : undefined,
-                                            )}
+                                            files={outboundFiles(item.message)}
                                             actions={fileActions}
                                             indicators={indicators(
                                                 item.message.turn_id
