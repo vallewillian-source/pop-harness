@@ -73,9 +73,14 @@ pub struct FlowEffects {
 
 enum Plan {
     Deliver(Delivery),
-    Wait(&'static str),
+    Wait {
+        reason: &'static str,
+        delay: Duration,
+    },
     Fail(String),
 }
+
+const TURN_IN_PROGRESS: &str = "the conversation turn is still in progress";
 
 enum Delivery {
     CustomerText {
@@ -202,18 +207,17 @@ impl FlowEffects {
 
         let plan = self.plan(org, &effect).await?;
         match plan {
-            Plan::Wait(reason) => {
-                let delay = self.missing_integration_delay();
+            Plan::Wait { reason, delay } => {
                 self.store
                     .effects()
-                    .adiar(org, id, self.store.now() + delay)?;
+                    .adiar(org, id, self.store.now() + delay_ms(delay))?;
                 report.deferred += 1;
                 tracing::debug!(
                     target: "poph_server::fluxos_efeitos",
                     effect_id = %id,
                     effect_type = %effect.kind,
                     reason,
-                    delay_ms = u64::try_from(delay).unwrap_or(u64::MAX),
+                    delay_ms = u64::try_from(delay.as_millis()).unwrap_or(u64::MAX),
                     "flow effect waiting: nothing to do now"
                 );
             }
@@ -318,12 +322,16 @@ impl FlowEffects {
                     )));
                 }
                 if self.store.adapter_chat().is_adapter(org, conversation_id)? {
-                    return Ok(Plan::Wait(
-                        "the conversation is from an adapter and the delivery does not go through the outbox",
-                    ));
+                    return Ok(Plan::Wait {
+                        reason: "the conversation is from an adapter and the delivery does not go through the outbox",
+                        delay: self.options.missing_integration_delay,
+                    });
                 }
                 if self.store.turns().in_progress(org, conversation_id)? {
-                    return Ok(Plan::Wait("the conversation turn is still in progress"));
+                    return Ok(Plan::Wait {
+                        reason: TURN_IN_PROGRESS,
+                        delay: self.options.interval,
+                    });
                 }
                 Ok(Plan::Deliver(Delivery::CustomerText {
                     conversation_id,
@@ -345,17 +353,22 @@ impl FlowEffects {
                 };
                 let current = self.store.conversations().get(org, conversation_id)?;
                 let Some(integration) = current.integration_id else {
-                    return Ok(Plan::Wait(
-                        "the conversation has no WhatsApp integration (console or CLI)",
-                    ));
+                    return Ok(Plan::Wait {
+                        reason: "the conversation has no WhatsApp integration (console or CLI)",
+                        delay: self.options.missing_integration_delay,
+                    });
                 };
                 let Some(channel) = self.resolver.by_integration(org, integration) else {
-                    return Ok(Plan::Wait(
-                        "the conversation integration is not configured in this instance",
-                    ));
+                    return Ok(Plan::Wait {
+                        reason: "the conversation integration is not configured in this instance",
+                        delay: self.options.missing_integration_delay,
+                    });
                 };
                 let Some(client) = channel.client.clone() else {
-                    return Ok(Plan::Wait("the Evolution key is not in the environment"));
+                    return Ok(Plan::Wait {
+                        reason: "the Evolution key is not in the environment",
+                        delay: self.options.missing_integration_delay,
+                    });
                 };
                 let channel = Arc::new(WhatsAppEvolution::for_output(
                     client,
@@ -395,14 +408,16 @@ impl FlowEffects {
             }
             CALENDAR_KIND => {
                 let Some(endpoint) = self.http_effects.get(org, CALENDAR_KIND) else {
-                    return Ok(Plan::Wait(
-                        "the schedule has no address configured for this organization",
-                    ));
+                    return Ok(Plan::Wait {
+                        reason: "the schedule has no address configured for this organization",
+                        delay: self.options.missing_integration_delay,
+                    });
                 };
                 if !endpoint.is_authorized() {
-                    return Ok(Plan::Wait(
-                        "the schedule credential is not in the environment",
-                    ));
+                    return Ok(Plan::Wait {
+                        reason: "the schedule credential is not in the environment",
+                        delay: self.options.missing_integration_delay,
+                    });
                 }
                 let execution = self.store.executions().get(org, effect.execution_id)?;
                 let context = CalendarContext {
@@ -493,7 +508,10 @@ impl FlowEffects {
             DocumentTarget::Channel { capability }
         };
         if self.store.turns().in_progress(org, conversation_id)? {
-            return Ok(Plan::Wait("the conversation turn is still in progress"));
+            return Ok(Plan::Wait {
+                reason: TURN_IN_PROGRESS,
+                delay: self.options.interval,
+            });
         }
         let execution = self.store.executions().get(org, effect.execution_id)?;
         let frozen = match self
@@ -722,10 +740,6 @@ impl FlowEffects {
                 "could not record the effect outcome in the Case"
             );
         }
-    }
-
-    fn missing_integration_delay(&self) -> i64 {
-        delay_ms(self.options.missing_integration_delay)
     }
 }
 

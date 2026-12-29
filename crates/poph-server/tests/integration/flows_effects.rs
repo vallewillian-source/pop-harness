@@ -268,6 +268,14 @@ impl Scenario {
     }
 
     fn effects(&self) -> FlowEffects {
+        self.effects_with_delays(Duration::from_millis(10), Duration::from_millis(10))
+    }
+
+    fn effects_with_delays(
+        &self,
+        interval: Duration,
+        missing_integration_delay: Duration,
+    ) -> FlowEffects {
         FlowEffects::new(
             Arc::clone(&self.store),
             &self.channels,
@@ -279,7 +287,8 @@ impl Scenario {
                     factor: 2,
                     cap: Duration::from_millis(5),
                 },
-                missing_integration_delay: Duration::from_millis(10),
+                interval,
+                missing_integration_delay,
                 ..FlowEffectOptions::default()
             },
         )
@@ -944,7 +953,7 @@ async fn customer_message_waits_for_conversation_turn() {
         .start(scenario.org, scenario.conversation, Some(scenario.agent.id))
         .expect("opens the turn");
 
-    let effects = scenario.effects();
+    let effects = scenario.effects_with_delays(Duration::from_millis(10), Duration::from_secs(30));
     let report = effects.cycle_for_org(scenario.org).await.expect("ciclo");
     assert_eq!(report.deferred, 1);
     assert!(
