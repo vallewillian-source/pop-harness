@@ -4,10 +4,15 @@ use std::time::Duration;
 
 use poph_agent::Backoff;
 use poph_evolution::{AttachmentSource, DiskBlobs, WhatsAppEvolution};
+use poph_files::FileConfig;
 use poph_store::{FlowEffect, NewOutboxItem, Store, StoreError};
-use poph_types::{EventActor, OrgId, RecordEventKind, TurnId};
+use poph_types::{ClosedBy, EventActor, OrgId, RecordEventKind, TurnId};
 use serde_json::Value;
 
+use crate::api::test_chat::CHANNEL_OF_TEST;
+use crate::document_delivery::{
+    self, DocumentJob, DocumentTarget, NO_FILE_CHANNEL_REASON, SendDocumentPayload,
+};
 use crate::evolution::WhatsAppResolver;
 use crate::flow_metrics::FlowMetrics;
 use crate::http_effects::{
@@ -23,6 +28,7 @@ pub struct FlowEffectOptions {
     pub backoff: Backoff,
     pub interval: Duration,
     pub missing_integration_delay: Duration,
+    pub files: Option<FileConfig>,
 }
 
 impl Default for FlowEffectOptions {
@@ -33,6 +39,7 @@ impl Default for FlowEffectOptions {
             backoff: Backoff::default(),
             interval: Duration::from_secs(1),
             missing_integration_delay: Duration::from_secs(30),
+            files: None,
         }
     }
 }
@@ -52,6 +59,7 @@ pub struct FlowEffects {
     attachment_source: Arc<dyn AttachmentSource>,
     metrics: Option<Arc<FlowMetrics>>,
     options: FlowEffectOptions,
+    files: FileConfig,
     http_effects: Arc<HttpEffectRegistry>,
 }
 
@@ -81,6 +89,7 @@ enum Delivery {
         key: String,
         body: Vec<u8>,
     },
+    Document(Box<DocumentJob>),
 }
 
 impl FlowEffects {
@@ -92,13 +101,18 @@ impl FlowEffects {
         options: FlowEffectOptions,
     ) -> Self {
         let resolver = channels.into_resolver(&store);
-        let attachment_source: Arc<dyn AttachmentSource> = Arc::new(DiskBlobs::new(blob_folder));
+        let attachment_source: Arc<dyn AttachmentSource> = Arc::new(DiskBlobs::new(&blob_folder));
+        let files = options
+            .files
+            .clone()
+            .unwrap_or_else(|| FileConfig::default(&blob_folder));
         Self {
             store,
             resolver,
             attachment_source,
             metrics,
             options,
+            files,
             http_effects: Arc::default(),
         }
     }
@@ -394,10 +408,115 @@ impl FlowEffects {
                     Err(reason) => Ok(Plan::Fail(reason)),
                 }
             }
+            "send_document" => self.plan_document(org, effect, payload),
             other => Ok(Plan::Fail(format!(
                 "unknown effect type in the queue: `{other}`"
             ))),
         }
+    }
+
+    fn plan_document(
+        &self,
+        org: OrgId,
+        effect: &FlowEffect,
+        payload: Value,
+    ) -> Result<Plan, StoreError> {
+        let payload: SendDocumentPayload = match serde_json::from_value(payload) {
+            Ok(payload) => payload,
+            Err(_) => {
+                return Ok(Plan::Fail(
+                    "send_document effect with an invalid payload".to_owned(),
+                ));
+            }
+        };
+        let component = payload.component.trim();
+        if component.is_empty() {
+            return Ok(Plan::Fail(
+                "send_document effect without `component` in the payload".to_owned(),
+            ));
+        }
+        let document = payload.document.trim();
+        if document.is_empty() {
+            return Ok(Plan::Fail(
+                "send_document effect without `document` in the payload".to_owned(),
+            ));
+        }
+        let case = self.store.cases().get(org, effect.case_id)?;
+        let Some(conversation_id) = case.conversation_id else {
+            return Ok(Plan::Fail(
+                "the Case of the effect has no conversation (deleted by retention)".to_owned(),
+            ));
+        };
+        let current = self.store.conversations().get(org, conversation_id)?;
+        if current.status == poph_store::ConversationStatus::Closed
+            && case.closed_by != Some(ClosedBy::Flow)
+        {
+            let reason = match case.closed_by {
+                Some(by) => format!(
+                    "the conversation is closed ({}) and does not receive a flow document",
+                    by.as_text()
+                ),
+                None => {
+                    "the conversation is closed and does not receive a flow document".to_owned()
+                }
+            };
+            return Ok(Plan::Fail(reason));
+        }
+        let target = if current.channel == CHANNEL_OF_TEST {
+            DocumentTarget::Test
+        } else if self.store.adapter_chat().is_adapter(org, conversation_id)? {
+            return Ok(Plan::Fail(NO_FILE_CHANNEL_REASON.to_owned()));
+        } else {
+            let Some(integration) = current.integration_id else {
+                return Ok(Plan::Fail(NO_FILE_CHANNEL_REASON.to_owned()));
+            };
+            let supported = self
+                .store
+                .channel_integration(org, integration)?
+                .is_some_and(|channel| channel.kind == "whatsapp");
+            if !supported {
+                return Ok(Plan::Fail(NO_FILE_CHANNEL_REASON.to_owned()));
+            }
+            DocumentTarget::WhatsApp
+        };
+        if self.store.turns().in_progress(org, conversation_id)? {
+            return Ok(Plan::Wait("the conversation turn is still in progress"));
+        }
+        let execution = self.store.executions().get(org, effect.execution_id)?;
+        let frozen = match self
+            .store
+            .flow_documents()
+            .get(org, execution.revision_id, component)
+        {
+            Ok(document) => document,
+            Err(error) if error.is_not_found() => {
+                return Ok(Plan::Fail(format!(
+                    "the revision document of component `{component}` is not available"
+                )));
+            }
+            Err(error) => return Err(error),
+        };
+        if frozen.file_id.to_string() != document {
+            return Ok(Plan::Fail(
+                "the effect document does not match the document frozen in the revision".to_owned(),
+            ));
+        }
+        let locale = document_delivery::assistant_locale(&self.store, org, current.agent_id)?;
+        let message = payload
+            .message
+            .map(|text| text.trim().to_owned())
+            .filter(|text| !text.is_empty());
+        Ok(Plan::Deliver(Delivery::Document(Box::new(DocumentJob {
+            org,
+            effect_id: effect.id,
+            effect_key: effect.key.clone(),
+            conversation_id,
+            locale,
+            frozen,
+            message,
+            values: payload.values,
+            target,
+        }))))
     }
 
     async fn deliver(
@@ -476,6 +595,11 @@ impl FlowEffects {
                 key,
                 body,
             } => endpoint.post(&key, body).await.map(|()| None),
+            Delivery::Document(job) => {
+                document_delivery::deliver(Arc::clone(&self.store), self.files.clone(), *job)
+                    .await
+                    .map(|()| None)
+            }
         }
     }
 
@@ -555,7 +679,7 @@ impl FlowEffects {
     }
 }
 
-pub(crate) enum DeliveryFailure {
+pub enum DeliveryFailure {
     Transient(String),
     Permanent(String),
 }
@@ -588,7 +712,10 @@ pub fn start(state: &ServerState) -> Option<tokio::task::JoinHandle<()>> {
                 .with_attachment_limit(state.media_limit()),
             state.config.blobs(),
             state.flow_metrics(),
-            FlowEffectOptions::default(),
+            FlowEffectOptions {
+                files: Some((*state.files).clone()),
+                ..FlowEffectOptions::default()
+            },
         )
         .with_http_effects(Arc::clone(&state.http_effects)),
     );
