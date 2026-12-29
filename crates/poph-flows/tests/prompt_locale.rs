@@ -1,8 +1,10 @@
 use poph_flows::engine::{State, start};
-use poph_flows::ir::{Destination, Ir};
+use poph_flows::ir::{
+    Action, Component, Destination, DocumentSource, DocumentValue, End, Flow, Ir, Step, Trigger,
+};
 use poph_flows::locales::FlowsText;
 use poph_flows::prompt::{BLOCK_CAP, render_block_with_locale};
-use poph_types::{ExecutionStatus, PromptLocale};
+use poph_types::{ActionActor, ExecutionStatus, PromptLocale};
 use serde_json::Value as Json;
 
 const CASES: &[(&str, PromptLocale)] = &[
@@ -161,6 +163,145 @@ fn large_flow_is_truncated_at_the_cap_in_portuguese() {
     let map_lines = text.lines().filter(|line| line.starts_with("- ")).count();
     assert!(map_lines > 0);
     assert!(map_lines < case.ir.steps.len());
+}
+
+fn send_document_ir() -> Ir {
+    let step_action = |id: &str, label: &str, destination: Destination| Action {
+        id: id.to_owned(),
+        label: label.to_owned(),
+        requires: Vec::new(),
+        actor: Some(ActionActor::Agent),
+        goes_to: destination,
+        effects: Vec::new(),
+    };
+    Ir {
+        schema_version: 1,
+        flow: Flow {
+            id: "send_proposal".to_owned(),
+            name: "Send proposal".to_owned(),
+            description: None,
+        },
+        trigger: Trigger {
+            when: "When the customer asks for the proposal.".to_owned(),
+            not_when: None,
+            examples: Vec::new(),
+        },
+        start: "collect".to_owned(),
+        steps: vec![
+            Step {
+                id: "collect".to_owned(),
+                name: "Collect".to_owned(),
+                instruction: Some("Ask for the name.".to_owned()),
+                action_actors: vec![ActionActor::Agent],
+                fields: Vec::new(),
+                actions: vec![step_action(
+                    "next",
+                    "Next",
+                    Destination::Component {
+                        id: "send_proposal".to_owned(),
+                    },
+                )],
+                on_enter: Vec::new(),
+            },
+            Step {
+                id: "confirm".to_owned(),
+                name: "Confirm".to_owned(),
+                instruction: None,
+                action_actors: vec![ActionActor::Agent],
+                fields: Vec::new(),
+                actions: vec![step_action(
+                    "done",
+                    "Done",
+                    Destination::End {
+                        id: "ok".to_owned(),
+                        result: None,
+                        ends_service: false,
+                    },
+                )],
+                on_enter: Vec::new(),
+            },
+        ],
+        decisions: Vec::new(),
+        components: vec![Component::SendDocument {
+            id: "send_proposal".to_owned(),
+            name: "Send proposal".to_owned(),
+            document: "file_proposal".to_owned(),
+            message: None,
+            values: vec![DocumentValue {
+                field: "name".to_owned(),
+                source: DocumentSource::Collected {
+                    path: "collect.name".to_owned(),
+                },
+            }],
+            goes_to: Destination::Step {
+                id: "confirm".to_owned(),
+            },
+        }],
+        ends: vec![End {
+            id: "ok".to_owned(),
+            result: None,
+            ends_service: false,
+        }],
+        defs: Vec::new(),
+    }
+}
+
+#[test]
+fn document_delivery_text_is_complete_in_pt_br_and_en_us() {
+    let ir = send_document_ir();
+    let mut state = start(&ir).expect("the flow starts");
+    state.current_node = Destination::Step {
+        id: "collect".to_owned(),
+    };
+    let label = "\"Send proposal\" (send_proposal)";
+    let english = render_block_with_locale(&ir, &state, PromptLocale::En);
+    let portuguese = render_block_with_locale(&ir, &state, PromptLocale::PtBr);
+    let spanish = render_block_with_locale(&ir, &state, PromptLocale::Es);
+    for (locale, text) in [
+        (PromptLocale::En, &english),
+        (PromptLocale::PtBr, &portuguese),
+        (PromptLocale::Es, &spanish),
+    ] {
+        let catalogue = FlowsText::of(locale);
+        assert!(
+            text.contains(&catalogue.document_delivery.replace("{}", label)),
+            "{locale:?}: {text}"
+        );
+        assert!(
+            text.contains(&catalogue.goes_component_send_document.replace("{}", label)),
+            "{locale:?}: {text}"
+        );
+    }
+    let english_catalogue = FlowsText::of(PromptLocale::En);
+    let portuguese_catalogue = FlowsText::of(PromptLocale::PtBr);
+    assert_ne!(
+        portuguese_catalogue.document_delivery,
+        english_catalogue.document_delivery
+    );
+    assert_eq!(
+        portuguese_catalogue.document_delivery.matches("{}").count(),
+        1
+    );
+    assert!(!portuguese.contains("Do not create a link"), "{portuguese}");
+    assert!(!portuguese.contains("The system will send"), "{portuguese}");
+    assert_ne!(english, portuguese);
+    assert_ne!(portuguese, spanish);
+}
+
+#[test]
+fn flow_without_component_keeps_the_prompt_byte_for_byte() {
+    for (file, locale) in CASES {
+        let case = case(file);
+        let state = state_at_start(&case);
+        let text = render_block_with_locale(&case.ir, &state, *locale);
+        assert_eq!(text, fixture(&format!("step_{file}.txt")), "{file}");
+        let marker = FlowsText::of(*locale)
+            .document_delivery
+            .split_once(" {}")
+            .expect("template")
+            .0;
+        assert!(!text.contains(marker), "{file}");
+    }
 }
 
 #[test]
