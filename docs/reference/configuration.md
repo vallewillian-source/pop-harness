@@ -133,6 +133,8 @@ Each error says where it came from (the file or the variable) and which key is i
 | `mcp.max_result_chars` | `24000` | text result truncation limit in characters; 1024 to 10000000 | D10 |
 | `mcp.max_inline_bytes` | `1048576` | largest binary result inlined in a tool result, in bytes; 1024 to 104857600 | D10 |
 | `mcp.max_upload_bytes` | `10485760` | largest base64 upload accepted by a tool, in bytes; 1024 to 104857600 and never above `media.max_file_bytes` | E18 |
+| `documents.public_base_url` | empty | absolute `http(s)` base URL without user information, query or fragment; it is the public address of the app used to build `<base>/d/<code>` links. Empty keeps the instance valid; the delivery fails with a clear reason instead of emitting a broken link. A trailing slash is ignored when the URL is built | DOC-VAR-14 |
+| `documents.link_ttl_days` | `7` | validity of a public document link, in days; 1 to 30 | DOC-VAR-14 |
 
 An agent chooses a named provider with its `provider` field (`--provider` in the CLI, `provider` in the API);
 empty, `openai_compativel` or `antigravity2api` use the `[llm]` default. The provider contract, both ways of
@@ -159,6 +161,22 @@ See [Site conversations](api.md#site-conversations) for the HTTP contract.
 `max_text_bytes` limit defaults to 16384 and accepts 1–262144 UTF-8 bytes. It applies to each message
 written by the adapter. The setting is server-side and requires no additional credential.
 See [Adapter conversations](api.md#adapter-conversations) for the HTTP contract.
+
+### Public document links (`[documents]`)
+
+`[documents]` configures the public link used when a channel cannot receive the file itself. The link has the
+form `<public_base_url>/d/<code>`, where `<code>` is a random 256-bit value and only its SHA-256 hash is kept
+in `document_links`. The section is optional: an installation without it stays valid, and an empty
+`public_base_url` makes link delivery fail with a clear reason in DOC-VAR-17 instead of emitting a broken
+link; the public route still serves tokens that already exist. An invalid base URL is refused at startup by
+validation (`documents.public_base_url`). `link_ttl_days` sets the validity in days (default 7, 1 to 30). The
+two keys are file-only and have no environment variable override.
+
+The public route `GET /d/{token}` is described in
+[Public document link](api.md#public-document-link-get-dtoken). The server reads the stored PDF from the local
+blob or from the S3 media store on every access and never keeps the file in a server-side cache. Accesses are
+limited per source origin (the client IP, or the last valid `X-Forwarded-For` address when the peer is a
+private proxy), 60 per minute.
 
 ### Contact avatars
 

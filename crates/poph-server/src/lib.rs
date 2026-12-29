@@ -158,9 +158,12 @@ where
         desligamento.await;
         shutdown_state.begin_shutdown();
     };
-    let result = axum::serve(listener, router(state))
-        .with_graceful_shutdown(graceful)
-        .await;
+    let result = axum::serve(
+        listener,
+        router(state).into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .with_graceful_shutdown(graceful)
+    .await;
     join_aborted(Some(reconcile)).await;
     if let Some(evolution_socket) = evolution_socket {
         evolution_socket.stop().await;

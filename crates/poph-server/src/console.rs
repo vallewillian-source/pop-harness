@@ -20,8 +20,9 @@ pub fn has_bundle() -> bool {
 }
 
 pub fn server_path(path: &str) -> bool {
-    const ROOTS: [&str; 6] = [
+    const ROOTS: [&str; 7] = [
         "/admin",
+        "/d",
         "/healthz",
         "/metrics",
         "/webhook",

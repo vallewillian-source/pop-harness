@@ -118,3 +118,7 @@ write_rate_limit_per_minute = 30
 max_result_chars = 24000
 max_inline_bytes = 1048576
 max_upload_bytes = 10485760
+
+[documents]
+public_base_url = ""
+link_ttl_days = 7
