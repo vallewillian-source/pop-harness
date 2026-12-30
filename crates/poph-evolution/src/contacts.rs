@@ -5,6 +5,8 @@ use poph_types::{
 };
 use serde_json::{Map, Value};
 
+use crate::error::EvolutionError;
+
 pub const CONTACTS_UPSERT_EVENT: &str = "contacts.upsert";
 pub const CONTACTS_UPDATE_EVENT: &str = "contacts.update";
 
@@ -23,19 +25,29 @@ pub struct NumberStatus {
 
 impl NumberStatus {
     pub fn external_key(&self, fallback_digits: &str) -> String {
-        if let Some(phone) = self.phone.as_deref().filter(|value| !value.is_empty()) {
+        if let Some(phone) = self
+            .phone
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
             return phone.to_owned();
         }
-        if let Some(lid) = self.lid.as_deref().filter(|value| !value.is_empty()) {
-            return normalize_lid(lid).unwrap_or_else(|| lid.to_owned());
+        if let Some(lid) = self.lid.as_deref().and_then(normalize_lid) {
+            return lid;
         }
-        if let Some(jid) = self.jid.as_deref().filter(|value| !value.is_empty()) {
-            if jid.ends_with("@lid") {
-                return normalize_lid(jid).unwrap_or_else(|| jid.to_owned());
+        if let Some(jid) = self
+            .jid
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            && let Some((phone, lid)) = parse_number_jid(jid)
+        {
+            if let Some(phone) = phone {
+                return phone;
             }
-            let digits = jid_digits(jid);
-            if !digits.is_empty() {
-                return digits;
+            if let Some(lid) = lid {
+                return lid;
             }
         }
         fallback_digits.to_owned()
@@ -94,35 +106,83 @@ pub fn parse_contacts_snapshot(
     observations
 }
 
-pub fn parse_number_status(body: &Value) -> NumberStatus {
-    let entry = body
+pub fn parse_number_status(body: &Value) -> Result<NumberStatus, EvolutionError> {
+    let items = body
         .as_array()
-        .and_then(|items| items.first())
-        .cloned()
-        .unwrap_or_else(|| body.clone());
-    let jid = text_field(&entry, "jid").filter(|value| !value.trim().is_empty());
-    let lid = text_field(&entry, "lid")
-        .filter(|value| !value.trim().is_empty())
-        .or_else(|| jid.clone().filter(|value| value.ends_with("@lid")));
-    let number_digits = text_field(&entry, "number").map(|value| digits_only(&value));
-    let jid_digits_value = jid
-        .as_deref()
-        .filter(|value| !value.ends_with("@lid"))
-        .map(jid_digits);
-    let phone = [number_digits, jid_digits_value]
-        .into_iter()
-        .flatten()
-        .find(|value| !value.is_empty());
+        .ok_or_else(|| invalid_number_check("the response is not a list"))?;
+    let entry = match items.as_slice() {
+        [entry] if entry.is_object() => entry,
+        _ => return Err(invalid_number_check("the response has no single result")),
+    };
     let exists = entry
         .get("exists")
         .and_then(Value::as_bool)
-        .unwrap_or_else(|| phone.is_some() || jid.is_some());
-    NumberStatus {
-        exists,
-        phone,
-        jid,
-        lid,
+        .ok_or_else(|| invalid_number_check("the result has no boolean exists"))?;
+    if !exists {
+        return Ok(NumberStatus {
+            exists: false,
+            phone: None,
+            jid: None,
+            lid: None,
+        });
     }
+    let jid =
+        text_field(entry, "jid").ok_or_else(|| invalid_number_check("the result has no jid"))?;
+    let (phone, jid_lid) = parse_number_jid(&jid)
+        .ok_or_else(|| invalid_number_check("the result has an invalid jid"))?;
+    let lid = text_field(entry, "lid")
+        .filter(|value| value.ends_with("@lid"))
+        .and_then(|value| normalize_lid(&value))
+        .or(jid_lid);
+    Ok(NumberStatus {
+        exists: true,
+        phone,
+        jid: Some(jid),
+        lid,
+    })
+}
+
+pub fn profile_from_fetch_response(body: &Value) -> Result<ProfileData, EvolutionError> {
+    let root = body
+        .as_object()
+        .ok_or_else(|| invalid_profile_response("the response is not an object"))?;
+    let wuid = root
+        .get("wuid")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| invalid_profile_response("the response has no wuid"))?;
+    if wuid.ends_with("@g.us") {
+        return Err(invalid_profile_response("the response names a group"));
+    }
+    if root
+        .get("numberExists")
+        .is_some_and(|value| value.as_bool() != Some(true))
+    {
+        return Err(invalid_profile_response(
+            "the response does not confirm the number",
+        ));
+    }
+    let status = text_field(body, "status")
+        .map(|value| serde_json::json!({"status": value}))
+        .unwrap_or_else(|| serde_json::json!({}));
+    let mut business = Map::new();
+    if let Some(name) = text_field(body, "name") {
+        business.insert("name".to_owned(), Value::String(name));
+    }
+    if let Some(email) = text_field(body, "email") {
+        business.insert("email".to_owned(), Value::String(email));
+    }
+    if let Some(description) = text_field(body, "description") {
+        business.insert("description".to_owned(), Value::String(description));
+    }
+    if let Some(website) = text_field(body, "website") {
+        business.insert("website".to_owned(), Value::String(website));
+    }
+    Ok(ProfileData {
+        status,
+        business: Value::Object(business),
+    })
 }
 
 pub fn profile_observation(
@@ -385,14 +445,38 @@ fn jid_digits(jid: &str) -> String {
 }
 
 fn normalize_lid(jid: &str) -> Option<String> {
-    let local = jid.split('@').next().unwrap_or_default();
+    let local = jid.strip_suffix("@lid")?;
     let local = local.split(':').next().unwrap_or_default();
-    let digits = digits_only(local);
-    if digits.is_empty() {
+    if local.is_empty() || !local.bytes().all(|byte| byte.is_ascii_digit()) {
         None
     } else {
-        Some(format!("{digits}@lid"))
+        Some(format!("{local}@lid"))
     }
+}
+
+fn parse_number_jid(jid: &str) -> Option<(Option<String>, Option<String>)> {
+    let (local, server) = jid.split_once('@')?;
+    if local.is_empty() || server.contains('@') {
+        return None;
+    }
+    let local = local.split(':').next().unwrap_or_default();
+    let digits = local.strip_prefix('+').unwrap_or(local);
+    if digits.is_empty() || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    match server {
+        "s.whatsapp.net" | "c.us" => Some((Some(digits.to_owned()), None)),
+        "lid" => Some((None, Some(format!("{digits}@lid")))),
+        _ => None,
+    }
+}
+
+fn invalid_number_check(reason: &str) -> EvolutionError {
+    EvolutionError::InvalidResponse(format!("unexpected number check response: {reason}"))
+}
+
+fn invalid_profile_response(reason: &str) -> EvolutionError {
+    EvolutionError::InvalidResponse(format!("unexpected profile response: {reason}"))
 }
 
 fn text_field(value: &Value, field: &str) -> Option<String> {
