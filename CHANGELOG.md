@@ -8,6 +8,8 @@ change; it is always marked **Breaking** in the notes.
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-30
+
 ### Added
 
 - **The assistant has a face.** In the Console it is now an animated mascot that shows what it is
