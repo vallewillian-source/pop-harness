@@ -453,8 +453,39 @@ set. On success the temporary root is removed; on failure it is kept and its pat
 
 ## Release signing
 
-Every desktop release built by `.github/workflows/desktop-release.yml` is GPG-signed by a dedicated
-release-signing key. The public key is committed at
+Every published version is one signed GitHub Release built and published by
+`.github/workflows/release.yml`. The workflow runs on a push to `release/<version>` or
+`hotfix/*` (preparation) and on a push to the version tag `v<version>` (publication):
+
+- **Preparation** builds the server image for `linux/amd64` and `linux/arm64` (pushed with the
+  version and architecture tags; `stable` and `latest` stay untouched), the Linux packages and the
+  three desktop applications, signs every asset, and creates or updates a **draft** GitHub Release
+  `v<version>` with the notes extracted from the `CHANGELOG.md` section of that version. Nothing is
+  public and the `stable` branch and tags do not move.
+- **Publication** on the tag `v<version>` verifies the prepared draft assets and signatures (or
+  builds the three sets when no draft exists), publishes the GitHub Release, moves the image
+  `stable` and `latest` tags to the version manifest digest, and fast-forwards the repository
+  `stable` branch to the tagged commit. A failure of any set fails the workflow and leaves the
+  release unpublished.
+- **Image visibility** is a separate explicit step, never an effect of a branch or `main` push. On
+  the version tag, dispatch the `Server image` workflow with `publish=true`, `mode=promote` and
+  `make_public=true`; it retags `stable` and `latest` to the same digest and asks GitHub to set the
+  GHCR package visibility to public. If the token cannot change it, the workflow prints the package
+  settings link so the owner can set it manually.
+
+The release assets have stable names:
+
+- `pop-harness-server-<version>-linux-x64.tar.gz`
+- `pop-harness-server-<version>-linux-arm64.tar.gz`
+- `POP-Harness-Desktop-<version>-linux-x86_64.AppImage`
+- `POP-Harness-Desktop-<version>-macos-arm64.dmg`
+- `POP-Harness-Desktop-<version>-macos-arm64.zip`
+- `POP-Harness-Desktop-<version>-windows-x64-setup.exe`
+- `pop-harness-server-image-<version>.json` (image repository, version, revision, manifest digest and
+  per-platform digests)
+- `SHA256SUMS`, `SHA256SUMS.asc` and one detached `.asc` per asset, all armoured GPG signatures.
+
+The public key is committed at
 [`keys/pop-harness-release-signing.asc`](../../keys/pop-harness-release-signing.asc):
 
 - Fingerprint: `3D7AFBF698C4756187B1607B18EC990C79A08AFB` (key id `18EC990C79A08AFB`)
@@ -462,32 +493,22 @@ release-signing key. The public key is committed at
 - Created 2026-12-21, expires 2029-12-20
 
 The private key and its passphrase never live in the repository. They are GitHub repository secrets
-(`GPG_SIGNING_PRIVATE_KEY` and `GPG_SIGNING_PASSPHRASE`) consumed only by the workflow. After the
-three platform jobs finish, a `sign` job on `ubuntu-22.04` imports the private key into a temporary
-`GNUPGHOME`, confirms the imported fingerprint equals the one above, downloads the platform
-artifacts and signs:
-
-- one combined `SHA256SUMS` covering all four release files
-  (`POP-Harness-Desktop-<version>-linux-x86_64.AppImage`,
-  `POP-Harness-Desktop-<version>-macos-arm64.dmg`,
-  `POP-Harness-Desktop-<version>-macos-arm64.zip` and
-  `POP-Harness-Desktop-<version>-windows-x64-setup.exe`), in the repository format
-  (`<sha256>  <filename>`, two spaces, sorted by filename);
-- `SHA256SUMS.asc`, the detached signature of that combined file;
-- one detached `.asc` per release file.
-
-Each signature is armored (`gpg --armor --detach-sign`) and verified inside the same job before
-anything is uploaded. The job uploads a single artifact named
-`POP-Harness-Desktop-<version>-signatures` (14-day retention) containing `SHA256SUMS`,
-`SHA256SUMS.asc` and the four per-asset `.asc` files, and prints the fingerprint and file list to the
-job summary. Nothing is published by the workflow; attaching the signatures to a release is a manual
-step next to the release files.
+(`GPG_SIGNING_PRIVATE_KEY` and `GPG_SIGNING_PASSPHRASE`) consumed only by the workflow. The release
+job imports the private key into a temporary `GNUPGHOME`, confirms the imported fingerprint equals
+the one above, writes one combined `SHA256SUMS` covering every asset in the repository format
+(`<sha256>  <filename>`, two spaces, sorted by filename), signs `SHA256SUMS` and each asset with
+armored detached signatures, verifies every signature with the public key and checks `SHA256SUMS`
+before uploading anything. The same key and scheme sign the standalone
+`.github/workflows/desktop-release.yml` run, which still uploads its own
+`POP-Harness-Desktop-<version>-signatures` artifact when dispatched directly; the unified release
+calls that workflow only for the platform builds.
 
 To verify a downloaded release, use the commands under [Verify a release download](#verify-a-release-download).
 A good verification prints `Good signature from "POP Harness Release Signing ..."`. `sha256sum -c`
-needs all four release files next to `SHA256SUMS`. Replace the key before 2029-12-20 by generating a
-new dedicated key, publishing its public key in `keys/pop-harness-release-signing.asc`, updating the
-fingerprint asserted by the `sign` job and recorded here, and replacing the
+checks every listed file present in the folder; use `sha256sum --ignore-missing -c SHA256SUMS` to
+check only the assets you downloaded. Replace the key before 2029-12-20 by generating a new dedicated
+key, publishing its public key in `keys/pop-harness-release-signing.asc`, updating the fingerprint
+asserted by the release and desktop sign jobs and recorded here, and replacing the
 `GPG_SIGNING_PRIVATE_KEY` and `GPG_SIGNING_PASSPHRASE` repository secrets.
 
 ### Release workflow
@@ -509,10 +530,11 @@ must equal `desktop/package.json`'s version; an empty input uses the package ver
 2. `sign` — on `ubuntu-22.04`, imports the GPG key, collects the four files, writes and signs
    `SHA256SUMS` and each asset, verifies the signatures, uploads
    `POP-Harness-Desktop-<version>-signatures` (14-day retention) and writes the fingerprint and file
-   list to the step summary.
+   list to the step summary. When the workflow is called by `.github/workflows/release.yml`, the
+   unified release job performs the single combined signing instead.
 
-The release is assembled and published manually from the downloaded artifacts. The version source
-is `desktop/package.json`; the Cargo workspace and Tauri configuration carry the same version.
+The version source is `desktop/package.json`; the Cargo workspace and Tauri configuration carry the
+same version. Unified publication is described under [Release signing](#release-signing).
 
 `.github/workflows/server-portability.yml` is separate from the desktop release and from
 `CI result`: on dispatch, weekly, and pull requests touching `crates/poph-files/**`,
