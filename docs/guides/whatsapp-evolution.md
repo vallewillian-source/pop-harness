@@ -50,9 +50,8 @@ The two deployment paths, the steps in the Console and the full coexistence tabl
 | Find contact picture | `POST /chat/findContacts/{instance}` | **no** |
 | Fetch current picture URL | `POST /chat/fetchProfilePictureUrl/{instance}` | **no** |
 | List contacts (full snapshot) | `POST /chat/findContacts/{instance}` with `{"where": {}}`, response capped at 32 MiB | yes, once |
-| Check a number on WhatsApp | `POST /chat/checkNumberStatus/{instance}` | **no** |
-| Fetch profile status (about) | `POST /chat/fetchProfileStatus/{instance}` | **no** |
-| Fetch business profile | `POST /chat/fetchBusinessProfile/{instance}` | **no** |
+| Check a number on WhatsApp | `POST /chat/whatsappNumbers/{instance}` | **no** |
+| Fetch profile (name, about, business fields) | `POST /chat/fetchProfile/{instance}` | **no** |
 
 Authentication: the key goes only in the `apikey` header. It never appears in an error, `Debug` output or log.
 
@@ -65,6 +64,24 @@ number becomes `Clear`; a single object and `contacts.update` are ignored), the 
 `profile_name` observations, and the on-demand profile fetch becomes a `version: 1` `details` object with only
 known keys. Groups, broadcast, newsletter, status and the line's own number are filtered out. The functions are
 not wired into the server yet: the contact synchronizer consumes them.
+
+**Number check.** `check_whatsapp_number` sends `POST /chat/whatsappNumbers/{instance}` with
+`{"numbers":["<digits>"]}`. Evolution 2.3.8 answers a list with one `OnWhatsAppDto`:
+`{"jid":"<normalized>@s.whatsapp.net","exists":true,"number":"<input>"}` or `exists:false`, optionally with `name`
+and `lid`. The result has three outcomes: an existing number, a number that does not exist (`exists:false`), and an
+unavailable check (`400`, `5xx`, timeout, invalid JSON or an unexpected body). The client returns `Ok` with
+`exists:false` only when Evolution says `exists:false`; every other failure is an error, so a technical failure is
+never reported as an invalid number. The normalized number comes from the `jid`; the `number` field only repeats
+the input and is never used as the key. Brazilian numbers with and without the ninth digit therefore resolve to the
+same key. `lid` is kept only when it ends in `@lid`; the literal text `"lid"` that Evolution returns is never
+stored. The full number is never logged or added to a metric.
+
+**Profile.** `fetch_contact_profile` sends `POST /chat/fetchProfile/{instance}` with `{"number":"<number>"}` and
+reads the response fields `wuid`, `name`, `numberExists`, `status`, `isBusiness`, `email`, `description` and
+`website` into `ProfileData` (`status` and `business`). The photo is not taken from this route: the separate
+`profile_picture_url` call keeps `POST /chat/fetchProfilePictureUrl/{instance}`. The local simulators
+(`scripts/reply-sim.py` and `console/playwright/stubs/evolution.ts`) answer `whatsappNumbers` and `fetchProfile`
+with the Evolution 2.3.8 response shapes and answer an unknown route with `404` and `Cannot POST <path>`.
 
 **Presence.** "Typing" and "paused" are the channel's own words: `true` goes out as `composing`, `false` as `paused`
 (`POST /chat/sendPresence/{instance}`). Evolution returns no ID for presence, so the call returns `None`. A presence

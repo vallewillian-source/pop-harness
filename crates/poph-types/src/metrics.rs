@@ -784,15 +784,15 @@ impl EvolutionOperationMetrics {
             )?,
             check_whatsapp_number: registration.counter(
                 "poph_calls_evolution_check_whatsapp_number_total",
-                "Evolution calls for checkNumberStatus.",
+                "Evolution calls for whatsappNumbers.",
             )?,
             fetch_profile_status: registration.counter(
                 "poph_calls_evolution_fetch_profile_status_total",
-                "Evolution calls for fetchProfileStatus.",
+                "Evolution calls for fetchProfile.",
             )?,
             fetch_business_profile: registration.counter(
                 "poph_calls_evolution_fetch_business_profile_total",
-                "Evolution calls for fetchBusinessProfile.",
+                "Reserved counter for Evolution business profile calls.",
             )?,
         })
     }

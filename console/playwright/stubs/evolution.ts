@@ -167,6 +167,23 @@ function jidForNumber(number: string): string {
     return digits === "" ? number : `${digits}@s.whatsapp.net`;
 }
 
+function jidDigits(jid: string): string {
+    const local = jid.split("@")[0] ?? "";
+    return (local.split(":")[0] ?? "").replace(/\D/g, "");
+}
+
+function whatsappJidForNumber(number: string): string {
+    const raw = number.trim();
+    if (raw.includes("@")) {
+        return raw;
+    }
+    const digits = raw.replace(/\D/g, "");
+    if (digits.startsWith("55") && digits.length === 12) {
+        return `${digits.slice(0, 4)}9${digits.slice(4)}@s.whatsapp.net`;
+    }
+    return digits === "" ? raw : `${digits}@s.whatsapp.net`;
+}
+
 async function readBody(request: IncomingMessage): Promise<string> {
     const chunks: Buffer[] = [];
     for await (const chunk of request) {
@@ -836,42 +853,86 @@ export async function startEvolutionSink(): Promise<EvolutionSink> {
             return;
         }
 
-        if (section === "chat" && action === "checkNumberStatus" && method === "POST" && target) {
+        if (section === "chat" && action === "whatsappNumbers" && method === "POST" && target) {
             const state = ensureInstance(target);
             const numbers = Array.isArray(body.numbers) ? body.numbers : [];
             sendJson(
                 response,
                 200,
                 numbers.map((value) => {
-                    const digits = asString(value).replace(/\D/g, "");
-                    const exists = digits !== "" && !state.unknownNumbers.has(digits);
-                    return exists
-                        ? { exists: true, number: digits, jid: `${digits}@s.whatsapp.net` }
-                        : { exists: false, number: digits };
+                    const raw = asString(value);
+                    const digits = raw.replace(/\D/g, "");
+                    const jid = whatsappJidForNumber(raw);
+                    if (raw.includes("@lid")) {
+                        return { jid: raw, exists: digits !== "", number: raw, lid: "lid" };
+                    }
+                    const exists =
+                        digits !== "" &&
+                        !state.unknownNumbers.has(digits) &&
+                        !state.unknownNumbers.has(jidDigits(jid));
+                    if (!exists) {
+                        return { jid, exists: false, number: raw };
+                    }
+                    const contact = state.contacts.find((candidate) => {
+                        const candidateJid = candidate.remoteJid ?? candidate.id ?? "";
+                        return candidateJid !== "" && jidDigits(candidateJid) === jidDigits(jid);
+                    });
+                    const name = contact?.pushName ?? contact?.name;
+                    return {
+                        jid,
+                        exists: true,
+                        number: raw,
+                        ...(name !== undefined && name !== "" ? { name } : {}),
+                    };
                 }),
             );
             return;
         }
 
-        if (
-            (section === "chat" &&
-                (action === "fetchProfileStatus" || action === "fetchBusinessProfile") &&
-                method === "POST" &&
-                target)
-        ) {
+        if (section === "chat" && action === "fetchProfile" && method === "POST" && target) {
             const state = ensureInstance(target);
-            const wanted = asString(body.number).replace(/\D/g, "");
-            const contact = state.contacts.find((candidate) => {
-                const jid = candidate.remoteJid ?? candidate.id ?? "";
-                return jid.replace(/\D/g, "") === wanted && wanted !== "";
-            });
-            if (action === "fetchProfileStatus") {
-                sendJson(response, 200, {
-                    ...(contact?.statusText !== undefined ? { status: contact.statusText } : {}),
-                });
-            } else {
-                sendJson(response, 200, contact?.business ?? {});
+            const raw = asString(body.number).trim();
+            const digits = raw.replace(/\D/g, "");
+            if (raw === "" || digits === "") {
+                sendJson(response, 400, { status: 400, error: "Bad Request", message: [] });
+                return;
             }
+            const jid = whatsappJidForNumber(raw);
+            if (state.unknownNumbers.has(digits) || state.unknownNumbers.has(jidDigits(jid))) {
+                sendJson(response, 400, {
+                    status: 400,
+                    error: "Bad Request",
+                    message: [{ jid, exists: false, number: raw }],
+                });
+                return;
+            }
+            const contact = state.contacts.find((candidate) => {
+                const candidateJid = candidate.remoteJid ?? candidate.id ?? "";
+                return (
+                    candidateJid === jid ||
+                    candidateJid === raw ||
+                    (candidateJid !== "" && jidDigits(candidateJid) === jidDigits(jid))
+                );
+            });
+            const business = asRecord(contact?.business);
+            const picture = pictureOf(jid) ?? pictureOf(raw);
+            const name = contact?.pushName ?? contact?.name;
+            const website = business.website;
+            const websiteValue = Array.isArray(website) ? website[0] : website;
+            sendJson(response, 200, {
+                wuid: jid,
+                ...(name !== undefined && name !== "" ? { name } : {}),
+                numberExists: true,
+                picture: picture === undefined ? null : picture,
+                status: contact?.statusText ?? null,
+                isBusiness:
+                    typeof business.isBusiness === "boolean"
+                        ? business.isBusiness
+                        : Object.keys(business).length > 0,
+                ...(business.email !== undefined ? { email: business.email } : {}),
+                ...(business.description !== undefined ? { description: business.description } : {}),
+                ...(websiteValue !== undefined ? { website: websiteValue } : {}),
+            });
             return;
         }
 
@@ -896,12 +957,15 @@ export async function startEvolutionSink(): Promise<EvolutionSink> {
 
         if (section === "chat" && action === "fetchProfilePictureUrl" && method === "POST" && target) {
             ensureInstance(target);
-            const configured = pictureOf(asString(body.number));
+            const input = asString(body.number);
+            const jid = whatsappJidForNumber(input);
+            const configured = pictureOf(input);
             if (configured === null) {
-                sendJson(response, 200, {});
+                sendJson(response, 200, { wuid: jid, profilePictureUrl: null });
                 return;
             }
             sendJson(response, 200, {
+                wuid: jid,
                 profilePictureUrl: configured ?? PROFILE_PICTURE_URL,
             });
             return;
@@ -947,6 +1011,11 @@ export async function startEvolutionSink(): Promise<EvolutionSink> {
             return;
         }
 
+        if (method === "POST") {
+            response.writeHead(404, { "content-type": "text/html; charset=utf-8" });
+            response.end(`Cannot POST ${parsedUrl.pathname}`);
+            return;
+        }
         sendJson(response, 404, { error: "not found", message: "unknown sink route" });
     }
 

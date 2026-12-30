@@ -204,14 +204,14 @@ impl FakeEvolution {
     fn status_calls(&self) -> usize {
         self.calls()
             .iter()
-            .filter(|call| call.path.contains("fetchProfileStatus"))
+            .filter(|call| call.path.starts_with("/chat/fetchProfile/"))
             .count()
     }
 
     fn profile_instances(&self) -> Vec<String> {
         self.calls()
             .iter()
-            .filter(|call| call.path.contains("fetchProfileStatus"))
+            .filter(|call| call.path.starts_with("/chat/fetchProfile/"))
             .map(|call| call.path.rsplit('/').next().unwrap_or_default().to_owned())
             .collect()
     }
@@ -659,15 +659,12 @@ fn stored_url(now: i64, path: &str) -> String {
 }
 
 fn profile_handler(
-    status: Value,
-    business: Value,
+    profile: Value,
     delay_ms: u64,
 ) -> impl Fn(&str, &Value) -> Reply + Send + Sync + 'static {
     move |path, _| {
-        if path.contains("fetchProfileStatus") {
-            Reply::ok(status.clone()).with_delay(delay_ms)
-        } else if path.contains("fetchBusinessProfile") {
-            Reply::ok(business.clone()).with_delay(delay_ms)
+        if path.starts_with("/chat/fetchProfile/") {
+            Reply::ok(profile.clone()).with_delay(delay_ms)
         } else {
             Reply::ok(json!({}))
         }
@@ -689,19 +686,16 @@ async fn refresh_fetches_profile_sanitizes_details_and_caches_for_thirty_days() 
     let contact_id = c.org_contact_id(channel.integration, phone);
     let temporary_url = "https://cdn.example.test/temporary.jpg";
     c.evo.set_handler(profile_handler(
-        json!({"status": "Available in fictional tests", "imgUrl": temporary_url}),
         json!({
-            "businessName": "Example Shop",
+            "wuid": "5511990000101@s.whatsapp.net",
+            "name": "Example Shop",
+            "numberExists": true,
+            "picture": temporary_url,
+            "status": "Available in fictional tests",
+            "isBusiness": true,
             "email": "hello@example.test",
-            "websites": [
-                "https://example.test",
-                "http://blog.example.test",
-                "javascript:alert(1)",
-                "ftp://files.example.test"
-            ],
             "description": "<b>A fictional shop</b> <script>alert(1)</script>",
-            "category": "Retail",
-            "profilePicUrl": temporary_url,
+            "website": "https://example.test",
             "unknownField": "drop me"
         }),
         0,
@@ -747,7 +741,7 @@ async fn refresh_fetches_profile_sanitizes_details_and_caches_for_thirty_days() 
     );
     assert_eq!(
         body["details"]["business"]["website"],
-        json!(["https://example.test", "http://blog.example.test"])
+        json!(["https://example.test"])
     );
     assert_eq!(body["details_at"], json!(T0));
     let serialized = body["details"].to_string();
@@ -834,29 +828,34 @@ async fn refresh_handles_empty_long_and_hostile_profiles() {
     let empty_id = c.org_contact_id(channel.integration, empty_phone);
     let long_id = c.org_contact_id(channel.integration, long_phone);
     c.evo.set_handler(move |path, body| {
+        if !path.starts_with("/chat/fetchProfile/") {
+            return Reply::ok(json!({}));
+        }
         let text = body.to_string();
         if text.contains(long_phone) {
-            if path.contains("fetchProfileStatus") {
-                Reply::ok(json!({"status": format!("<p>{}</p>", "a".repeat(1200))}))
-            } else {
-                Reply::ok(json!({
-                    "description": format!("<div>{}</div>", "b".repeat(1500)),
-                    "email": "e".repeat(400),
-                    "category": "c".repeat(300),
-                    "websites": [
-                        "https://one.example.test",
-                        "https://two.example.test",
-                        "https://three.example.test",
-                        "https://four.example.test"
-                    ]
-                }))
-            }
-        } else if path.contains("fetchProfileStatus") {
-            Reply::ok(json!({"status": ""}))
-        } else if path.contains("fetchBusinessProfile") {
-            Reply::ok(json!({"email": "   ", "description": ""}))
+            Reply::ok(json!({
+                "wuid": format!("{long_phone}@s.whatsapp.net"),
+                "name": "Long Contact",
+                "numberExists": true,
+                "picture": null,
+                "status": format!("<p>{}</p>", "a".repeat(1200)),
+                "isBusiness": true,
+                "description": format!("<div>{}</div>", "b".repeat(1500)),
+                "email": "e".repeat(400),
+                "website": "https://one.example.test"
+            }))
         } else {
-            Reply::ok(json!({}))
+            Reply::ok(json!({
+                "wuid": format!("{empty_phone}@s.whatsapp.net"),
+                "name": null,
+                "numberExists": true,
+                "picture": null,
+                "status": null,
+                "isBusiness": false,
+                "email": null,
+                "description": null,
+                "website": null
+            }))
         }
     });
     let state = c.state(std::slice::from_ref(&channel));
@@ -918,19 +917,8 @@ async fn refresh_handles_empty_long_and_hostile_profiles() {
         254
     );
     assert_eq!(
-        details["business"]["category"]
-            .as_str()
-            .expect("category")
-            .chars()
-            .count(),
-        120
-    );
-    assert_eq!(
-        details["business"]["website"]
-            .as_array()
-            .expect("websites")
-            .len(),
-        3
+        details["business"]["website"],
+        json!(["https://one.example.test"])
     );
     assert!(serde_json::to_vec(details).expect("bytes").len() <= 8 * 1024);
     let serialized = details.to_string();
@@ -974,6 +962,9 @@ async fn refresh_enforces_six_per_minute_and_uses_latest_connected_channel() {
     );
     let org_shared = c.org_contact_id(sales.integration, shared_phone);
     c.evo.set_handler(|path, body| {
+        if !path.starts_with("/chat/fetchProfile/") {
+            return Reply::ok(json!({}));
+        }
         let about = if path.contains("sales-line") {
             "Sales profile"
         } else if path.contains("support-line") {
@@ -981,13 +972,18 @@ async fn refresh_enforces_six_per_minute_and_uses_latest_connected_channel() {
         } else {
             "Contact profile"
         };
-        if path.contains("fetchProfileStatus") {
-            Reply::ok(json!({"status": about}))
-        } else if path.contains("fetchBusinessProfile") {
-            Reply::ok(json!({"email": format!("{}@example.test", body["number"].as_str().unwrap_or("x"))}))
-        } else {
-            Reply::ok(json!({}))
-        }
+        let number = body["number"].as_str().unwrap_or("x");
+        Reply::ok(json!({
+            "wuid": format!("{number}@s.whatsapp.net"),
+            "name": "Fictional Contact",
+            "numberExists": true,
+            "picture": null,
+            "status": about,
+            "isBusiness": true,
+            "email": format!("{number}@example.test"),
+            "description": null,
+            "website": null
+        }))
     });
     let state = c.state(&[support.clone(), sales.clone()]);
     let server = Server::start(state).await;
@@ -1072,8 +1068,15 @@ async fn concurrent_identical_refreshes_make_one_profile_call() {
     );
     let contact_id = c.org_contact_id(channel.integration, phone);
     c.evo.set_handler(profile_handler(
-        json!({"status": "Concurrent note"}),
-        json!({"email": "concurrent@example.test"}),
+        json!({
+            "wuid": "5511990000401@s.whatsapp.net",
+            "name": "Concurrent Ana",
+            "numberExists": true,
+            "picture": null,
+            "status": "Concurrent note",
+            "isBusiness": true,
+            "email": "concurrent@example.test"
+        }),
         200,
     ));
     let state = c.state(&[channel]);
@@ -1140,8 +1143,15 @@ async fn personal_line_contact_is_hidden_from_other_roles_and_owner_sees_avatar(
         )
         .expect("ready avatar");
     c.evo.set_handler(profile_handler(
-        json!({"status": "Personal note"}),
-        json!({"email": "eve@example.test"}),
+        json!({
+            "wuid": format!("{personal_phone}@s.whatsapp.net"),
+            "name": "Personal Eve",
+            "numberExists": true,
+            "picture": null,
+            "status": "Personal note",
+            "isBusiness": true,
+            "email": "eve@example.test"
+        }),
         0,
     ));
     let personal_integration = personal.integration;
@@ -1417,10 +1427,17 @@ async fn slow_evolution_does_not_block_contact_list_or_avatar_listing() {
                 "profilePicUrl": stored_url(T0, "/slow")
             }]))
             .with_delay(800)
-        } else if path.contains("fetchProfileStatus") {
-            Reply::ok(json!({"status": "Slow note"})).with_delay(800)
-        } else if path.contains("fetchBusinessProfile") {
-            Reply::ok(json!({"email": "slow@example.test"})).with_delay(800)
+        } else if path.starts_with("/chat/fetchProfile/") {
+            Reply::ok(json!({
+                "wuid": format!("{phone}@s.whatsapp.net"),
+                "name": "Slow Contact",
+                "numberExists": true,
+                "picture": null,
+                "status": "Slow note",
+                "isBusiness": true,
+                "email": "slow@example.test"
+            }))
+            .with_delay(800)
         } else {
             Reply::ok(json!({}))
         }
