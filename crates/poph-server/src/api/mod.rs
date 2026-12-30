@@ -35,6 +35,7 @@ mod flow_runs;
 mod flows;
 mod health;
 mod instance_model;
+mod instance_update;
 mod instructions;
 mod integrations;
 mod internal_chat;
@@ -522,6 +523,7 @@ pub(crate) fn rest_router(state: ServerState) -> Router {
         .merge(contacts::routes())
         .merge(contact_profile::routes())
         .merge(instance_model::routes())
+        .merge(instance_update::routes())
         .merge(contact_conversations::routes())
         .merge(files::routes(state.media_limit()))
         .merge(internal_chat::routes())
@@ -800,6 +802,7 @@ pub fn document() -> utoipa::openapi::OpenApi {
         instance_model::show,
         instance_model::update,
         instance_model::test_connection,
+        instance_update::show,
         contact_conversations::channels,
         contact_conversations::start,
     ),
@@ -954,6 +957,7 @@ pub fn document() -> utoipa::openapi::OpenApi {
         instance_model::ModelSettingsBody,
         instance_model::ModelTestBody,
         instance_model::ModelTestJson,
+        instance_update::InstanceUpdateJson,
         contact_conversations::StartConversationBody,
         contact_conversations::StartedConversationJson,
         contact_conversations::ContactChannelsJson,
@@ -973,7 +977,7 @@ pub fn document() -> utoipa::openapi::OpenApi {
         (name = "backup", description = "Export and import the organization in a single file"),
         (name = "contacts", description = "Contacts of the organization and of each channel"),
         (name = "cluster", description = "Static routing between instances (cluster.toml)"),
-        (name = "instance", description = "Instance model settings and provider test (managed mode)"),
+        (name = "instance", description = "Instance model settings, provider test (managed mode) and update check"),
         (name = "matrix", description = "Matrix module: state per org and spaces per department"),
         (name = "flows", description = "Flows: script, validation, publishing, revisions, diff and preview"),
         (name = "documents", description = "Variable-field documents: fields of a PDF and the organization's PDF list"),

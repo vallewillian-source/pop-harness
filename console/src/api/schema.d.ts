@@ -55,6 +55,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/admin/v1/instance/update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** `GET /admin/v1/instance/update` — state of the daily public release check: whether it is enabled, the installed and latest seen versions, whether an update is available and urgent, when the last successful check happened, and the release notes, address and command published in the public release file. Requires a platform identity; an org identity answers `403`. */
+        get: operations["instance_update_show"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/orgs": {
         parameters: {
             query?: never;
@@ -3930,6 +3947,32 @@ export interface components {
             /** @description Base address declared in the map. */
             url: string;
         };
+        /** @description State of the daily check of the public release file. Visible only to administrators of the installation. */
+        InstanceUpdateJson: {
+            /** @description True when `latest_version` is newer than `current_version`. */
+            available: boolean;
+            /**
+             * Format: int64
+             * @description Instant of the last successful check, in milliseconds since 1970; null before the first one.
+             */
+            checked_at?: number | null;
+            /** @description Update command from the release file; null when absent. */
+            command?: string | null;
+            /** @description Installed binary version. */
+            current_version: string;
+            /** @description True when the daily public release check is enabled in this installation. */
+            enabled: boolean;
+            /** @description Latest version read from the public release file; null before the first successful check. */
+            latest_version?: string | null;
+            /** @description Release notes from the public release file, by locale; empty when the file carries none. */
+            notes: {
+                [key: string]: string;
+            };
+            /** @description True when `available` is true and the release file marks the release as urgent. */
+            urgent: boolean;
+            /** @description Public release page address from the release file; null when absent. */
+            url?: string | null;
+        };
         IntegrationData: {
             /** @description Assistant that answers the channel. On the org `POST`, send an active agent id of the organization, `null` or omit it for no assistant, or `owner_actor_id` instead; `agent_id` and `owner_actor_id` are mutually exclusive only when both are non-null (a `null` value beside a non-null value of the other key is ignored). On the org `PATCH`, omit it to keep the current assistant, send `null` for no assistant (with `config_json.department_id` when the organization has active departments), an active agent id to change the assistant, or combine it with `owner_actor_id` only as both `null` (any other combined value answers `422 validation_error` on `owner_actor_id`); a `PATCH` that changes the owner or the assistant refuses `config_json.evolution_instance_name` (`422 validation_error`). A channel without an assistant answers `agent_id: null`. The per-agent route refuses `agent_id`. */
             agent_id?: string | null;
@@ -5340,6 +5383,44 @@ export interface operations {
             };
             /** @description Body above 16 KiB */
             413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    instance_update_show: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Update check state and the latest release fields seen */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstanceUpdateJson"];
+                };
+            };
+            /** @description No token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Org token or insufficient level (requires a platform identity) */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

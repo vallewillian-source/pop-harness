@@ -310,6 +310,7 @@ The Console and the scripts match by `code`, never by `message`.
 | GET | `/admin/v1/orgs/{org_id}/capabilities` | scope of the org | capabilities of the instance without any secret or address: `llm.configured` and `llm.default_model` (the instance `[llm]`), `search.ready` (the turn engine has the knowledge base), `handoff.native_tool` (the turn engine is built) and `contacts.available` (the instance serves the contacts read and synchronization API) |
 | POST | `/admin/v1/cluster/reload` | **global** | rereads the `cluster.toml` in the live process and swaps the map; an invalid file keeps the previous map (`400 invalid_cluster`) |
 | GET/PUT | `/admin/v1/instance/model` | **global** | managed instance model settings: effective address, model, source and read-only per field, `has_key` boolean (never the key) and reload state; `PUT` saves encrypted in `managed.json` and requests the in-process reload (`409 read_only_field`, `409 reload_in_progress`, `409 managed_mode_required`) |
+| GET | `/admin/v1/instance/update` | **global** | state of the daily public release check: `enabled`, `current_version`, `latest_version`, `available`, `urgent`, `checked_at`, `notes`, `url` and `command`; requires a platform identity |
 | POST | `/admin/v1/instance/model/test` | **global** | short OpenAI-compatible request with one tool against the candidate or effective settings; stable states (`ok_with_tool`, `ok_without_tool`, `no_connection`, `key_refused`, `model_not_found`, ...); internal addresses allowed, no redirects, 10 s timeout, provider body never returned |
 | GET | `/healthz` | — | `{status, version, uptime_seconds, databases}` and, in cluster mode, `instance_id` and `cluster_map_fingerprint`; 503 if the database does not answer |
 | GET | `/metrics` | — | Prometheus text |
@@ -582,6 +583,7 @@ Columns:
 | Instance model | GET | `/admin/v1/instance/model` | exception: the CLI has no instance model command | n/a | n/a | n/a |
 | Instance model | PUT | `/admin/v1/instance/model` | exception: the CLI has no instance model command | n/a | yes | n/a |
 | Instance model | POST | `/admin/v1/instance/model/test` | exception: the CLI has no instance model command | n/a | yes | n/a |
+| Instance update | GET | `/admin/v1/instance/update` | exception: the CLI has no instance update command | n/a | n/a | n/a |
 | Integrations | GET | `/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations` | exception: the CLI has no integration command | n/a | n/a | yes |
 | Integrations | POST | `/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations` | exception: the CLI has no integration command | n/a | yes | yes |
 | Integrations | GET | `/admin/v1/orgs/{org_id}/agents/{agent_id}/integrations/{integration_id}` | exception: the CLI has no integration command | n/a | n/a | yes |
@@ -2263,6 +2265,44 @@ container itself." The other states carry their own English message; the Console
 i18n catalogue. The call records a global audit row with action `test`, entity `instance_model`, entity id
 equal to the state and empty details (no secret).
 
+## Update check
+
+`GET /admin/v1/instance/update` is configuration of the installation, not of an org: it **requires a platform
+identity** (global token, or external identity with `platform: true`). An org token answers `403 forbidden`;
+without a token the answer is `401 unauthorized`. It works in single-instance and managed mode alike.
+
+The background check runs inside `poph serve`: at most once per 24 hours it reads the fixed public release
+file `https://github.com/vallewillian-source/pop-harness/releases/latest/download/update.json` with a plain
+`GET` (`Accept: application/json`), no body and no identifying header or parameter; the timestamp of the
+attempt is stored in `<data>/update-check.json` so a restart does not repeat it before the next day. A
+network error, timeout or invalid file is silent and does not block boot or any route. `POPH_UPDATE_CHECK=false`
+(or `[update_check] enabled = false`) turns it off; it is off by default when `auth.pop_auth = true`.
+
+Response `200`:
+
+```json
+{
+  "enabled": true,
+  "current_version": "0.5.0",
+  "latest_version": "0.5.1",
+  "available": true,
+  "urgent": false,
+  "checked_at": 1797000000000,
+  "notes": { "en": "Faster replies", "pt-BR": "Respostas mais rapidas" },
+  "url": "https://github.com/vallewillian-source/pop-harness/releases/tag/v0.5.1",
+  "command": "bash deploy/update.sh"
+}
+```
+
+- `enabled` — whether the daily check is enabled in this installation; when false the remaining release
+  fields are null or empty.
+- `current_version` — the installed binary version (`poph --version`).
+- `latest_version` — the last version read from the public release file; `null` before the first successful
+  check. `available` is true when it is newer than `current_version`; `urgent` is true only when
+  `available` is true and the release file marks it urgent.
+- `checked_at` — instant of the last successful check, in milliseconds since 1970; `null` before the first
+  one. `notes`, `url` and `command` come from the release file and are empty/null when absent.
+
 ## Routing between instances: forwarding
 
 With the map of `cluster.toml` in force (HR-50a), a request for an org that lives on **another** instance is forwarded
@@ -2272,7 +2312,8 @@ to the owner, signed. From HR-50b on the map stopped being only a projection: an
 **What is forwarded:** `POST /webhook/evolution/{org_id}/{instance}` and every route
 `/admin/v1/orgs/{org_id}/…`. **What always stays local:** `/healthz`, `/metrics`, `/openapi.json`,
 `/admin/v1/cluster/reload`, `/admin/v1/instance/model`, `/admin/v1/instance/model/test`,
-`/admin/v1/orgs` (without an org in the path, like creating/listing orgs) and the Console
+`/admin/v1/instance/update`, `/admin/v1/orgs` (without an org in the path, like creating/listing orgs) and
+the Console
 — none of them has an org in the path.
 
 **Peer headers** (never present in a common client request):
