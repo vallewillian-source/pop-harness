@@ -114,12 +114,13 @@ In practice you get:
 Three paths need no Rust toolchain: Docker Compose, the Linux systemd package and the desktop app. The server
 paths are documented step by step, with measured requirements and expected output, in
 [Install and run the server](docs/getting-started/server.md). This README uses release `0.5.0`; follow the guide
-for the current version.
+for the current version. The `stable` branch and the container tag `stable` point to the latest published
+release; pin `--branch v0.5.0` or the image tag `:0.5.0` for a reproducible install.
 
 ### Docker Compose (recommended)
 
 The default profile runs one `harness` service from the container image
-`ghcr.io/vallewillian-source/pop-harness:0.5.0` (or `:latest`); optional profiles add Evolution API and
+`ghcr.io/vallewillian-source/pop-harness:0.5.0` (or `:stable` / `:latest`); optional profiles add Evolution API and
 PostgreSQL (`whatsapp`) or Ollama (`local-model`, experimental). Compose publishes only `127.0.0.1:7480`;
 nothing else is exposed on the host.
 
@@ -151,8 +152,8 @@ expose port 7480 to the internet.
 ### Linux package (systemd, no Docker)
 
 Download `pop-harness-server-0.5.0-linux-x64.tar.gz` or `pop-harness-server-0.5.0-linux-arm64.tar.gz` from the
-[Releases page](https://github.com/vallewillian-source/pop-harness/releases), verify it with `SHA256SUMS`,
-`SHA256SUMS.asc` and the detached `.asc` signature using
+[Releases page](https://github.com/vallewillian-source/pop-harness/releases), verify it with the release
+`SHA256SUMS`, `SHA256SUMS.asc` and the detached `.asc` signature of the package using
 [`keys/pop-harness-release-signing.asc`](keys/pop-harness-release-signing.asc), then install `poph`,
 `poph-extractor` and `poph.service` (which runs `poph serve --managed`). The x64 package needs Ubuntu 22.04 or
 Debian 12 (or newer, glibc 2.35+); the ARM64 package needs Ubuntu 24.04 or newer (glibc 2.39+). The guide has

@@ -20,10 +20,50 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: "Publish the tested image to the private GHCR package"
+        description: "Publish the tested image to the private GHCR package (requires an approved release ref)"
         required: true
         type: boolean
         default: false
+      mode:
+        description: "build builds the image; promote retags an existing version manifest"
+        required: true
+        type: choice
+        options:
+          - build
+          - promote
+        default: build
+      make_public:
+        description: "Set the GHCR package visibility to public after an approved version-tag publication"
+        required: false
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      mode:
+        description: "build builds the image; promote retags an existing version manifest"
+        required: false
+        type: string
+        default: build
+      publish:
+        description: "Publish to the private GHCR package"
+        required: false
+        type: boolean
+        default: false
+      stable:
+        description: "Move stable and latest to the version manifest"
+        required: false
+        type: boolean
+        default: false
+      make_public:
+        description: "Set the GHCR package visibility to public"
+        required: false
+        type: boolean
+        default: false
+      expected_digest:
+        description: "Expected manifest digest when promoting a prepared version"
+        required: false
+        type: string
+        default: ""
 
 concurrency:
   group: server-image-${{ github.workflow }}-${{ github.ref }}
@@ -37,8 +77,139 @@ env:
   DOCKER_BUILDKIT: "1"
 
 jobs:
+  resolve:
+    name: Resolve release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.ref.outputs.version }}
+      revision: ${{ steps.ref.outputs.revision }}
+      publish: ${{ steps.ref.outputs.publish }}
+      stable: ${{ steps.ref.outputs.stable }}
+      mode: ${{ steps.ref.outputs.mode }}
+      make_public: ${{ steps.ref.outputs.make_public }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Validate ref, version and publication mode
+        id: ref
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          REF: ${{ github.ref }}
+          REPOSITORY: ${{ github.repository }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          COMMIT_SHA: ${{ github.sha }}
+          INPUT_MODE: ${{ inputs.mode }}
+          INPUT_PUBLISH: ${{ inputs.publish }}
+          INPUT_STABLE: ${{ inputs.stable }}
+          INPUT_MAKE_PUBLIC: ${{ inputs.make_public }}
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
+          test -n "$version"
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            revision="$PR_HEAD_SHA"
+          else
+            revision="$COMMIT_SHA"
+          fi
+          test -n "$revision"
+          mode="${INPUT_MODE:-build}"
+          publish=false
+          stable=false
+          make_public=false
+          case "$EVENT_NAME" in
+            pull_request)
+              ;;
+            workflow_dispatch)
+              if [ "${INPUT_PUBLISH:-false}" = "true" ]; then
+                test "$REPOSITORY" = "vallewillian-source/pop-harness" || { echo "refusing to publish from ${REPOSITORY}" >&2; exit 1; }
+                if [ "$REF_TYPE" = "tag" ]; then
+                  test "$REF_NAME" = "v${version}" || { echo "tag ${REF_NAME} does not match version v${version} in Cargo.toml" >&2; exit 1; }
+                  publish=true
+                  stable=true
+                elif [ "$REF_TYPE" = "branch" ] && [ "$REF_NAME" = "release/${version}" ]; then
+                  publish=true
+                elif [ "$REF_TYPE" = "branch" ] && [[ "$REF_NAME" =~ ^hotfix/.+$ ]]; then
+                  publish=true
+                else
+                  echo "publication requires tag v${version}, branch release/${version} or branch hotfix/*, got ${REF}" >&2
+                  exit 1
+                fi
+              fi
+              if [ "$mode" = "promote" ]; then
+                test "$publish" = "true" || { echo "mode promote requires publish=true" >&2; exit 1; }
+                test "$REF_TYPE" = "tag" && [ "$REF_NAME" = "v${version}" ] || { echo "mode promote requires the version tag v${version}, got ${REF}" >&2; exit 1; }
+                test "$stable" = "true" || { echo "mode promote requires stable publication" >&2; exit 1; }
+              fi
+              test "$mode" = "build" || [ "$mode" = "promote" ] || { echo "unknown mode ${mode}" >&2; exit 1; }
+              if [ "${INPUT_MAKE_PUBLIC:-false}" = "true" ]; then
+                test "$publish" = "true" || { echo "make_public requires publish=true" >&2; exit 1; }
+                test "$REF_TYPE" = "tag" && [ "$REF_NAME" = "v${version}" ] || { echo "make_public requires the version tag v${version}, got ${REF}" >&2; exit 1; }
+                make_public=true
+              fi
+              ;;
+            push|workflow_call)
+              test "$mode" = "build" || [ "$mode" = "promote" ] || { echo "unknown mode ${mode}" >&2; exit 1; }
+              if [ "$REF_TYPE" = "tag" ]; then
+                test "$REF_NAME" = "v${version}" || { echo "tag ${REF_NAME} does not match version v${version} in Cargo.toml" >&2; exit 1; }
+                if [ "${INPUT_PUBLISH:-false}" = "true" ]; then
+                  publish=true
+                  test "${INPUT_STABLE:-false}" = "true" || { echo "version tag publication must move stable" >&2; exit 1; }
+                  stable=true
+                fi
+              elif [ "$REF_TYPE" = "branch" ] && [ "$REF_NAME" = "release/${version}" ]; then
+                if [ "${INPUT_PUBLISH:-false}" = "true" ]; then publish=true; fi
+                test "${INPUT_STABLE:-false}" = "false" || { echo "release branch never moves stable" >&2; exit 1; }
+              elif [ "$REF_TYPE" = "branch" ] && [[ "$REF_NAME" =~ ^hotfix/.+$ ]]; then
+                if [ "${INPUT_PUBLISH:-false}" = "true" ]; then publish=true; fi
+                test "${INPUT_STABLE:-false}" = "false" || { echo "hotfix branch never moves stable" >&2; exit 1; }
+              elif [ "$REF_TYPE" = "branch" ] && [[ "$REF_NAME" =~ ^release/[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+                echo "branch ${REF_NAME} does not match version release/${version} in Cargo.toml" >&2
+                exit 1
+              else
+                echo "push ref ${REF} is not an approved release ref" >&2
+                exit 1
+              fi
+              if [ "${INPUT_PUBLISH:-false}" = "true" ]; then
+                test "$REPOSITORY" = "vallewillian-source/pop-harness" || { echo "refusing to publish from ${REPOSITORY}" >&2; exit 1; }
+              fi
+              if [ "$mode" = "promote" ]; then
+                test "$publish" = "true" || { echo "mode promote requires publish=true" >&2; exit 1; }
+                test "$REF_TYPE" = "tag" && [ "$REF_NAME" = "v${version}" ] || { echo "mode promote requires the version tag v${version}, got ${REF}" >&2; exit 1; }
+                test "$stable" = "true" || { echo "mode promote requires stable publication" >&2; exit 1; }
+              fi
+              if [ "${INPUT_MAKE_PUBLIC:-false}" = "true" ]; then
+                test "$publish" = "true" || { echo "make_public requires publish=true" >&2; exit 1; }
+                test "$REF_TYPE" = "tag" || { echo "make_public requires the version tag v${version}" >&2; exit 1; }
+                make_public=true
+              fi
+              ;;
+            *)
+              echo "unsupported event ${EVENT_NAME}" >&2
+              exit 1
+              ;;
+          esac
+          {
+            echo "version=${version}"
+            echo "revision=${revision}"
+            echo "publish=${publish}"
+            echo "stable=${stable}"
+            echo "mode=${mode}"
+            echo "make_public=${make_public}"
+          } >> "$GITHUB_OUTPUT"
+          echo "version=${version} revision=${revision} publish=${publish} stable=${stable} mode=${mode} make_public=${make_public}"
+
   build:
     name: Image (${{ matrix.arch }})
+    needs: resolve
+    if: needs.resolve.outputs.mode != 'promote'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
     permissions:
@@ -58,29 +229,22 @@ jobs:
         with:
           fetch-depth: ${{ matrix.fetch_depth }}
           persist-credentials: false
-      - name: Resolve version, revision and image tag
+      - name: Resolve image tag
         id: version
         shell: bash
         env:
-          EVENT_NAME: ${{ github.event_name }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          COMMIT_SHA: ${{ github.sha }}
+          VERSION: ${{ needs.resolve.outputs.version }}
+          REVISION: ${{ needs.resolve.outputs.revision }}
           ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
-          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
-          test -n "$version"
-          if [ "$EVENT_NAME" = "pull_request" ]; then
-            revision="$PR_HEAD_SHA"
-          else
-            revision="$COMMIT_SHA"
-          fi
-          test -n "$revision"
-          image="poph-launch-image:ci-${revision:0:12}-${ARCH}"
-          echo "version=${version}" >> "$GITHUB_OUTPUT"
-          echo "revision=${revision}" >> "$GITHUB_OUTPUT"
+          test -n "$VERSION"
+          test -n "$REVISION"
+          image="poph-launch-image:ci-${REVISION:0:12}-${ARCH}"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "revision=${REVISION}" >> "$GITHUB_OUTPUT"
           echo "image=${image}" >> "$GITHUB_OUTPUT"
-          echo "version=${version} revision=${revision} image=${image}"
+          echo "version=${VERSION} revision=${REVISION} image=${image}"
       - name: Build the image natively
         shell: bash
         env:
@@ -160,7 +324,7 @@ jobs:
           set -euo pipefail
           bash scripts/image-upgrade-smoke.sh --new-image "$IMAGE"
       - name: Save the tested image for publishing
-        if: github.event_name == 'workflow_dispatch' && inputs.publish == true && github.repository == 'vallewillian-source/pop-harness' && github.ref == 'refs/heads/main'
+        if: needs.resolve.outputs.publish == 'true' && github.repository == 'vallewillian-source/pop-harness'
         shell: bash
         env:
           IMAGE: ${{ steps.version.outputs.image }}
@@ -175,7 +339,7 @@ jobs:
           (cd "$out" && sha256sum image.tar.gz | LC_ALL=C sort -k 2 > SHA256SUMS)
           cat "$out/SHA256SUMS"
       - name: Upload the tested image for publishing
-        if: github.event_name == 'workflow_dispatch' && inputs.publish == true && github.repository == 'vallewillian-source/pop-harness' && github.ref == 'refs/heads/main'
+        if: needs.resolve.outputs.publish == 'true' && github.repository == 'vallewillian-source/pop-harness'
         uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08
         with:
           name: server-image-${{ matrix.arch }}
@@ -184,8 +348,8 @@ jobs:
 
   publish:
     name: Publish the private image
-    needs: build
-    if: github.event_name == 'workflow_dispatch' && inputs.publish == true && github.repository == 'vallewillian-source/pop-harness' && github.ref == 'refs/heads/main'
+    needs: [resolve, build]
+    if: always() && needs.resolve.outputs.publish == 'true' && needs.resolve.outputs.mode == 'build' && needs.build.result == 'success' && github.repository == 'vallewillian-source/pop-harness'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -214,6 +378,8 @@ jobs:
         shell: bash
         env:
           IMAGE_REPOSITORY: ghcr.io/vallewillian-source/pop-harness
+          EXPECTED_VERSION: ${{ needs.resolve.outputs.version }}
+          STABLE: ${{ needs.resolve.outputs.stable }}
         run: |
           set -euo pipefail
           (cd images/amd64 && sha256sum -c SHA256SUMS)
@@ -223,6 +389,7 @@ jobs:
           test "$version_amd64" = "$version_arm64"
           version="$version_amd64"
           test -n "$version"
+          test "$version" = "$EXPECTED_VERSION"
           for arch in amd64 arm64; do
             local_tag="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["image"])' "images/${arch}/meta.json")"
             docker load -i "images/${arch}/image.tar.gz" >/dev/null
@@ -230,9 +397,11 @@ jobs:
             docker tag "$local_tag" "${IMAGE_REPOSITORY}:${version}-${arch}"
             docker push "${IMAGE_REPOSITORY}:${version}-${arch}"
           done
-          docker buildx imagetools create \
-            --tag "${IMAGE_REPOSITORY}:${version}" \
-            --tag "${IMAGE_REPOSITORY}:latest" \
+          manifest_tags=(--tag "${IMAGE_REPOSITORY}:${version}")
+          if [ "$STABLE" = "true" ]; then
+            manifest_tags+=(--tag "${IMAGE_REPOSITORY}:stable" --tag "${IMAGE_REPOSITORY}:latest")
+          fi
+          docker buildx imagetools create "${manifest_tags[@]}" \
             "${IMAGE_REPOSITORY}:${version}-amd64" \
             "${IMAGE_REPOSITORY}:${version}-arm64"
           raw="${RUNNER_TEMP}/manifest-${version}.json"
@@ -253,13 +422,189 @@ jobs:
               print(f"PLATFORM {key} {platforms[key]}")
           PY
           digest="$(docker buildx imagetools inspect "${IMAGE_REPOSITORY}:${version}" --format '{{.Manifest.Digest}}')"
+          if [ "$STABLE" = "true" ]; then
+            for tag in stable latest; do
+              tag_digest="$(docker buildx imagetools inspect "${IMAGE_REPOSITORY}:${tag}" --format '{{.Manifest.Digest}}')"
+              test "$tag_digest" = "$digest" || { echo "tag ${tag} points to ${tag_digest}, expected ${digest}" >&2; exit 1; }
+            done
+          fi
           {
             echo "### Published image"
             echo ""
             echo "- Manifest tag: \`${IMAGE_REPOSITORY}:${version}\`"
-            echo "- Rolling tag: \`${IMAGE_REPOSITORY}:latest\`"
+            if [ "$STABLE" = "true" ]; then
+              echo "- Stable tag: \`${IMAGE_REPOSITORY}:stable\`"
+              echo "- Rolling tag: \`${IMAGE_REPOSITORY}:latest\`"
+            else
+              echo "- Stable tag: not moved; publishing a version tag moves \`stable\`"
+            fi
             echo "- Architecture tags: \`${IMAGE_REPOSITORY}:${version}-amd64\`, \`${IMAGE_REPOSITORY}:${version}-arm64\`"
             echo "- Manifest digest: \`${digest}\`"
-            echo "- Package visibility: private by default for a personal GHCR package; this workflow never changes it (publication is gated by G3/LHN-28)."
+            echo "- Package visibility: unchanged unless the explicit make_public input runs (publication is gated by G3/LHN-28)."
           } >> "$GITHUB_STEP_SUMMARY"
-          printf 'PUBLISHED %s:%s digest %s\n' "$IMAGE_REPOSITORY" "$version" "$digest"
+          printf 'PUBLISHED %s:%s digest %s stable %s\n' "$IMAGE_REPOSITORY" "$version" "$digest" "$STABLE"
+      - name: Write the image metadata
+        shell: bash
+        env:
+          VERSION: ${{ needs.resolve.outputs.version }}
+          REVISION: ${{ needs.resolve.outputs.revision }}
+        run: |
+          set -euo pipefail
+          raw="${RUNNER_TEMP}/manifest-${VERSION}.json"
+          digest="$(docker buildx imagetools inspect "${IMAGE_REPOSITORY}:${VERSION}" --format '{{.Manifest.Digest}}')"
+          metadata_dir="${RUNNER_TEMP}/image-metadata"
+          mkdir -p "$metadata_dir"
+          python3 - "$raw" "$digest" "$VERSION" "$REVISION" "$metadata_dir/pop-harness-server-image-${VERSION}.json" <<'PY'
+          import json, sys
+          raw, digest, version, revision, destination = sys.argv[1:6]
+          data = json.load(open(raw, encoding="utf-8"))
+          platforms = {}
+          for item in data.get("manifests", []):
+              platform = item.get("platform", {})
+              if platform.get("os") in (None, "", "unknown") or platform.get("architecture") in (None, "", "unknown"):
+                  continue
+              platforms[f"{platform.get('os')}/{platform.get('architecture')}"] = item.get("digest")
+          assert set(platforms) == {"linux/amd64", "linux/arm64"}, platforms
+          metadata = {
+              "schema": 1,
+              "repository": "ghcr.io/vallewillian-source/pop-harness",
+              "version": version,
+              "revision": revision,
+              "image": f"ghcr.io/vallewillian-source/pop-harness:{version}",
+              "digest": digest,
+              "platforms": platforms,
+          }
+          with open(destination, "w", encoding="utf-8") as handle:
+              handle.write(json.dumps(metadata, indent=2, sort_keys=True) + "\n")
+          PY
+          cat "$metadata_dir/pop-harness-server-image-${VERSION}.json"
+      - name: Upload the image metadata
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08
+        with:
+          name: server-image-metadata
+          path: ${{ runner.temp }}/image-metadata
+          retention-days: 3
+
+  promote:
+    name: Promote the prepared image
+    needs: [resolve]
+    if: always() && needs.resolve.outputs.mode == 'promote' && needs.resolve.outputs.publish == 'true' && needs.resolve.outputs.stable == 'true' && github.repository == 'vallewillian-source/pop-harness'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Log in to GHCR
+        uses: docker/login-action@9780b0c442fbb1117ed29e0efdff1e18412f7567
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@b5ca514318bd6ebac0fb2aedd5d36ec1b5c232a2
+      - name: Retag the prepared manifest as stable and latest
+        shell: bash
+        env:
+          EXPECTED_VERSION: ${{ needs.resolve.outputs.version }}
+          REVISION: ${{ needs.resolve.outputs.revision }}
+          EXPECTED_DIGEST: ${{ inputs.expected_digest }}
+        run: |
+          set -euo pipefail
+          source_ref="${IMAGE_REPOSITORY}:${EXPECTED_VERSION}"
+          raw="${RUNNER_TEMP}/manifest-${EXPECTED_VERSION}.json"
+          docker buildx imagetools inspect --raw "$source_ref" > "$raw"
+          python3 - "$raw" <<'PY'
+          import json, sys
+          data = json.load(open(sys.argv[1], encoding="utf-8"))
+          manifests = data.get("manifests", [])
+          platforms = {}
+          for item in manifests:
+              platform = item.get("platform", {})
+              if platform.get("os") in (None, "", "unknown") or platform.get("architecture") in (None, "", "unknown"):
+                  continue
+              platforms[f"{platform.get('os')}/{platform.get('architecture')}"] = item.get("digest")
+          assert set(platforms) == {"linux/amd64", "linux/arm64"}, platforms
+          for key in sorted(platforms):
+              print(f"PLATFORM {key} {platforms[key]}")
+          PY
+          digest="$(docker buildx imagetools inspect "$source_ref" --format '{{.Manifest.Digest}}')"
+          if [ -n "${EXPECTED_DIGEST:-}" ]; then
+            test "$digest" = "$EXPECTED_DIGEST" || { echo "prepared manifest digest ${digest} does not match release metadata ${EXPECTED_DIGEST}" >&2; exit 1; }
+          fi
+          docker buildx imagetools create \
+            --tag "${IMAGE_REPOSITORY}:stable" \
+            --tag "${IMAGE_REPOSITORY}:latest" \
+            "${IMAGE_REPOSITORY}@${digest}"
+          for tag in stable latest; do
+            tag_digest="$(docker buildx imagetools inspect "${IMAGE_REPOSITORY}:${tag}" --format '{{.Manifest.Digest}}')"
+            test "$tag_digest" = "$digest" || { echo "tag ${tag} points to ${tag_digest}, expected ${digest}" >&2; exit 1; }
+          done
+          metadata_dir="${RUNNER_TEMP}/image-metadata"
+          mkdir -p "$metadata_dir"
+          python3 - "$raw" "$digest" "$EXPECTED_VERSION" "$REVISION" "$metadata_dir/pop-harness-server-image-${EXPECTED_VERSION}.json" <<'PY'
+          import json, sys
+          raw, digest, version, revision, destination = sys.argv[1:6]
+          data = json.load(open(raw, encoding="utf-8"))
+          platforms = {}
+          for item in data.get("manifests", []):
+              platform = item.get("platform", {})
+              if platform.get("os") in (None, "", "unknown") or platform.get("architecture") in (None, "", "unknown"):
+                  continue
+              platforms[f"{platform.get('os')}/{platform.get('architecture')}"] = item.get("digest")
+          assert set(platforms) == {"linux/amd64", "linux/arm64"}, platforms
+          metadata = {
+              "schema": 1,
+              "repository": "ghcr.io/vallewillian-source/pop-harness",
+              "version": version,
+              "revision": revision,
+              "image": f"ghcr.io/vallewillian-source/pop-harness:{version}",
+              "digest": digest,
+              "platforms": platforms,
+          }
+          with open(destination, "w", encoding="utf-8") as handle:
+              handle.write(json.dumps(metadata, indent=2, sort_keys=True) + "\n")
+          PY
+          cat "$metadata_dir/pop-harness-server-image-${EXPECTED_VERSION}.json"
+          {
+            echo "### Promoted image"
+            echo ""
+            echo "- Manifest tag: \`${IMAGE_REPOSITORY}:${EXPECTED_VERSION}\`"
+            echo "- Stable tag: \`${IMAGE_REPOSITORY}:stable\`"
+            echo "- Rolling tag: \`${IMAGE_REPOSITORY}:latest\`"
+            echo "- Manifest digest: \`${digest}\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+          printf 'PROMOTED %s:%s digest %s stable true\n' "$IMAGE_REPOSITORY" "$EXPECTED_VERSION" "$digest"
+      - name: Upload the image metadata
+        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08
+        with:
+          name: server-image-metadata
+          path: ${{ runner.temp }}/image-metadata
+          retention-days: 3
+
+  visibility:
+    name: Set the GHCR package visibility
+    needs: [resolve, publish, promote]
+    if: always() && needs.resolve.outputs.make_public == 'true' && needs.resolve.outputs.publish == 'true' && github.repository == 'vallewillian-source/pop-harness' && (needs.publish.result == 'success' || needs.promote.result == 'success')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Set the GHCR package visibility to public
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          owner="${REPOSITORY%%/*}"
+          package="${IMAGE_REPOSITORY##*/}"
+          if ! gh api --method PATCH "/users/${owner}/packages/container/${package}" -f visibility=public >/dev/null; then
+            echo "could not set visibility to public with GITHUB_TOKEN; set it manually at https://github.com/users/${owner}/packages/container/${package}/settings" >&2
+            exit 1
+          fi
+          visibility="$(gh api "/users/${owner}/packages/container/${package}" --jq '.visibility')"
+          echo "visibility=${visibility}"
+          test "$visibility" = "public"

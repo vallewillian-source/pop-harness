@@ -1,0 +1,549 @@
+name: Release
+
+on:
+  push:
+    branches:
+      - 'release/[0-9]+.[0-9]+.[0-9]+'
+      - 'hotfix/*'
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+
+concurrency:
+  group: release-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    name: Resolve release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.ref.outputs.version }}
+      revision: ${{ steps.ref.outputs.revision }}
+      tag: ${{ steps.ref.outputs.tag }}
+      mode: ${{ steps.ref.outputs.mode }}
+      needs_build: ${{ steps.state.outputs.needs_build }}
+      prepared: ${{ steps.state.outputs.prepared }}
+      already_published: ${{ steps.state.outputs.already_published }}
+      image_mode: ${{ steps.state.outputs.image_mode }}
+      stable: ${{ steps.ref.outputs.stable }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Validate ref and version
+        id: ref
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          REF: ${{ github.ref }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          test "$EVENT_NAME" = "push" || { echo "release runs only on a push to an approved release ref" >&2; exit 1; }
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
+          test -n "$version"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "version ${version} is not X.Y.Z" >&2; exit 1; }
+          mode=""
+          stable="false"
+          case "$REF_TYPE" in
+            tag)
+              test "$REF_NAME" = "v${version}" || { echo "tag ${REF_NAME} does not match version v${version} in Cargo.toml" >&2; exit 1; }
+              mode="publish"
+              stable="true"
+              ;;
+            branch)
+              if [ "$REF_NAME" = "release/${version}" ] || [[ "$REF_NAME" =~ ^hotfix/.+$ ]]; then
+                mode="prepare"
+              else
+                echo "branch ${REF_NAME} is not release/${version} or hotfix/*" >&2
+                exit 1
+              fi
+              ;;
+            *)
+              echo "ref ${REF} is not an approved release ref" >&2
+              exit 1
+              ;;
+          esac
+          {
+            echo "version=${version}"
+            echo "revision=${COMMIT_SHA}"
+            echo "tag=v${version}"
+            echo "mode=${mode}"
+            echo "stable=${stable}"
+          } >> "$GITHUB_OUTPUT"
+          echo "version=${version} revision=${COMMIT_SHA} tag=v${version} mode=${mode} stable=${stable}"
+      - name: Check version consistency
+        run: bash scripts/check-version.sh
+      - name: Validate the closed changelog section
+        shell: bash
+        env:
+          VERSION: ${{ steps.ref.outputs.version }}
+        run: |
+          set -euo pipefail
+          python3 scripts/release/extract-changelog.py "$VERSION" CHANGELOG.md > /dev/null
+          echo "changelog section for ${VERSION} is present"
+      - name: Inspect release state
+        id: state
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          VERSION: ${{ steps.ref.outputs.version }}
+          MODE: ${{ steps.ref.outputs.mode }}
+        run: |
+          set -euo pipefail
+          tag="v${VERSION}"
+          releases="$(gh api "repos/${REPOSITORY}/releases?per_page=100" --paginate --slurp)"
+          release_id="$(printf '%s' "$releases" | python3 -c 'import json,sys; pages=json.load(sys.stdin); flat=[item for page in pages for item in page]; tag=sys.argv[1]; found=next((item for item in flat if item.get("tag_name") == tag), None); print(found["id"] if found else "")' "$tag")"
+          exists=false
+          draft=false
+          if [ -n "$release_id" ]; then
+            exists=true
+            draft="$(gh api "repos/${REPOSITORY}/releases/${release_id}" --jq '.draft')"
+          fi
+          needs_build=true
+          prepared=false
+          already_published=false
+          image_mode=build
+          if [ "$MODE" = "prepare" ]; then
+            if [ "$exists" = "true" ] && [ "$draft" != "true" ]; then
+              echo "release ${tag} is already published; refusing to prepare it again" >&2
+              exit 1
+            fi
+          else
+            if [ "$exists" = "true" ]; then
+              prepared=true
+              needs_build=false
+              if [ "$draft" = "true" ]; then
+                image_mode=promote
+              else
+                already_published=true
+                image_mode=promote
+              fi
+            fi
+          fi
+          {
+            echo "needs_build=${needs_build}"
+            echo "prepared=${prepared}"
+            echo "already_published=${already_published}"
+            echo "image_mode=${image_mode}"
+          } >> "$GITHUB_OUTPUT"
+          echo "exists=${exists} draft=${draft} needs_build=${needs_build} prepared=${prepared} already_published=${already_published} image_mode=${image_mode}"
+
+  verify:
+    name: Verify prepared release
+    needs: resolve
+    if: needs.resolve.outputs.prepared == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      digest: ${{ steps.metadata.outputs.digest }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPOSITORY: ${{ github.repository }}
+      VERSION: ${{ needs.resolve.outputs.version }}
+      REVISION: ${{ needs.resolve.outputs.revision }}
+      TAG: ${{ needs.resolve.outputs.tag }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Download the prepared release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p downloaded/draft
+          releases="$(gh api "repos/${REPOSITORY}/releases?per_page=100" --paginate --slurp)"
+          release_id="$(printf '%s' "$releases" | python3 -c 'import json,sys; pages=json.load(sys.stdin); flat=[item for page in pages for item in page]; tag=sys.argv[1]; found=next((item for item in flat if item.get("tag_name") == tag), None); print(found["id"] if found else "")' "$TAG")"
+          test -n "$release_id" || { echo "no release found for ${TAG}" >&2; exit 1; }
+          release="$(gh api "repos/${REPOSITORY}/releases/${release_id}")"
+          printf '%s' "$release" | python3 -c 'import json,sys; [print(asset["id"], asset["name"]) for asset in json.load(sys.stdin).get("assets", [])]' | while read -r asset_id name; do
+            gh api -H "Accept: application/octet-stream" "repos/${REPOSITORY}/releases/assets/${asset_id}" > "downloaded/draft/${name}"
+          done
+          ls -l downloaded/draft
+      - name: Verify the prepared release assets
+        env:
+          LC_ALL: C
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "downloaded/draft" "$VERSION" <<'PY'
+          import pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          version = sys.argv[2]
+          assets = [
+              f"pop-harness-server-{version}-linux-x64.tar.gz",
+              f"pop-harness-server-{version}-linux-arm64.tar.gz",
+              f"POP-Harness-Desktop-{version}-linux-x86_64.AppImage",
+              f"POP-Harness-Desktop-{version}-macos-arm64.dmg",
+              f"POP-Harness-Desktop-{version}-macos-arm64.zip",
+              f"POP-Harness-Desktop-{version}-windows-x64-setup.exe",
+              f"pop-harness-server-image-{version}.json",
+          ]
+          expected = set(assets) | {"SHA256SUMS", "SHA256SUMS.asc"} | {f"{name}.asc" for name in assets}
+          present = {path.name for path in root.iterdir() if path.is_file()}
+          missing = sorted(expected - present)
+          unexpected = sorted(present - expected)
+          if missing or unexpected:
+              print(f"missing={missing} unexpected={unexpected}", file=sys.stderr)
+              sys.exit(1)
+          PY
+          python3 - "downloaded/draft/pop-harness-server-image-${VERSION}.json" "$VERSION" "$REVISION" <<'PY'
+          import json, sys
+          path, version, revision = sys.argv[1:4]
+          data = json.load(open(path, encoding="utf-8"))
+          assert data.get("version") == version, data
+          assert data.get("revision") == revision, data
+          assert data.get("digest", "").startswith("sha256:"), data
+          assert set(data.get("platforms", {})) == {"linux/amd64", "linux/arm64"}, data
+          print(f"prepared image digest {data['digest']} revision {revision}")
+          PY
+          verifyhome="$(mktemp -d)"
+          chmod 700 "$verifyhome"
+          GNUPGHOME="$verifyhome" gpg --batch --import keys/pop-harness-release-signing.asc
+          if ! output="$(GNUPGHOME="$verifyhome" gpg --batch --verify downloaded/draft/SHA256SUMS.asc downloaded/draft/SHA256SUMS 2>&1)"; then
+            printf '%s\n' "$output"
+            echo "verification failed for SHA256SUMS" >&2
+            exit 1
+          fi
+          printf '%s\n' "$output" | grep -q "Good signature" || { echo "no good signature for SHA256SUMS" >&2; exit 1; }
+          for asc in downloaded/draft/*.asc; do
+            if [ "$asc" = "downloaded/draft/SHA256SUMS.asc" ]; then
+              continue
+            fi
+            file="${asc%.asc}"
+            if ! output="$(GNUPGHOME="$verifyhome" gpg --batch --verify "$asc" "$file" 2>&1)"; then
+              printf '%s\n' "$output"
+              echo "verification failed for $file" >&2
+              exit 1
+            fi
+            printf '%s\n' "$output" | grep -q "Good signature" || { echo "no good signature for $file" >&2; exit 1; }
+          done
+          (cd downloaded/draft && sha256sum -c SHA256SUMS)
+      - name: Record the prepared image metadata
+        id: metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          metadata="downloaded/image/pop-harness-server-image-${VERSION}.json"
+          digest="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["digest"])' "$metadata")"
+          test -n "$digest"
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+          echo "prepared digest ${digest}"
+
+  image:
+    name: Server image
+    needs: [resolve, verify]
+    if: always() && needs.resolve.result == 'success' && (needs.resolve.outputs.prepared != 'true' || needs.verify.result == 'success')
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/server-image.yml
+    with:
+      mode: ${{ needs.resolve.outputs.image_mode }}
+      publish: true
+      stable: ${{ needs.resolve.outputs.stable == 'true' }}
+      make_public: false
+      expected_digest: ${{ needs.verify.outputs.digest }}
+    secrets: inherit
+
+  package:
+    name: Server package
+    needs: resolve
+    if: needs.resolve.outputs.mode == 'prepare' || needs.resolve.outputs.needs_build == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/server-package.yml
+    secrets: inherit
+
+  desktop:
+    name: Desktop application
+    needs: resolve
+    if: needs.resolve.outputs.mode == 'prepare' || needs.resolve.outputs.needs_build == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/desktop-release.yml
+    with:
+      version: ${{ needs.resolve.outputs.version }}
+    secrets: inherit
+
+  release:
+    name: Unified release
+    needs: [resolve, verify, image, package, desktop]
+    if: always() && needs.resolve.result == 'success' && needs.image.result == 'success' && (needs.resolve.outputs.prepared != 'true' || needs.verify.result == 'success') && (needs.resolve.outputs.needs_build != 'true' || (needs.package.result == 'success' && needs.desktop.result == 'success'))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPOSITORY: ${{ github.repository }}
+      VERSION: ${{ needs.resolve.outputs.version }}
+      REVISION: ${{ needs.resolve.outputs.revision }}
+      TAG: ${{ needs.resolve.outputs.tag }}
+      MODE: ${{ needs.resolve.outputs.mode }}
+      NEEDS_BUILD: ${{ needs.resolve.outputs.needs_build }}
+      PREPARED: ${{ needs.resolve.outputs.prepared }}
+      ALREADY_PUBLISHED: ${{ needs.resolve.outputs.already_published }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Download the current image metadata
+        uses: actions/download-artifact@b14cf4c92620c250e1c074ab0a5800e37df86765
+        with:
+          name: server-image-metadata
+          path: downloaded/image
+      - name: Download the x64 server package
+        if: env.NEEDS_BUILD == 'true'
+        uses: actions/download-artifact@b14cf4c92620c250e1c074ab0a5800e37df86765
+        with:
+          name: pop-harness-server-x64
+          path: downloaded/server-x64
+      - name: Download the arm64 server package
+        if: env.NEEDS_BUILD == 'true'
+        uses: actions/download-artifact@b14cf4c92620c250e1c074ab0a5800e37df86765
+        with:
+          name: pop-harness-server-arm64
+          path: downloaded/server-arm64
+      - name: Download the Linux desktop application
+        if: env.NEEDS_BUILD == 'true'
+        uses: actions/download-artifact@b14cf4c92620c250e1c074ab0a5800e37df86765
+        with:
+          name: POP-Harness-Desktop-${{ needs.resolve.outputs.version }}-linux-x86_64
+          path: downloaded/desktop-linux
+      - name: Download the macOS desktop application
+        if: env.NEEDS_BUILD == 'true'
+        uses: actions/download-artifact@b14cf4c92620c250e1c074ab0a5800e37df86765
+        with:
+          name: POP-Harness-Desktop-${{ needs.resolve.outputs.version }}-macos-arm64
+          path: downloaded/desktop-mac
+      - name: Download the Windows desktop application
+        if: env.NEEDS_BUILD == 'true'
+        uses: actions/download-artifact@b14cf4c92620c250e1c074ab0a5800e37df86765
+        with:
+          name: POP-Harness-Desktop-${{ needs.resolve.outputs.version }}-windows-x64
+          path: downloaded/desktop-win
+      - name: Assemble release assets
+        if: env.NEEDS_BUILD == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          copy_asset() {
+            local dir="$1"
+            local name="$2"
+            local source
+            source="$(find "$dir" -type f -name "$name" -print -quit)"
+            test -n "$source" || { echo "missing artifact ${name} under ${dir}" >&2; exit 1; }
+            cp "$source" "release-assets/${name}"
+          }
+          copy_asset downloaded/server-x64 "pop-harness-server-${VERSION}-linux-x64.tar.gz"
+          copy_asset downloaded/server-arm64 "pop-harness-server-${VERSION}-linux-arm64.tar.gz"
+          copy_asset downloaded/desktop-linux "POP-Harness-Desktop-${VERSION}-linux-x86_64.AppImage"
+          copy_asset downloaded/desktop-mac "POP-Harness-Desktop-${VERSION}-macos-arm64.dmg"
+          copy_asset downloaded/desktop-mac "POP-Harness-Desktop-${VERSION}-macos-arm64.zip"
+          copy_asset downloaded/desktop-win "POP-Harness-Desktop-${VERSION}-windows-x64-setup.exe"
+          copy_asset downloaded/image "pop-harness-server-image-${VERSION}.json"
+          ls -l release-assets
+      - name: Verify the image metadata
+        if: env.NEEDS_BUILD == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "release-assets/pop-harness-server-image-${VERSION}.json" "$VERSION" "$REVISION" <<'PY'
+          import json, sys
+          path, version, revision = sys.argv[1:4]
+          data = json.load(open(path, encoding="utf-8"))
+          assert data.get("version") == version, data
+          assert data.get("revision") == revision, data
+          assert data.get("digest", "").startswith("sha256:"), data
+          assert set(data.get("platforms", {})) == {"linux/amd64", "linux/arm64"}, data
+          print(f"image digest {data['digest']} revision {revision}")
+          PY
+      - name: Write the unified SHA256SUMS
+        if: env.NEEDS_BUILD == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t names < <(cd release-assets && find . -maxdepth 1 -type f ! -name SHA256SUMS ! -name '*.asc' -printf '%f\n' | LC_ALL=C sort)
+          test "${#names[@]}" -gt 0
+          (cd release-assets && sha256sum "${names[@]}" > SHA256SUMS)
+          cat release-assets/SHA256SUMS
+      - name: Import the release signing key
+        id: key
+        if: env.NEEDS_BUILD == 'true'
+        shell: bash
+        env:
+          GPG_SIGNING_PRIVATE_KEY: ${{ secrets.GPG_SIGNING_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          test -n "$GPG_SIGNING_PRIVATE_KEY" || { echo "GPG_SIGNING_PRIVATE_KEY secret is empty" >&2; exit 1; }
+          gnupghome="$(mktemp -d)"
+          chmod 700 "$gnupghome"
+          echo "GNUPGHOME=$gnupghome" >> "$GITHUB_ENV"
+          printf '%s' "$GPG_SIGNING_PRIVATE_KEY" | GNUPGHOME="$gnupghome" gpg --batch --import
+          fingerprint="$(GNUPGHOME="$gnupghome" gpg --batch --with-colons --list-secret-keys | awk -F: '$1 == "fpr" { print $10; exit }')"
+          test -n "$fingerprint" || { echo "no secret key imported" >&2; exit 1; }
+          test "$fingerprint" = "3D7AFBF698C4756187B1607B18EC990C79A08AFB" || { echo "unexpected signing fingerprint" >&2; exit 1; }
+          echo "fingerprint=$fingerprint" >> "$GITHUB_OUTPUT"
+          echo "signing fingerprint $fingerprint"
+      - name: Sign SHA256SUMS and every release asset
+        if: env.NEEDS_BUILD == 'true'
+        shell: bash
+        env:
+          GPG_SIGNING_PASSPHRASE: ${{ secrets.GPG_SIGNING_PASSPHRASE }}
+          SIGNING_FINGERPRINT: ${{ steps.key.outputs.fingerprint }}
+        run: |
+          set -euo pipefail
+          test -n "$GPG_SIGNING_PASSPHRASE" || { echo "GPG_SIGNING_PASSPHRASE secret is empty" >&2; exit 1; }
+          test -n "$SIGNING_FINGERPRINT" || { echo "signing fingerprint is empty" >&2; exit 1; }
+          mapfile -t names < <(cd release-assets && find . -maxdepth 1 -type f ! -name '*.asc' -printf '%f\n' | LC_ALL=C sort)
+          test "${#names[@]}" -gt 0
+          for name in "${names[@]}"; do
+            file="release-assets/${name}"
+            gpg --batch --yes --pinentry-mode loopback --passphrase "$GPG_SIGNING_PASSPHRASE" --local-user "$SIGNING_FINGERPRINT" --armor --detach-sign --output "${file}.asc" "$file"
+          done
+          ls -l release-assets
+      - name: Verify the release signatures
+        env:
+          LC_ALL: C
+        if: env.NEEDS_BUILD == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          verifyhome="$(mktemp -d)"
+          chmod 700 "$verifyhome"
+          GNUPGHOME="$verifyhome" gpg --batch --import keys/pop-harness-release-signing.asc
+          mapfile -t names < <(cd release-assets && find . -maxdepth 1 -type f ! -name '*.asc' -printf '%f\n' | LC_ALL=C sort)
+          test "${#names[@]}" -gt 0
+          for name in "${names[@]}"; do
+            file="release-assets/${name}"
+            if ! output="$(GNUPGHOME="$verifyhome" gpg --batch --verify "${file}.asc" "$file" 2>&1)"; then
+              printf '%s\n' "$output"
+              echo "verification failed for $file" >&2
+              exit 1
+            fi
+            printf '%s\n' "$output" | grep -q "Good signature" || { echo "no good signature for $file" >&2; exit 1; }
+          done
+          (cd release-assets && sha256sum -c SHA256SUMS)
+      - name: Prepare release notes
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/release/extract-changelog.py "$VERSION" CHANGELOG.md > release-notes.md
+          if [ "$NEEDS_BUILD" = "true" ]; then
+            metadata="release-assets/pop-harness-server-image-${VERSION}.json"
+          else
+            metadata="downloaded/draft/pop-harness-server-image-${VERSION}.json"
+          fi
+          digest="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["digest"])' "$metadata")"
+          {
+            echo ""
+            echo "## Release artifacts"
+            echo ""
+            if [ "$MODE" = "publish" ]; then
+              echo "- Container image: \`ghcr.io/vallewillian-source/pop-harness:${VERSION}\` (digest \`${digest}\`); \`stable\` and \`latest\` point to this digest."
+            else
+              echo "- Container image: \`ghcr.io/vallewillian-source/pop-harness:${VERSION}\` (digest \`${digest}\`); \`stable\` and \`latest\` move when the version tag is published."
+            fi
+            echo "- Architecture tags: \`${VERSION}-amd64\` and \`${VERSION}-arm64\`."
+            echo ""
+            echo "Assets in this release:"
+            echo ""
+            echo "- \`pop-harness-server-${VERSION}-linux-x64.tar.gz\`"
+            echo "- \`pop-harness-server-${VERSION}-linux-arm64.tar.gz\`"
+            echo "- \`POP-Harness-Desktop-${VERSION}-linux-x86_64.AppImage\`"
+            echo "- \`POP-Harness-Desktop-${VERSION}-macos-arm64.dmg\`"
+            echo "- \`POP-Harness-Desktop-${VERSION}-macos-arm64.zip\`"
+            echo "- \`POP-Harness-Desktop-${VERSION}-windows-x64-setup.exe\`"
+            echo "- \`pop-harness-server-image-${VERSION}.json\`"
+            echo "- \`SHA256SUMS\`, \`SHA256SUMS.asc\` and one detached \`.asc\` per asset"
+            echo ""
+            echo "Verify with the release signing key \`keys/pop-harness-release-signing.asc\` (fingerprint \`3D7AFBF698C4756187B1607B18EC990C79A08AFB\`)."
+          } >> release-notes.md
+          cat release-notes.md
+      - name: Create or update the draft release
+        if: env.NEEDS_BUILD == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          releases="$(gh api "repos/${REPOSITORY}/releases?per_page=100" --paginate --slurp)"
+          release_id="$(printf '%s' "$releases" | python3 -c 'import json,sys; pages=json.load(sys.stdin); flat=[item for page in pages for item in page]; tag=sys.argv[1]; found=next((item for item in flat if item.get("tag_name") == tag), None); print(found["id"] if found else "")' "$TAG")"
+          if [ -n "$release_id" ]; then
+            existing="$(gh api "repos/${REPOSITORY}/releases/${release_id}")"
+            draft="$(printf '%s' "$existing" | python3 -c 'import json,sys; print(str(json.load(sys.stdin).get("draft", False)).lower())')"
+            test "$draft" = "true" || { echo "release ${TAG} is already published" >&2; exit 1; }
+            printf '%s' "$existing" | python3 -c 'import json,sys; print("\n".join(str(asset["id"]) for asset in json.load(sys.stdin).get("assets", [])))' | while IFS= read -r asset_id; do
+              if [ -n "$asset_id" ]; then
+                gh api --method DELETE "repos/${REPOSITORY}/releases/assets/${asset_id}" >/dev/null
+              fi
+            done
+            gh release edit "$TAG" --repo "$REPOSITORY" --title "POP Harness v${VERSION}" --notes-file release-notes.md
+          elif [ "$MODE" = "prepare" ]; then
+            gh release create "$TAG" --repo "$REPOSITORY" --draft --target "$REVISION" --title "POP Harness v${VERSION}" --notes-file release-notes.md
+          else
+            gh release create "$TAG" --repo "$REPOSITORY" --draft --verify-tag --title "POP Harness v${VERSION}" --notes-file release-notes.md
+          fi
+          gh release upload "$TAG" release-assets/* --repo "$REPOSITORY" --clobber
+      - name: Update the prepared release notes
+        if: env.PREPARED == 'true' && env.ALREADY_PUBLISHED != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release edit "$TAG" --repo "$REPOSITORY" --title "POP Harness v${VERSION}" --notes-file release-notes.md
+      - name: Publish the release
+        if: env.MODE == 'publish' && env.ALREADY_PUBLISHED != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release edit "$TAG" --repo "$REPOSITORY" --draft=false --latest
+          releases="$(gh api "repos/${REPOSITORY}/releases?per_page=100" --paginate --slurp)"
+          is_draft="$(printf '%s' "$releases" | python3 -c 'import json,sys; pages=json.load(sys.stdin); flat=[item for page in pages for item in page]; tag=sys.argv[1]; found=next((item for item in flat if item.get("tag_name") == tag), None); print(str(found["draft"]).lower() if found else "missing")' "$TAG")"
+          test "$is_draft" = "false"
+      - name: Move the stable branch
+        if: env.MODE == 'publish'
+        shell: bash
+        run: |
+          set -euo pipefail
+          current="$(gh api "repos/${REPOSITORY}/git/ref/heads/stable" --jq '.object.sha' 2>/dev/null || true)"
+          if [ -z "$current" ]; then
+            gh api --method POST "repos/${REPOSITORY}/git/refs" -f ref="refs/heads/stable" -f sha="$REVISION" >/dev/null
+          elif [ "$current" != "$REVISION" ]; then
+            gh api --method PATCH "repos/${REPOSITORY}/git/refs/heads/stable" -f sha="$REVISION" -F force=true >/dev/null
+          fi
+          test "$(gh api "repos/${REPOSITORY}/git/ref/heads/stable" --jq '.object.sha')" = "$REVISION"
+      - name: Release summary
+        shell: bash
+        run: |
+          set -euo pipefail
+          releases="$(gh api "repos/${REPOSITORY}/releases?per_page=100" --paginate --slurp)"
+          release_id="$(printf '%s' "$releases" | python3 -c 'import json,sys; pages=json.load(sys.stdin); flat=[item for page in pages for item in page]; tag=sys.argv[1]; found=next((item for item in flat if item.get("tag_name") == tag), None); print(found["id"] if found else "")' "$TAG")"
+          test -n "$release_id" || { echo "no release found for ${TAG}" >&2; exit 1; }
+          release="$(gh api "repos/${REPOSITORY}/releases/${release_id}")"
+          draft="$(printf '%s' "$release" | python3 -c 'import json,sys; print(str(json.load(sys.stdin)["draft"]).lower())')"
+          url="$(printf '%s' "$release" | python3 -c 'import json,sys; print(json.load(sys.stdin)["html_url"])')"
+          names="$(printf '%s' "$release" | python3 -c 'import json,sys; print(", ".join(asset["name"] for asset in json.load(sys.stdin).get("assets", [])))')"
+          {
+            echo "### Unified release ${VERSION}"
+            echo ""
+            echo "- Mode: \`${MODE}\`"
+            echo "- Tag: \`${TAG}\`"
+            echo "- Published: \`$(if [ "$draft" = "false" ]; then echo true; else echo false; fi)\`"
+            echo "- Release: ${url}"
+            echo "- Assets: ${names}"
+          } >> "$GITHUB_STEP_SUMMARY"
+          printf 'RELEASE %s url=%s draft=%s mode=%s assets=%s\n' "$TAG" "$url" "$draft" "$MODE" "$names"
