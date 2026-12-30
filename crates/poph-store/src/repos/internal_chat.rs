@@ -146,10 +146,10 @@ impl InternalChat<'_> {
             }
         }
         let resolved = self.0.write(move |conn| {
-            if participants.len() == 2 {
-                if let Some(existing) = existing_direct(conn, &text_org, &participants)? {
-                    return Ok(existing);
-                }
+            if participants.len() == 2
+                && let Some(existing) = existing_direct(conn, &text_org, &participants)?
+            {
+                return Ok(existing);
             }
             let anchor = anchor_agent(conn, &text_org, now)?;
             conn.execute(
