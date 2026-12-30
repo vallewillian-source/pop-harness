@@ -1,9 +1,10 @@
 # POP Harness: what leaves the server
 
-What leaves a POP Harness server is defined by its configuration: the server sends nothing on its own
-initiative, and it carries no telemetry, analytics or update check of its own. This page lists every
-destination the code can contact, what goes there, when, and the exact setting that turns each one off,
-for an operator who has to answer "what data leaves this machine, and to whom".
+What leaves a POP Harness server is defined by its configuration: the server carries no telemetry or
+analytics, and its only request on its own initiative is the daily update check described below, which
+can be turned off. This page lists every destination the code can contact, what goes there, when, and the
+exact setting that turns each one off, for an operator who has to answer "what data leaves this machine,
+and to whom".
 
 ## Destinations
 
@@ -22,6 +23,7 @@ for an operator who has to answer "what data leaves this machine, and to whom".
 | HTTP effect services (`http_effects."<organization>".sync_calendar` `url`) | The Case calendar effect (POST, at most 16 KiB, `Idempotency-Key` header) | Only when declared for the organization; a missing declaration, kind or credential leaves the effect `pending` and sends nothing | Remove the `[http_effects...]` entry |
 | Other Harness instances (`cluster.toml` `[[instances]]` `url`) | Forwarded admin, webhook and live-chat requests, cluster health checks, and the cross-instance org listing | Only with a `cluster.toml` that declares peers; single-instance mode sends nothing | Remove `cluster.toml` (or run the single-instance map): no peers, no forwarding |
 | External identity key set (`auth.external.jwks_url`) | A GET of the public JWKS document (no user data); the result is cached and refetched at most once per unknown key id, throttled | Only when `[auth] mode` is `external` or `token+external` and `jwks_url` is set instead of `jwks_file` | Use `jwks_file` (a local file) instead of `jwks_url`, or return `[auth] mode` to the default `token` |
+| GitHub public release file (`github.com`, `.../releases/latest/download/update.json`) | A plain `GET` of the fixed public file: no installed version, installation name, usage or other identification; only normal HTTP access, so GitHub sees the IP address | At most once per 24 hours by `poph serve` (cached with its timestamp in `<data>/update-check.json`); off by default when `auth.pop_auth = true` | `POPH_UPDATE_CHECK=false` or `[update_check] enabled = false` |
 
 Every setting named above is documented with its rules in
 [Configuration](../reference/configuration.md); the WhatsApp rows in
@@ -60,6 +62,9 @@ roles, never content). No payload was captured.
 
 Paths that only exist when configured (Evolution, Matrix, S3, transcription, cluster peers, JWKS, Web
 Push, HTTP tools and effects) were verified in the code for this page, not exercised over the wire.
+
+The capture above predates the daily update check: it observed an older build without that request. The
+traffic of the update check, with the check on and off, is the subject of the follow-up traffic test.
 
 ## Limitations
 

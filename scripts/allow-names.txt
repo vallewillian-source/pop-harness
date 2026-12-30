@@ -1440,6 +1440,7 @@ name	POPH_TEST_S3_	published environment variable: POPH_TEST_S3_
 name	poph_tokens_total	published metric: poph_tokens_total
 name	poph_turn_queue	published metric: poph_turn_queue
 name	POPH_UI_DEFAULT_LOCALE	published environment variable: POPH_UI_DEFAULT_LOCALE
+name	POPH_UPDATE_CHECK	published environment variable: POPH_UPDATE_CHECK
 name	POPH_VAPID_PRIVATE_KEY	published environment variable: POPH_VAPID_PRIVATE_KEY
 name	POPH_VAPID_PUBLIC_KEY	published environment variable: POPH_VAPID_PUBLIC_KEY
 name	POPH_VAPID_SUBJECT	published environment variable: POPH_VAPID_SUBJECT

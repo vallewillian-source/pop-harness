@@ -57,6 +57,7 @@ mod flows_metrics;
 mod forwarded_chat_test;
 mod http_tools_declared;
 mod instance_model;
+mod instance_update;
 mod internal_chat;
 mod matrix_api;
 mod matrix_as;

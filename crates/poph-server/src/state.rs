@@ -120,6 +120,7 @@ pub struct ServerState {
     media_process_wake: Arc<tokio::sync::Notify>,
     disk_space_override: Arc<Mutex<Option<u64>>>,
     transcription: Option<Arc<TranscriptionClient>>,
+    update_check: Arc<crate::update_check::UpdateCheck>,
 }
 
 pub const RESERVATION_TTL: Duration = Duration::from_secs(30 * 60);
@@ -328,6 +329,7 @@ impl ServerState {
             });
         }
         let contact_sync = ContactSync::new();
+        let update_check = Arc::new(crate::update_check::UpdateCheck::from_config(&config));
         let state = Self {
             store,
             config: Arc::new(config),
@@ -390,6 +392,7 @@ impl ServerState {
             media_process_wake: Arc::new(tokio::sync::Notify::new()),
             disk_space_override: Arc::new(Mutex::new(None)),
             transcription,
+            update_check,
         };
         if media_check.is_s3() {
             spawn_media_check(media_check);
@@ -440,6 +443,16 @@ impl ServerState {
 
     pub fn with_transcription_client(mut self, client: Option<Arc<TranscriptionClient>>) -> Self {
         self.transcription = client;
+        self
+    }
+
+    pub fn update_check(&self) -> &Arc<crate::update_check::UpdateCheck> {
+        &self.update_check
+    }
+
+    #[doc(hidden)]
+    pub fn with_update_check(mut self, update_check: crate::update_check::UpdateCheck) -> Self {
+        self.update_check = Arc::new(update_check);
         self
     }
 
