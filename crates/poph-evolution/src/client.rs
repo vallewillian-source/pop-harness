@@ -73,8 +73,7 @@ pub(crate) enum Operation {
     ProfilePictureUrl,
     FindContacts,
     CheckWhatsAppNumber,
-    FetchProfileStatus,
-    FetchBusinessProfile,
+    FetchProfile,
 }
 
 impl Operation {
@@ -102,8 +101,7 @@ impl Operation {
             Operation::ProfilePictureUrl => &metrics.profile_picture_url,
             Operation::FindContacts => &metrics.find_contacts,
             Operation::CheckWhatsAppNumber => &metrics.check_whatsapp_number,
-            Operation::FetchProfileStatus => &metrics.fetch_profile_status,
-            Operation::FetchBusinessProfile => &metrics.fetch_business_profile,
+            Operation::FetchProfile => &metrics.fetch_profile_status,
         }
     }
 }
@@ -881,7 +879,8 @@ impl EvolutionClient {
                 "number check without digits".to_owned(),
             ));
         }
-        let path = format!("/chat/checkNumberStatus/{}", self.0.config.instance);
+        let path = format!("/chat/whatsappNumbers/{}", self.0.config.instance);
+        let timeout = NUMBER_CHECK_TIMEOUT.min(self.0.config.timeout);
         let body = self
             .request_with_timeout(
                 reqwest::Method::POST,
@@ -890,10 +889,10 @@ impl EvolutionClient {
                 RetryPolicy::Never,
                 DEFAULT_BODY_CAP,
                 Operation::CheckWhatsAppNumber,
-                Some(NUMBER_CHECK_TIMEOUT),
+                Some(timeout),
             )
             .await?;
-        Ok(crate::contacts::parse_number_status(&body))
+        crate::contacts::parse_number_status(&body)
     }
 
     pub async fn fetch_contact_profile(
@@ -906,32 +905,20 @@ impl EvolutionClient {
                 "profile fetch without a number".to_owned(),
             ));
         }
-        let status_path = format!("/chat/fetchProfileStatus/{}", self.0.config.instance);
-        let status = self
+        let path = format!("/chat/fetchProfile/{}", self.0.config.instance);
+        let timeout = PROFILE_TIMEOUT.min(self.0.config.timeout);
+        let body = self
             .request_with_timeout(
                 reqwest::Method::POST,
-                &status_path,
+                &path,
                 Some(json!({"number": number})),
                 RetryPolicy::Never,
                 DEFAULT_BODY_CAP,
-                Operation::FetchProfileStatus,
-                Some(PROFILE_TIMEOUT),
+                Operation::FetchProfile,
+                Some(timeout),
             )
             .await?;
-        let business_path = format!("/chat/fetchBusinessProfile/{}", self.0.config.instance);
-        let business = self
-            .request_with_timeout(
-                reqwest::Method::POST,
-                &business_path,
-                Some(json!({"number": number})),
-                RetryPolicy::Never,
-                DEFAULT_BODY_CAP,
-                Operation::FetchBusinessProfile,
-                Some(PROFILE_TIMEOUT),
-            )
-            .await
-            .unwrap_or_else(|_| json!({}));
-        Ok(crate::contacts::ProfileData { status, business })
+        crate::contacts::profile_from_fetch_response(&body)
     }
 
     pub async fn send_attachment(

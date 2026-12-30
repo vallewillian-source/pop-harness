@@ -56,6 +56,18 @@ def json_response(handler, status, payload):
     handler.wfile.write(raw)
 
 
+def evolution_jid(number):
+    text = str(number).strip()
+    if "@" in text:
+        return text
+    digits = "".join(character for character in text if character.isdigit())
+    if digits.startswith("55") and len(digits) == 12:
+        return "%s9%s@s.whatsapp.net" % (digits[:4], digits[4:])
+    if digits:
+        return digits + "@s.whatsapp.net"
+    return text
+
+
 def read_bytes(handler):
     size = int(handler.headers.get("Content-Length") or 0)
     return handler.rfile.read(size) if size > 0 else b""
@@ -336,11 +348,39 @@ def make_evolution_handler(store):
             if path.startswith("/chat/findMessages"):
                 json_response(self, 200, {"messages": {"records": [], "total": 0}, "count": 0})
                 return
-            if path.startswith("/chat/checkNumberStatus"):
+            if path.startswith("/chat/whatsappNumbers/"):
                 body = json.loads(raw or b"{}")
                 numbers = body.get("numbers") or []
-                rows = [{"exists": True, "number": str(value)} for value in numbers]
+                rows = []
+                for value in numbers:
+                    text = str(value)
+                    jid = evolution_jid(text)
+                    if text.strip().endswith("@lid"):
+                        rows.append({"jid": text, "exists": True, "number": text, "lid": "lid"})
+                    else:
+                        rows.append({"jid": jid, "exists": bool(jid), "number": text})
                 json_response(self, 200, rows)
+                return
+            if path.startswith("/chat/fetchProfile/"):
+                body = json.loads(raw or b"{}")
+                text = str(body.get("number") or "").strip()
+                if not text:
+                    json_response(self, 400, {"status": 400, "error": "Bad Request", "message": []})
+                    return
+                json_response(self, 200, {
+                    "wuid": evolution_jid(text),
+                    "numberExists": True,
+                    "picture": None,
+                    "status": None,
+                    "isBusiness": False,
+                })
+                return
+            if path.startswith("/chat/fetchProfilePictureUrl/"):
+                body = json.loads(raw or b"{}")
+                json_response(self, 200, {
+                    "wuid": evolution_jid(body.get("number") or ""),
+                    "profilePictureUrl": None,
+                })
                 return
             if path.startswith("/chat/findContacts"):
                 json_response(self, 200, [])
@@ -351,10 +391,15 @@ def make_evolution_handler(store):
             if len(parts) >= 3 and parts[0] == "message" and parts[1] in ("sendText", "sendMedia"):
                 self.handle_send(parts[1], parts[2], raw, content_type)
                 return
-            if parts and parts[0] in ("webhook", "instance", "settings", "chat"):
+            if parts and parts[0] in ("webhook", "instance", "settings"):
                 json_response(self, 200, {})
                 return
-            json_response(self, 404, {"error": "not found"})
+            message = ("Cannot POST " + path).encode()
+            self.send_response(404)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(message)))
+            self.end_headers()
+            self.wfile.write(message)
 
         def handle_send(self, kind, instance, raw, content_type):
             body = None

@@ -271,6 +271,14 @@ async fn fake_webhook_set(
     Ok(Json(json!({"ok": true})))
 }
 
+fn normalized_whatsapp_jid(number: &str) -> String {
+    let digits: String = number.chars().filter(char::is_ascii_digit).collect();
+    if digits.starts_with("55") && digits.len() == 12 {
+        return format!("{}9{}@s.whatsapp.net", &digits[..4], &digits[4..]);
+    }
+    format!("{digits}@s.whatsapp.net")
+}
+
 async fn fake_check_number(
     State(fake): State<FakeEvolution>,
     Path(_instance): Path<String>,
@@ -284,7 +292,7 @@ async fn fake_check_number(
         ));
     }
     let gate = fake.with(|data| {
-        data.calls.push("checkNumberStatus".to_owned());
+        data.calls.push("whatsappNumbers".to_owned());
         data.check_calls += 1;
         data.check_requests.push(body.clone());
         data.check_gate.clone()
@@ -302,16 +310,24 @@ async fn fake_check_number(
             Json(value),
         ));
     }
-    let digits: String = body
+    let numbers = body
         .get("numbers")
         .and_then(Value::as_array)
-        .and_then(|numbers| numbers.first())
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .chars()
-        .filter(char::is_ascii_digit)
+        .cloned()
+        .unwrap_or_default();
+    let rows: Vec<Value> = numbers
+        .iter()
+        .filter_map(Value::as_str)
+        .map(|number| {
+            let digits: String = number.chars().filter(char::is_ascii_digit).collect();
+            json!({
+                "jid": normalized_whatsapp_jid(&digits),
+                "exists": true,
+                "number": digits,
+            })
+        })
         .collect();
-    Ok(Json(json!([{"exists": true, "number": digits}])))
+    Ok(Json(Value::Array(rows)))
 }
 
 async fn fake_send(
@@ -355,10 +371,7 @@ async fn start_fake_evolution() -> (String, FakeEvolution) {
     let fake = FakeEvolution::new();
     let router = Router::new()
         .route("/chat/findContacts/{instance}", post(fake_find_contacts))
-        .route(
-            "/chat/checkNumberStatus/{instance}",
-            post(fake_check_number),
-        )
+        .route("/chat/whatsappNumbers/{instance}", post(fake_check_number))
         .route(
             "/instance/connectionState/{instance}",
             get(fake_connection_state),
@@ -1016,7 +1029,7 @@ async fn channels_list_only_compatible_and_never_sends() {
         !r.fake
             .calls()
             .iter()
-            .any(|call| call.contains("send") || call.contains("checkNumberStatus"))
+            .any(|call| call.contains("send") || call.contains("whatsappNumbers"))
     );
 
     let (status, manager_body) = r
@@ -1503,7 +1516,43 @@ async fn failures_write_nothing() {
 
     r.fake.clear_calls();
     r.fake
-        .script_check(vec![(200, json!([{"exists": false, "number": phone}]))]);
+        .script_check(vec![(400, json!({"message": "bad request"}))]);
+    let (status, body) = r
+        .call(
+            Method::POST,
+            &r.conversations_path(&contact_id),
+            &bob,
+            Some(start_body(setup.integration, "bad request", "f-2b")),
+        )
+        .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert_eq!(error_code(&body), "channel_check_failed");
+    assert_eq!(r.fake.check_calls(), 1);
+    assert_eq!(r.counts(), before);
+    assert!(r.fake.sends().is_empty());
+
+    r.fake.clear_calls();
+    r.fake
+        .script_check(vec![(200, json!({"unexpected": true}))]);
+    let (status, body) = r
+        .call(
+            Method::POST,
+            &r.conversations_path(&contact_id),
+            &bob,
+            Some(start_body(setup.integration, "unexpected", "f-2c")),
+        )
+        .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert_eq!(error_code(&body), "channel_check_failed");
+    assert_eq!(r.fake.check_calls(), 1);
+    assert_eq!(r.counts(), before);
+    assert!(r.fake.sends().is_empty());
+
+    r.fake.clear_calls();
+    r.fake.script_check(vec![(
+        200,
+        json!([{"jid": format!("{phone}@s.whatsapp.net"), "exists": false, "number": phone}]),
+    )]);
     let (status, body) = r
         .call(
             Method::POST,
@@ -1718,7 +1767,12 @@ async fn corrected_ninth_digit_merges_contact_and_reply_keeps_conversation() {
     r.fake.clear_calls();
     r.fake.script_check(vec![(
         200,
-        json!([{"exists": true, "number": corrected_phone, "lid": lid}]),
+        json!([{
+            "jid": format!("{corrected_phone}@s.whatsapp.net"),
+            "exists": true,
+            "number": old_phone,
+            "lid": lid,
+        }]),
     )]);
     let (status, body) = r
         .call(
@@ -1785,6 +1839,46 @@ async fn corrected_ninth_digit_merges_contact_and_reply_keeps_conversation() {
         .expect("inbound message");
     assert_eq!(inbound_conversation, conv_id);
     assert_eq!(r.table_count("org_contacts"), 1);
+}
+
+#[tokio::test]
+async fn literal_lid_word_from_check_is_not_stored() {
+    let setup = single_channel_fixture(
+        "literal-lid",
+        "line-literal-lid",
+        "5511999000012",
+        Some("5511999000012"),
+        None,
+    )
+    .await;
+    let r = setup.running;
+    let phone = "5511999000012";
+    let contact_id = channel_contact_id(&r.store, r.org, setup.integration, phone);
+    let bob = r.token("bob", &["operator"]);
+    r.fake.clear_calls();
+    r.fake.script_check(vec![(
+        200,
+        json!([{
+            "jid": format!("{phone}@s.whatsapp.net"),
+            "exists": true,
+            "number": phone,
+            "lid": "lid",
+        }]),
+    )]);
+    let (status, body) = r
+        .call(
+            Method::POST,
+            &r.conversations_path(&contact_id),
+            &bob,
+            Some(start_body(setup.integration, "no literal lid", "literal-1")),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    wait_until("literal lid send", || r.fake.sends().len() == 1).await;
+    assert_eq!(
+        r.channel_contact_row(setup.integration, phone),
+        Some((phone.to_owned(), Some(phone.to_owned()), None))
+    );
 }
 
 #[tokio::test]
