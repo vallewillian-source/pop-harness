@@ -1788,6 +1788,8 @@ fn migration_47_to_48_backfills_active_contact_fields_and_is_idempotent() {
     let conversation_b = "00000000-0000-7000-8000-000000000012";
     let company_conversation = "00000000-0000-7000-8000-000000000013";
     let duplicate_conversation = "00000000-0000-7000-8000-000000000014";
+    let presence_only_conversation = "00000000-0000-7000-8000-000000000015";
+    let presence_after_text_conversation = "00000000-0000-7000-8000-000000000016";
     conn.execute_batch(&format!(
         "INSERT INTO orgs (id, name, slug, created_at, updated_at)
             VALUES ('{org}', 'Org', 'org-old', 1, 1);
@@ -1805,7 +1807,11 @@ fn migration_47_to_48_backfills_active_contact_fields_and_is_idempotent() {
                    ('{conversation_b}', '{org}', '{agent}', '{owned_integration}', 'whatsapp',
                     '5511000000000', 'open', 10, 10),
                    ('{company_conversation}', '{org}', '{agent}', '{company_integration}',
-                    'whatsapp', '5511000000001', 'open', 10, 10);
+                    'whatsapp', '5511000000001', 'open', 10, 10),
+                   ('{presence_only_conversation}', '{org}', '{agent}',
+                    '{company_integration}', 'whatsapp', '5511000000002', 'open', 10, 10),
+                   ('{presence_after_text_conversation}', '{org}', '{agent}',
+                    '{company_integration}', 'whatsapp', '5511000000003', 'open', 10, 10);
          INSERT INTO messages
             (id, org_id, conversation_id, direction, role, text, created_at, origin)
             VALUES ('msg-b-device', '{org}', '{conversation_b}', 'out', 'assistant', 'phone', 90,
@@ -1817,9 +1823,9 @@ fn migration_47_to_48_backfills_active_contact_fields_and_is_idempotent() {
             VALUES ('out-a-sent', '{org}', '{conversation_a}', 'turn-a-sent', 0, 'text', 'sent',
                     60, 75),
                    ('out-a-sending', '{org}', '{conversation_a}', 'turn-a-sending', 0, 'text',
-                    'sending', 70, NULL),
+                    'sending', 85, NULL),
                    ('out-a-failed', '{org}', '{conversation_a}', 'turn-a-failed', 0, 'text',
-                    'failed', 80, NULL),
+                    'failed', 90, NULL),
                    ('out-a-pending', '{org}', '{conversation_a}', 'turn-a-pending', 0, 'text',
                     'pending', 100, NULL),
                    ('out-b-sent', '{org}', '{conversation_b}', 'turn-b-sent', 0, 'text', 'sent',
@@ -1827,7 +1833,13 @@ fn migration_47_to_48_backfills_active_contact_fields_and_is_idempotent() {
                    ('out-b-pending', '{org}', '{conversation_b}', 'turn-b-pending', 0, 'text',
                     'pending', 120, NULL),
                    ('out-company-failed', '{org}', '{company_conversation}', 'turn-company-failed',
-                    0, 'text', 'failed', 140, NULL);"
+                    0, 'text', 'failed', 140, NULL),
+                   ('out-presence-only', '{org}', '{presence_only_conversation}',
+                    'turn-presence-only', 0, 'presence', 'sent', 50, 91),
+                   ('out-presence-text', '{org}', '{presence_after_text_conversation}',
+                    'turn-presence-text', 0, 'text', 'sent', 40, 50),
+                   ('out-presence-late', '{org}', '{presence_after_text_conversation}',
+                    'turn-presence-late', 0, 'presence', 'sending', 90, 99);"
     ))
     .expect("seeds version 47 with duplicates");
 
@@ -1849,13 +1861,18 @@ fn migration_47_to_48_backfills_active_contact_fields_and_is_idempotent() {
     };
     assert_eq!(
         read_fields(conversation_a),
-        (Some("user:ana".to_owned()), Some(75), 0)
+        (Some("user:ana".to_owned()), Some(85), 0)
     );
     assert_eq!(
         read_fields(conversation_b),
         (Some("user:ana".to_owned()), Some(90), 0)
     );
     assert_eq!(read_fields(company_conversation), (None, None, 0));
+    assert_eq!(read_fields(presence_only_conversation), (None, None, 0));
+    assert_eq!(
+        read_fields(presence_after_text_conversation),
+        (None, Some(50), 0)
+    );
 
     let indexes: Vec<(String, i64)> = conn
         .prepare("PRAGMA index_list(conversations)")

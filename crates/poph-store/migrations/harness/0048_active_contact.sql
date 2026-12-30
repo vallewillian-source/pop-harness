@@ -23,6 +23,7 @@ WITH latest_outbound AS (
           SELECT org_id, conversation_id, COALESCE(sent_at, created_at) AS stamp
             FROM outbox
            WHERE state IN ('sent', 'sending')
+             AND kind IN ('text', 'file')
           UNION ALL
           SELECT org_id, conversation_id, created_at AS stamp
             FROM messages
