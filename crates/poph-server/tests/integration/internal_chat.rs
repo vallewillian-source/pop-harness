@@ -1369,7 +1369,7 @@ async fn list_carries_the_last_message_preview_and_null_without_messages() {
         Method::POST,
         &conversations_path(org.id),
         &alice,
-        Some(json!({"participant_ids": ["user:bob"]})),
+        Some(json!({"participant_ids": ["user:bob", "user:carol"]})),
     )
     .await;
     assert_eq!(empty.status, reqwest::StatusCode::CREATED, "{}", empty.text);
@@ -2762,5 +2762,152 @@ async fn internal_messages_and_files_carry_reply_fields_and_contract_errors() {
         .expect("reply item");
     assert_eq!(reply_item["can_reply"], true);
     assert_eq!(reply_item["reply"]["state"], "linked");
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn direct_creation_reuses_the_existing_conversation_in_both_directions() {
+    let c = Scenario::new("reuse-direct");
+    let org = c.org("a", TENANT_A);
+    let alice = c.signer.token("alice", TENANT_A, &["operator"]);
+    let bob = c.signer.token("bob", TENANT_A, &["operator"]);
+    let carol = c.signer.token("carol", TENANT_A, &["operator"]);
+    let (base, disable) = serve(c.state()).await;
+
+    let first = request(
+        &base,
+        Method::POST,
+        &conversations_path(org.id),
+        &alice,
+        Some(json!({"title": "Shift", "participant_ids": ["user:bob"]})),
+    )
+    .await;
+    assert_eq!(first.status, reqwest::StatusCode::CREATED, "{}", first.text);
+    assert_eq!(first.json["type"], "direct");
+    let direct = first.json["id"]
+        .as_str()
+        .expect("conversation id")
+        .to_owned();
+
+    let opposite = request(
+        &base,
+        Method::POST,
+        &conversations_path(org.id),
+        &bob,
+        Some(json!({"title": "Other", "participant_ids": ["user:alice"]})),
+    )
+    .await;
+    assert_eq!(
+        opposite.status,
+        reqwest::StatusCode::CREATED,
+        "{}",
+        opposite.text
+    );
+    assert_eq!(opposite.json["id"], direct);
+    assert_eq!(opposite.json["title"], "Shift");
+    assert_eq!(opposite.json["created_by"], "user:alice");
+    assert_eq!(opposite.json["type"], "direct");
+
+    let again = request(
+        &base,
+        Method::POST,
+        &conversations_path(org.id),
+        &alice,
+        Some(json!({"participant_ids": ["user:bob", "user:alice", "user:bob"]})),
+    )
+    .await;
+    assert_eq!(again.status, reqwest::StatusCode::CREATED, "{}", again.text);
+    assert_eq!(again.json["id"], direct);
+
+    let path = conversations_path(org.id);
+    let (left, right) = tokio::join!(
+        request(
+            &base,
+            Method::POST,
+            &path,
+            &alice,
+            Some(json!({"participant_ids": ["user:carol"]})),
+        ),
+        request(
+            &base,
+            Method::POST,
+            &path,
+            &carol,
+            Some(json!({"participant_ids": ["user:alice"]})),
+        ),
+    );
+    assert_eq!(left.status, reqwest::StatusCode::CREATED, "{}", left.text);
+    assert_eq!(right.status, reqwest::StatusCode::CREATED, "{}", right.text);
+    assert_eq!(left.json["id"], right.json["id"]);
+    assert_ne!(left.json["id"].as_str(), Some(direct.as_str()));
+
+    let group_first = request(
+        &base,
+        Method::POST,
+        &conversations_path(org.id),
+        &alice,
+        Some(json!({"participant_ids": ["user:bob", "user:carol"]})),
+    )
+    .await;
+    assert_eq!(
+        group_first.status,
+        reqwest::StatusCode::CREATED,
+        "{}",
+        group_first.text
+    );
+    assert_eq!(group_first.json["type"], "group");
+    let group_second = request(
+        &base,
+        Method::POST,
+        &conversations_path(org.id),
+        &bob,
+        Some(json!({"participant_ids": ["user:alice", "user:carol"]})),
+    )
+    .await;
+    assert_eq!(
+        group_second.status,
+        reqwest::StatusCode::CREATED,
+        "{}",
+        group_second.text
+    );
+    assert_eq!(group_second.json["type"], "group");
+    assert_ne!(group_second.json["id"], group_first.json["id"]);
+
+    assert_eq!(
+        c.count(
+            "SELECT count(*) FROM conversations WHERE org_id = ?1 AND channel = 'internal'",
+            &org.id.to_string()
+        ),
+        4
+    );
+
+    let foreign_org = c.org("b", TENANT_B);
+    let foreign_alice = c.signer.token("alice", TENANT_B, &["operator"]);
+    let foreign = request(
+        &base,
+        Method::POST,
+        &conversations_path(foreign_org.id),
+        &foreign_alice,
+        Some(json!({"participant_ids": ["user:bob"]})),
+    )
+    .await;
+    assert_eq!(
+        foreign.status,
+        reqwest::StatusCode::CREATED,
+        "{}",
+        foreign.text
+    );
+    assert_ne!(foreign.json["id"].as_str(), Some(direct.as_str()));
+
+    let listed = request(&base, Method::GET, &conversations_path(org.id), &bob, None).await;
+    assert_eq!(listed.status, reqwest::StatusCode::OK, "{}", listed.text);
+    let direct_count = listed.json["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .filter(|item| item["type"] == "direct")
+        .count();
+    assert_eq!(direct_count, 1);
+
     let _ = disable.send(());
 }

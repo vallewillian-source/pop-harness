@@ -145,7 +145,12 @@ impl InternalChat<'_> {
                 participants.push(actor.to_owned());
             }
         }
-        self.0.write(move |conn| {
+        let resolved = self.0.write(move |conn| {
+            if participants.len() == 2
+                && let Some(existing) = existing_direct(conn, &text_org, &participants)?
+            {
+                return Ok(existing);
+            }
             let anchor = anchor_agent(conn, &text_org, now)?;
             conn.execute(
                 "INSERT INTO conversations
@@ -191,9 +196,9 @@ impl InternalChat<'_> {
                 &detail,
                 now,
             )?;
-            Ok(())
+            Ok(id)
         })?;
-        self.get(org, id)
+        self.get(org, resolved)
     }
 
     pub fn get(&self, org: OrgId, id: ConversationId) -> TransitionOutcome<InternalConversation> {
@@ -782,6 +787,39 @@ fn missing_conversation(id: &ConversationId) -> StoreError {
         entity: "conversation",
         id: id.to_string(),
     })
+}
+
+fn existing_direct(
+    conn: &Connection,
+    org: &str,
+    pair: &[String],
+) -> TransitionOutcome<Option<ConversationId>> {
+    let found = conn
+        .query_row(
+            "SELECT conversation.id FROM conversations conversation
+              WHERE conversation.org_id = ?1 AND conversation.channel = ?2
+                AND (
+                    SELECT COUNT(*) FROM conversation_participants participant
+                     WHERE participant.conversation_id = conversation.id
+                ) = 2
+                AND EXISTS (
+                    SELECT 1 FROM conversation_participants participant
+                     WHERE participant.conversation_id = conversation.id
+                       AND participant.actor_id = ?3
+                )
+                AND EXISTS (
+                    SELECT 1 FROM conversation_participants participant
+                     WHERE participant.conversation_id = conversation.id
+                       AND participant.actor_id = ?4
+                )
+              ORDER BY conversation.created_at, conversation.id
+              LIMIT 1",
+            params![org, CHANNEL_INTERNAL, pair[0], pair[1]],
+            |row| column_id(row, 0),
+        )
+        .optional()
+        .map_err(StoreError::from)?;
+    Ok(found)
 }
 
 fn anchor_agent(conn: &Connection, org: &str, now: i64) -> TransitionOutcome<String> {
