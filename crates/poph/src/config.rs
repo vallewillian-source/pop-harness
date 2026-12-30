@@ -198,6 +198,11 @@ const CONFIG_VARIABLES: &[(&str, &[&str], Kind)] = &[
         &["ui", "default_locale"],
         Kind::Text,
     ),
+    (
+        "POPH_UPDATE_CHECK",
+        &["update_check", "enabled"],
+        Kind::Boolean,
+    ),
 ];
 
 #[derive(Debug, Clone)]
@@ -1203,5 +1208,33 @@ mod tests {
         let cfg = load(Some(&path), &Environment::new()).expect("carrega");
         assert!(!cfg.flows.enabled);
         assert!(!cfg.jev.gates.g9);
+    }
+
+    #[test]
+    fn update_check_environment_and_file() {
+        let defaults = load(None, &Environment::new()).expect("loads");
+        assert!(defaults.update_check_enabled());
+
+        let disabled = load(None, &env(&[("POPH_UPDATE_CHECK", "false")])).expect("loads");
+        assert_eq!(disabled.update_check.enabled, Some(false));
+        assert!(!disabled.update_check_enabled());
+
+        let enabled = load(None, &env(&[("POPH_UPDATE_CHECK", "true")])).expect("loads");
+        assert_eq!(enabled.update_check.enabled, Some(true));
+        assert!(enabled.update_check_enabled());
+
+        let path = file("[update_check]\nenabled = false\n");
+        let from_file = load(Some(&path), &Environment::new()).expect("loads");
+        assert!(!from_file.update_check_enabled());
+
+        let from_env = load(Some(&path), &env(&[("POPH_UPDATE_CHECK", "true")])).expect("loads");
+        assert!(from_env.update_check_enabled());
+
+        match load(None, &env(&[("POPH_UPDATE_CHECK", "yes")])) {
+            Err(ConfigError::Environment { variable, .. }) => {
+                assert_eq!(variable, "POPH_UPDATE_CHECK")
+            }
+            other => panic!("expected variable error, got {other:?}"),
+        }
     }
 }

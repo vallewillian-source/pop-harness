@@ -107,6 +107,7 @@ async fn build_ready(
     let listener = tokio::net::TcpListener::bind(address)
         .await
         .map_err(|error| format!("could not open {address}: {error}"))?;
+    let _ = poph_server::update_check::start(&state);
     Ok((listener, state))
 }
 
