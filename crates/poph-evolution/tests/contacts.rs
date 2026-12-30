@@ -113,17 +113,105 @@ fn malformed_snapshot_does_not_break_the_batch() {
 }
 
 #[test]
-fn number_without_ninth_digit_returns_whatsapp_key_and_lid() {
-    let body = fixture("number-status.json");
-    let status = parse_number_status(&body);
-    assert!(status.exists);
-    assert_eq!(status.phone.as_deref(), Some("5511990000001"));
-    assert_eq!(status.lid.as_deref(), Some("100000000000101@lid"));
-    assert_eq!(status.external_key("551190000001"), "5511990000001");
+fn number_check_uses_jid_and_same_key_with_or_without_ninth_digit() {
+    let without_ninth = parse_number_status(&json!([{
+        "jid": "5511990000001@s.whatsapp.net",
+        "exists": true,
+        "number": "551190000001",
+    }]))
+    .expect("real evolution response without ninth digit");
+    assert!(without_ninth.exists);
+    assert_eq!(without_ninth.phone.as_deref(), Some("5511990000001"));
+    assert_eq!(
+        without_ninth.jid.as_deref(),
+        Some("5511990000001@s.whatsapp.net")
+    );
+    assert_eq!(without_ninth.lid, None);
+    assert_eq!(without_ninth.external_key("551190000001"), "5511990000001");
 
-    let missing = parse_number_status(&json!([{"exists": false, "number": "551190000001"}]));
+    let with_ninth = parse_number_status(&json!([{
+        "jid": "5511990000001@s.whatsapp.net",
+        "exists": true,
+        "number": "5511990000001",
+    }]))
+    .expect("real evolution response with ninth digit");
+    assert!(with_ninth.exists);
+    assert_eq!(with_ninth.phone.as_deref(), Some("5511990000001"));
+    assert_eq!(with_ninth.external_key("5511990000001"), "5511990000001");
+    assert_eq!(
+        without_ninth.external_key("551190000001"),
+        with_ninth.external_key("5511990000001")
+    );
+
+    let missing = parse_number_status(&json!([{
+        "jid": "551190000001@s.whatsapp.net",
+        "exists": false,
+        "number": "551190000001",
+    }]))
+    .expect("real evolution response for a missing number");
     assert!(!missing.exists);
+    assert_eq!(missing.phone, None);
+    assert_eq!(missing.jid, None);
+    assert_eq!(missing.lid, None);
     assert_eq!(missing.external_key("551190000001"), "551190000001");
+}
+
+#[test]
+fn number_check_keeps_only_lid_jids_and_never_the_lid_word() {
+    let literal = parse_number_status(&json!([{
+        "jid": "5511990000001@s.whatsapp.net",
+        "exists": true,
+        "number": "5511990000001",
+        "lid": "lid",
+        "name": "Example Contact",
+    }]))
+    .expect("real evolution response with literal lid");
+    assert_eq!(literal.phone.as_deref(), Some("5511990000001"));
+    assert_eq!(literal.lid, None);
+    assert_eq!(literal.external_key("5511990000001"), "5511990000001");
+
+    let real_lid = parse_number_status(&json!([{
+        "jid": "5511990000001@s.whatsapp.net",
+        "exists": true,
+        "number": "5511990000001",
+        "lid": "100000000000101@lid",
+    }]))
+    .expect("response with a lid jid");
+    assert_eq!(real_lid.phone.as_deref(), Some("5511990000001"));
+    assert_eq!(real_lid.lid.as_deref(), Some("100000000000101@lid"));
+    assert_eq!(real_lid.external_key("5511990000001"), "5511990000001");
+
+    let lid_only = parse_number_status(&json!([{
+        "jid": "100000000000102@lid",
+        "exists": true,
+        "number": "100000000000102@lid",
+        "lid": "lid",
+    }]))
+    .expect("lid-only response");
+    assert_eq!(lid_only.phone, None);
+    assert_eq!(lid_only.lid.as_deref(), Some("100000000000102@lid"));
+    assert_eq!(
+        lid_only.external_key("100000000000102@lid"),
+        "100000000000102@lid"
+    );
+}
+
+#[test]
+fn number_check_rejects_unexpected_bodies() {
+    for body in [
+        json!({}),
+        json!([]),
+        json!("ok"),
+        json!([{"exists": false}, {"exists": true}]),
+        json!([{"exists": "yes", "jid": "5511990000001@s.whatsapp.net"}]),
+        json!([{"exists": true}]),
+        json!([{"exists": true, "jid": "5511990000001"}]),
+        json!([{"exists": true, "jid": "5511990000001@g.us"}]),
+        json!([{"exists": true, "jid": "abc@s.whatsapp.net"}]),
+        json!([42]),
+    ] {
+        assert!(parse_number_status(&body).is_err(), "body accepted: {body}");
+    }
 }
 
 #[test]
@@ -387,9 +475,18 @@ async fn find_contacts_over_the_byte_limit_is_a_clear_error() {
 }
 
 #[tokio::test]
-async fn check_whatsapp_number_returns_corrected_key_and_lid() {
-    let body = fixture("number-status.json");
-    let server = evolution_server(move |_| (200, body.clone()));
+async fn check_whatsapp_number_posts_real_route_and_reads_jid() {
+    let server = evolution_server(|_| {
+        (
+            200,
+            json!([{
+                "jid": "5511990000001@s.whatsapp.net",
+                "exists": true,
+                "number": "551190000001",
+                "lid": "lid",
+            }]),
+        )
+    });
     let client = evolution_client(&server);
     let status = client
         .check_whatsapp_number("551190000001")
@@ -397,23 +494,99 @@ async fn check_whatsapp_number_returns_corrected_key_and_lid() {
         .expect("number check succeeds");
     assert!(status.exists);
     assert_eq!(status.external_key("551190000001"), "5511990000001");
-    assert_eq!(status.lid.as_deref(), Some("100000000000101@lid"));
+    assert_eq!(status.lid, None);
     let requests = server.requests();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].method, "POST");
+    assert_eq!(
+        requests[0].path(),
+        format!("/chat/whatsappNumbers/{INSTANCE}")
+    );
     let sent: Value = serde_json::from_str(&requests[0].body_text()).expect("JSON body");
     assert_eq!(sent, json!({"numbers": ["551190000001"]}));
 }
 
 #[tokio::test]
-async fn fetch_contact_profile_combines_status_and_business() {
-    let status_body = fixture("profile-status-string.json");
-    let business_body = fixture("business-profile.json");
-    let server = evolution_server(move |request| {
-        if request.path().contains("fetchBusinessProfile") {
-            (200, business_body.clone())
-        } else {
-            (200, status_body.clone())
-        }
+async fn check_whatsapp_number_hides_number_and_separates_failures() {
+    let cases = [
+        (400, json!({"message": "invalid number 551190000001"})),
+        (500, json!({"message": "internal failure 551190000001"})),
+        (200, json!({"not": "a list"})),
+    ];
+    for (status_code, body) in cases {
+        let server = evolution_server(move |_| (status_code, body.clone()));
+        let client = evolution_client(&server);
+        let error = client
+            .check_whatsapp_number("551190000001")
+            .await
+            .expect_err("failure must not become a number status");
+        let rendered = error.to_string();
+        assert!(!rendered.contains("551190000001"), "{rendered}");
+        assert!(!rendered.contains("5511900000001"), "{rendered}");
+    }
+
+    let server = evolution_server(|_| {
+        (
+            200,
+            json!([{
+                "jid": "551190000001@s.whatsapp.net",
+                "exists": false,
+                "number": "551190000001",
+            }]),
+        )
     });
+    let client = evolution_client(&server);
+    let status = client
+        .check_whatsapp_number("551190000001")
+        .await
+        .expect("missing number is a valid answer");
+    assert!(!status.exists);
+}
+
+#[tokio::test]
+async fn check_whatsapp_number_times_out() {
+    let server = FakeServer::start(Arc::new(|_, stream| {
+        std::thread::sleep(Duration::from_millis(400));
+        respond(
+            stream,
+            200,
+            br#"[{"exists":true,"jid":"5511990000001@s.whatsapp.net"}]"#,
+        );
+    }));
+    let client = EvolutionClient::new(
+        ConfigEvolution::new(
+            &server.base,
+            INSTANCE,
+            Secret::new(EVOLUTION_KEY.to_owned()),
+        )
+        .expect("valid evolution configuration")
+        .with_timeout(Duration::from_millis(100)),
+    )
+    .expect("evolution client");
+    let error = client
+        .check_whatsapp_number("551190000001")
+        .await
+        .expect_err("a slow answer must fail");
+    assert!(
+        matches!(error, EvolutionError::Network(ref reason) if reason.contains("timed out")),
+        "{error}"
+    );
+}
+
+#[tokio::test]
+async fn fetch_contact_profile_uses_fetch_profile_route() {
+    let profile_body = json!({
+        "wuid": "5511990000001@s.whatsapp.net",
+        "name": "Example Shop",
+        "numberExists": true,
+        "picture": "https://example.invalid/profile.jpg",
+        "status": "Available in fictional tests",
+        "isBusiness": true,
+        "email": "hello@example.com",
+        "description": "A fictional shop",
+        "website": "https://example.com",
+    });
+    let server = evolution_server(move |_| (200, profile_body.clone()));
     let client = evolution_client(&server);
     let profile = client
         .fetch_contact_profile("5511990000001")
@@ -431,17 +604,30 @@ async fn fetch_contact_profile_combines_status_and_business() {
     let details = observation.details.expect("details");
     assert_eq!(details["about"], "Available in fictional tests");
     assert_eq!(details["business"]["email"], "hello@example.com");
-    let paths: Vec<String> = server
-        .requests()
-        .iter()
-        .map(|request| request.path().to_owned())
-        .collect();
+    assert_eq!(details["business"]["description"], "A fictional shop");
     assert_eq!(
-        paths,
-        vec![
-            format!("/chat/fetchProfileStatus/{INSTANCE}"),
-            format!("/chat/fetchBusinessProfile/{INSTANCE}")
-        ]
+        details["business"]["website"],
+        json!(["https://example.com"])
+    );
+    let requests = server.requests();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].method, "POST");
+    assert_eq!(requests[0].path(), format!("/chat/fetchProfile/{INSTANCE}"));
+    let sent: Value = serde_json::from_str(&requests[0].body_text()).expect("JSON body");
+    assert_eq!(sent, json!({"number": "5511990000001"}));
+}
+
+#[tokio::test]
+async fn fetch_contact_profile_rejects_unexpected_response() {
+    let server = evolution_server(|_| (200, json!({"status": "orphan"})));
+    let client = evolution_client(&server);
+    let error = client
+        .fetch_contact_profile("5511990000001")
+        .await
+        .expect_err("response without wuid is unexpected");
+    assert!(
+        matches!(error, EvolutionError::InvalidResponse(_)),
+        "{error}"
     );
 }
 
