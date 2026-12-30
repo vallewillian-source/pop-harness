@@ -849,6 +849,52 @@ async fn stream_emits_start_text_and_end_and_hides_the_assistant_agent() {
 }
 
 #[tokio::test]
+async fn a_thread_answers_after_its_conversation_is_closed() {
+    let c = Scenario::new("closed-conversation", vec![done_script("still here")], true).await;
+    let thread = c
+        .create_thread(TOKEN_GLOBAL, Some("Closed conversation"))
+        .await;
+    let id = thread["id"].as_str().expect("thread id").to_owned();
+    let conversation_id = thread["conversation_id"]
+        .as_str()
+        .expect("conversation id")
+        .parse::<poph_types::ConversationId>()
+        .expect("conversation id parse");
+    let conversation = c
+        .store
+        .conversations()
+        .get(c.org, conversation_id)
+        .expect("conversation");
+    let closed = c
+        .store
+        .conversations()
+        .close_audited(
+            c.org,
+            conversation_id,
+            conversation.version,
+            "user:assistant-test".to_owned(),
+        )
+        .expect("close conversation");
+    assert_eq!(closed.status, poph_store::ConversationStatus::Closed);
+
+    let response = c.send_message(TOKEN_GLOBAL, &id, "are you there?").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = response.text().await.expect("SSE body");
+    let parsed = events(&body);
+    let end = parsed
+        .iter()
+        .find(|event| event.name == "message.end")
+        .expect("message.end");
+    assert_eq!(end.data["state"], "done", "{body}");
+    assert!(
+        parsed
+            .iter()
+            .any(|event| event.name == "message.text" && event.data["delta"] == "still here"),
+        "{body}"
+    );
+}
+
+#[tokio::test]
 async fn message_end_carries_the_resources_the_query_returned() {
     let c = Scenario::new(
         "resources",
