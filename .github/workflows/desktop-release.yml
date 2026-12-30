@@ -48,7 +48,7 @@ jobs:
             target: windows-x64
             platform: win
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Resolve release version
         id: version
         shell: bash
@@ -274,7 +274,7 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Resolve release version
         id: version
         shell: bash
