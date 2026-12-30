@@ -1,6 +1,6 @@
 pub type Exclusion = (&'static str, &'static str, &'static str);
 
-pub const EXCLUSIONS: [Exclusion; 66] = [
+pub const EXCLUSIONS: [Exclusion; 67] = [
     (
         "POST",
         "/admin/v1/orgs/example",
@@ -301,6 +301,11 @@ pub const EXCLUSIONS: [Exclusion; 66] = [
         "POST",
         "/admin/v1/instance/model/test",
         "The provider test sends the provider key and is managed in the Console, not exposed as a tool",
+    ),
+    (
+        "GET",
+        "/admin/v1/instance/update",
+        "The release update state is an installation notice for administrators and is not exposed as a tool",
     ),
     (
         "GET",

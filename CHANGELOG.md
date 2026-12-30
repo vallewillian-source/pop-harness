@@ -16,6 +16,15 @@ change; it is always marked **Breaking** in the notes.
   still when the system asks for reduced motion and stops drawing while the tab is hidden. The Console
   menu and the app use the same figure as a still icon. How to add an animation is in
   [`console/src/mascot/README.md`](console/src/mascot/README.md).
+- **Daily update check and administrative notice.** `poph serve` reads the public release file
+  `https://github.com/vallewillian-source/pop-harness/releases/latest/download/update.json` at most once per
+  24 hours (cached with its timestamp in `<data>/update-check.json`) and exposes the result only to platform
+  identities at `GET /admin/v1/instance/update`: `enabled`, `current_version`, `latest_version`, `available`,
+  `urgent`, `checked_at`, `notes`, `url` and `command`. The request is a plain `GET` of the fixed public file,
+  with no installed version, installation name, usage or other identification; a missing network or an error
+  is silent and never blocks boot or the routes. `POPH_UPDATE_CHECK=false` (or `[update_check] enabled = false`)
+  turns it off; it is already off by default on installations with `auth.pop_auth = true` (the external identity
+  that offers the account screens) unless explicitly enabled.
 - **Message replies (quoting) end to end.** A message can quote one earlier message of the same
   conversation, in customer chats (WhatsApp through Evolution, both directions), on the personal
   line and in internal chats. The quoted summary is stored in the new `message_replies` table

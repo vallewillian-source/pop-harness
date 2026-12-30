@@ -373,7 +373,9 @@ fn is_platform_route(method: &str, path: &str) -> bool {
     }
     matches!(
         (method, path),
-        ("GET" | "PUT", "/admin/v1/instance/model") | ("POST", "/admin/v1/instance/model/test")
+        ("GET" | "PUT", "/admin/v1/instance/model")
+            | ("POST", "/admin/v1/instance/model/test")
+            | ("GET", "/admin/v1/instance/update")
     )
 }
 
@@ -564,6 +566,10 @@ mod tests {
         );
         assert_eq!(
             required_level("POST", "/admin/v1/instance/model/test"),
+            AuthLevel::Platform
+        );
+        assert_eq!(
+            required_level("GET", "/admin/v1/instance/update"),
             AuthLevel::Platform
         );
         assert_eq!(

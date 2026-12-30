@@ -1258,6 +1258,7 @@ async fn openapi_is_valid_and_covers_every_route() {
         ("/admin/v1/instance/model", "get"),
         ("/admin/v1/instance/model", "put"),
         ("/admin/v1/instance/model/test", "post"),
+        ("/admin/v1/instance/update", "get"),
     ];
     for (path, method) in expected {
         let operation = &document["paths"][path][method];
@@ -5606,6 +5607,7 @@ async fn api_docs_cover_all_published_routes() {
         ("get", "/admin/v1/instance/model"),
         ("put", "/admin/v1/instance/model"),
         ("post", "/admin/v1/instance/model/test"),
+        ("get", "/admin/v1/instance/update"),
     ];
     const AUDITED_INSTANCE_GLOBALS: &[(&str, &str)] = &[
         ("put", "/admin/v1/instance/model"),
