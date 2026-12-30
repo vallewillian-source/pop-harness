@@ -299,6 +299,7 @@ name	assign	published route: assign
 name	assigned_at	published column: assigned_at
 name	assignee_id	published column: assignee_id
 name	assistant	published route: assistant
+name	assistant_after_first_message	published column: assistant_after_first_message
 name	assistant_message_create	published operation id: assistant_message_create
 name	assistant_thread_create	published operation id: assistant_thread_create
 name	assistant_thread_delete	published operation id: assistant_thread_delete
@@ -906,8 +907,10 @@ name	ix_channel_contacts_phone	published index: ix_channel_contacts_phone
 name	ix_contact_avatars_requested	published index: ix_contact_avatars_requested
 name	ix_contact_avatars_valid_until	published index: ix_contact_avatars_valid_until
 name	ix_conversations_agent	published index: ix_conversations_agent
+name	ix_conversations_integration_peer_status	published index: ix_conversations_integration_peer_status
 name	ix_conversations_org_peer_id	published index: ix_conversations_org_peer_id
 name	ix_conversations_peer	published index: ix_conversations_peer
+name	ix_conversations_personal_owner	published index: ix_conversations_personal_owner
 name	ix_conversations_status	published index: ix_conversations_status
 name	ix_conversations_updated	published index: ix_conversations_updated
 name	ix_department_invites_actor	published index: ix_department_invites_actor
@@ -990,6 +993,7 @@ name	last_event_at	published column: last_event_at
 name	last_event_seq	published column: last_event_seq
 name	last_failure	published json field: last_failure
 name	last_message_at	published column: last_message_at
+name	last_outbound_at	published column: last_outbound_at
 name	last_read_message_id	published column: last_read_message_id
 name	last_seen_at	published column: last_seen_at
 name	last_seq	published column: last_seq
@@ -1253,6 +1257,7 @@ name	per_integration_per_minute	published toml key: per_integration_per_minute
 name	per_org_bytes	published toml key: per_org_bytes
 name	per_org_entries	published toml key: per_org_entries
 name	personal	published json field: personal
+name	personal_owner_id	published column: personal_owner_id
 name	phone	published column: phone
 name	plans_url	published json field: plans_url
 name	plugin	published binary: plugin

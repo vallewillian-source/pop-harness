@@ -754,6 +754,9 @@ pub struct Conversation {
     pub updated_at: i64,
     pub last_message_at: Option<i64>,
     pub customer_name: Option<String>,
+    pub personal_owner_id: Option<String>,
+    pub last_outbound_at: Option<i64>,
+    pub assistant_after_first_message: bool,
 }
 
 #[derive(Debug, Clone)]

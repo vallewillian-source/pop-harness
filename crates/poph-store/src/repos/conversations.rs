@@ -20,7 +20,8 @@ use crate::repos::{
 };
 
 const COLUMNS: &str = "id, org_id, agent_id, integration_id, channel, external_peer, status,
-    target_department_id, summary, version, created_at, updated_at, last_message_at, client_name";
+    target_department_id, summary, version, created_at, updated_at, last_message_at, client_name,
+    personal_owner_id, last_outbound_at, assistant_after_first_message";
 
 pub const LIMIT_NAME_CLIENT: usize = 100;
 
@@ -2096,6 +2097,9 @@ fn row(row: &Row<'_>) -> rusqlite::Result<Conversation> {
         updated_at: row.get(11)?,
         last_message_at: row.get(12)?,
         customer_name: row.get(13)?,
+        personal_owner_id: row.get(14)?,
+        last_outbound_at: row.get(15)?,
+        assistant_after_first_message: row.get::<_, i64>(16)? != 0,
     })
 }
 

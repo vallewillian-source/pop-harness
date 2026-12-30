@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier};
 use std::thread;
 
+use poph_store::migrations::{HARNESS_MIGRATIONS, migrate};
 use poph_store::{
     Agent, AgentChange, CategoryChange, Conversation, ConversationStatus, DepartmentChange,
     Direction, ExecutionStart, ExecutionState, FlowChange, FlowFilter, FlowTransition, NewAgent,
@@ -13,9 +14,10 @@ use poph_store::{
     file_version,
 };
 use poph_types::{
-    DomainError, EventActor, ExecutionStatus, InboxId, IntegrationId, MessageId, OrgId,
-    RecordEventKind,
+    ConversationId, DomainError, EventActor, ExecutionStatus, InboxId, IntegrationId, MessageId,
+    OrgId, RecordEventKind,
 };
+use rusqlite::Connection;
 
 struct Scenario {
     folder: PathBuf,
@@ -1756,4 +1758,184 @@ fn response_and_output_item_enter_same_write() {
             .len(),
         1
     );
+}
+
+#[test]
+fn migration_47_to_48_backfills_active_contact_fields_and_is_idempotent() {
+    let folder = std::env::temp_dir().join(format!(
+        "poph-active-contact-migration-{}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).expect("creates the folder");
+    let path = folder.join("harness.db");
+    let conn = Connection::open(&path).expect("opens the old database");
+    conn.pragma_update(None, "foreign_keys", "ON")
+        .expect("foreign keys pragma");
+    let up_to_47: Vec<_> = HARNESS_MIGRATIONS
+        .iter()
+        .copied()
+        .filter(|migration| migration.version <= 47)
+        .collect();
+    assert_eq!(up_to_47.last().expect("version 47").version, 47);
+    migrate(&conn, "harness.db", &path, &up_to_47, 1).expect("migrates to 47");
+
+    let org = "00000000-0000-7000-8000-000000000001";
+    let agent = "00000000-0000-7000-8000-000000000002";
+    let owned_integration = "00000000-0000-7000-8000-000000000003";
+    let company_integration = "00000000-0000-7000-8000-000000000004";
+    let conversation_a = "00000000-0000-7000-8000-000000000011";
+    let conversation_b = "00000000-0000-7000-8000-000000000012";
+    let company_conversation = "00000000-0000-7000-8000-000000000013";
+    let duplicate_conversation = "00000000-0000-7000-8000-000000000014";
+    conn.execute_batch(&format!(
+        "INSERT INTO orgs (id, name, slug, created_at, updated_at)
+            VALUES ('{org}', 'Org', 'org-old', 1, 1);
+         INSERT INTO agents (id, org_id, name, slug, provider, model, created_at, updated_at)
+            VALUES ('{agent}', '{org}', 'Agent', 'agent-old', 'antigravity2api', 'gemini', 1, 1);
+         INSERT INTO integrations
+            (id, org_id, agent_id, kind, config_json, owner_actor_id, created_at, updated_at)
+            VALUES ('{owned_integration}', '{org}', '{agent}', 'whatsapp', '{{}}', 'user:ana', 1, 1),
+                   ('{company_integration}', '{org}', '{agent}', 'whatsapp', '{{}}', NULL, 1, 1);
+         INSERT INTO conversations
+            (id, org_id, agent_id, integration_id, channel, external_peer, status, created_at,
+             updated_at)
+            VALUES ('{conversation_a}', '{org}', '{agent}', '{owned_integration}', 'whatsapp',
+                    '5511000000000', 'open', 10, 10),
+                   ('{conversation_b}', '{org}', '{agent}', '{owned_integration}', 'whatsapp',
+                    '5511000000000', 'open', 10, 10),
+                   ('{company_conversation}', '{org}', '{agent}', '{company_integration}',
+                    'whatsapp', '5511000000001', 'open', 10, 10);
+         INSERT INTO messages
+            (id, org_id, conversation_id, direction, role, text, created_at, origin)
+            VALUES ('msg-b-device', '{org}', '{conversation_b}', 'out', 'assistant', 'phone', 90,
+                    'device'),
+                   ('msg-company-agent', '{org}', '{company_conversation}', 'out', 'assistant',
+                    'draft', 130, 'agent');
+         INSERT INTO outbox
+            (id, org_id, conversation_id, turn_id, seq, kind, state, created_at, sent_at)
+            VALUES ('out-a-sent', '{org}', '{conversation_a}', 'turn-a-sent', 0, 'text', 'sent',
+                    60, 75),
+                   ('out-a-sending', '{org}', '{conversation_a}', 'turn-a-sending', 0, 'text',
+                    'sending', 70, NULL),
+                   ('out-a-failed', '{org}', '{conversation_a}', 'turn-a-failed', 0, 'text',
+                    'failed', 80, NULL),
+                   ('out-a-pending', '{org}', '{conversation_a}', 'turn-a-pending', 0, 'text',
+                    'pending', 100, NULL),
+                   ('out-b-sent', '{org}', '{conversation_b}', 'turn-b-sent', 0, 'text', 'sent',
+                    20, 30),
+                   ('out-b-pending', '{org}', '{conversation_b}', 'turn-b-pending', 0, 'text',
+                    'pending', 120, NULL),
+                   ('out-company-failed', '{org}', '{company_conversation}', 'turn-company-failed',
+                    0, 'text', 'failed', 140, NULL);"
+    ))
+    .expect("seeds version 47 with duplicates");
+
+    let report = migrate(&conn, "harness.db", &path, HARNESS_MIGRATIONS, 2).expect("migrates");
+    assert_eq!(report.version_before, 47);
+    assert_eq!(report.version_after, 48);
+    assert_eq!(report.applied.len(), 1);
+    assert_eq!(report.applied[0].version, 48);
+    assert_eq!(report.applied[0].name, "0048_active_contact");
+
+    let read_fields = |id: &str| -> (Option<String>, Option<i64>, i64) {
+        conn.query_row(
+            "SELECT personal_owner_id, last_outbound_at, assistant_after_first_message
+               FROM conversations WHERE id = ?1",
+            [id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .expect("reads the conversation fields")
+    };
+    assert_eq!(
+        read_fields(conversation_a),
+        (Some("user:ana".to_owned()), Some(75), 0)
+    );
+    assert_eq!(
+        read_fields(conversation_b),
+        (Some("user:ana".to_owned()), Some(90), 0)
+    );
+    assert_eq!(read_fields(company_conversation), (None, None, 0));
+
+    let indexes: Vec<(String, i64)> = conn
+        .prepare("PRAGMA index_list(conversations)")
+        .expect("index list")
+        .query_map([], |row| Ok((row.get(1)?, row.get(2)?)))
+        .expect("query")
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .expect("collect");
+    for (name, columns) in [
+        (
+            "ix_conversations_integration_peer_status",
+            vec!["org_id", "integration_id", "external_peer", "status"],
+        ),
+        (
+            "ix_conversations_personal_owner",
+            vec!["org_id", "personal_owner_id"],
+        ),
+    ] {
+        let unique = indexes
+            .iter()
+            .find(|(index, _)| index == name)
+            .map(|(_, unique)| *unique)
+            .expect("new index exists");
+        assert_eq!(unique, 0, "{name} must not be unique");
+        let indexed: Vec<String> = conn
+            .prepare(&format!("PRAGMA index_info({name})"))
+            .expect("index info")
+            .query_map([], |row| row.get(2))
+            .expect("query")
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .expect("collect");
+        assert_eq!(indexed, columns, "{name} columns");
+    }
+
+    conn.execute(
+        &format!(
+            "INSERT INTO conversations
+                (id, org_id, agent_id, integration_id, channel, external_peer, status,
+                 created_at, updated_at)
+             VALUES ('{duplicate_conversation}', '{org}', '{agent}', '{owned_integration}',
+                     'whatsapp', '5511000000000', 'open', 11, 11)"
+        ),
+        [],
+    )
+    .expect("a duplicate peer conversation still inserts");
+    conn.execute(
+        &format!(
+            "UPDATE conversations
+                SET personal_owner_id = 'user:sentinel', last_outbound_at = 999
+              WHERE id = '{conversation_a}'"
+        ),
+        [],
+    )
+    .expect("marks the conversation");
+    drop(conn);
+
+    let store = Store::open_at(&folder.join("harness.db"), &folder.join("rag.db"))
+        .expect("reopens the database");
+    let report = store.migrate().expect("migrates again");
+    assert!(report.already_up_to_date(), "{report:?}");
+    let org_id: OrgId = org.parse().expect("org id");
+    let id_a: ConversationId = conversation_a.parse().expect("conversation id");
+    let id_b: ConversationId = conversation_b.parse().expect("conversation id");
+    let reopened_a = store
+        .conversations()
+        .get(org_id, id_a)
+        .expect("reads the reopened conversation");
+    assert_eq!(
+        reopened_a.personal_owner_id.as_deref(),
+        Some("user:sentinel")
+    );
+    assert_eq!(reopened_a.last_outbound_at, Some(999));
+    assert!(!reopened_a.assistant_after_first_message);
+    let reopened_b = store
+        .conversations()
+        .get(org_id, id_b)
+        .expect("reads the other conversation");
+    assert_eq!(reopened_b.personal_owner_id.as_deref(), Some("user:ana"));
+    assert_eq!(reopened_b.last_outbound_at, Some(90));
+    assert!(!reopened_b.assistant_after_first_message);
+    drop(store);
+    let _ = fs::remove_dir_all(&folder);
 }

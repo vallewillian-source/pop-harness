@@ -543,14 +543,16 @@ fn migration_46_to_47_preserves_every_effect_row_state_attempt_and_index() {
     );
 
     let report =
-        migrate(&conn, "harness.db", &path, HARNESS_MIGRATIONS, 2).expect("migrates to version 47");
+        migrate(&conn, "harness.db", &path, HARNESS_MIGRATIONS, 2).expect("migrates to version 48");
     assert_eq!(report.version_before, 46);
-    assert_eq!(report.version_after, 47);
-    assert_eq!(report.applied.len(), 1);
+    assert_eq!(report.version_after, 48);
+    assert_eq!(report.applied.len(), 2);
     assert_eq!(report.applied[0].version, 47);
     assert_eq!(report.applied[0].name, "0047_document_templates");
-    assert_eq!(file_version(&path).expect("version"), Some(47));
-    assert_eq!(harness_target_version(), 47);
+    assert_eq!(report.applied[1].version, 48);
+    assert_eq!(report.applied[1].name, "0048_active_contact");
+    assert_eq!(file_version(&path).expect("version"), Some(48));
+    assert_eq!(harness_target_version(), 48);
 
     let rows_after = effect_rows(&conn);
     assert_eq!(
@@ -623,7 +625,7 @@ fn migration_46_to_47_preserves_every_effect_row_state_attempt_and_index() {
     let schema_final = schema_rows(&conn);
     let again = migrate(&conn, "harness.db", &path, HARNESS_MIGRATIONS, 3).expect("migrates again");
     assert!(again.already_up_to_date(), "{again:?}");
-    assert_eq!(again.version_after, 47);
+    assert_eq!(again.version_after, 48);
     assert_eq!(effect_rows(&conn), rows_final);
     assert_eq!(schema_rows(&conn), schema_final);
     assert_eq!(

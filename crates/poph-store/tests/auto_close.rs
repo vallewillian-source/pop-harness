@@ -493,6 +493,9 @@ fn excluded_channels_stay_even_when_forced() {
         updated_at: CUSTOMER_AT - 200_000,
         last_message_at: None,
         customer_name: None,
+        personal_owner_id: None,
+        last_outbound_at: None,
+        assistant_after_first_message: false,
     });
 
     let candidates = scenario.candidates(org.id, &forced, 100);
