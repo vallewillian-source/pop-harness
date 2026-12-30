@@ -110,6 +110,7 @@ Each error says where it came from (the file or the variable) and which key is i
 | `ui.links[].label` | — | non-empty, up to 80 characters; product text, not translated | HUI-01 |
 | `ui.links[].url` | — | absolute `http(s)` URL | HUI-01 |
 | `ui.default_locale` | empty | empty (unset), `pt-BR` or `en-US`; any other value fails validation | HUI-01 |
+| `update_check.enabled` | `true`, except off by default when `auth.pop_auth = true` | turns the daily public release check on or off; an explicit value wins over the account-login default | LD-0.7 |
 | `media.max_file_bytes` | `104857600` | per-file limit of conversation media, in bytes (100 MiB); 1 to 104857600 | ARQ-02 |
 | `transcription.url_base` | — (section absent = disabled) | base URL of the speech-to-text provider; the client posts to `<url_base>/audio/transcriptions` | MID-05 |
 | `transcription.key_env` | `OPENROUTER_API_KEY` | name of the environment variable holding the provider key (never the key itself) | MID-05 |
@@ -513,6 +514,26 @@ closed until an operator turns it on, in the file or through the environment.
 `auto_close.interval_minutes` and so on) and refuses startup, so a bad value fails the boot instead of
 being silently ignored.
 
+### Update check (`[update_check]`)
+
+`poph serve` reads the public release file
+`https://github.com/vallewillian-source/pop-harness/releases/latest/download/update.json` at most once per
+24 hours. The request is a plain `GET` of that fixed file: it carries no installed version, installation
+name, usage or other identification, and the only thing the destination sees is the normal HTTP access
+(and the IP address). The result is cached with its timestamp in `<data>/update-check.json` (JSON written
+with the same atomic replacement as `managed.json`), so a restart does not repeat the request before the
+next day. A missing network, a timeout, a non-2xx answer or an invalid file is a silent failure: it records
+the attempt timestamp and changes nothing else, and it never blocks boot or the server routes.
+
+| Key | Default | Rule |
+|---|---|---|
+| `enabled` | `true`; off by default when `auth.pop_auth = true` (the external identity that offers the account screens) | turns the daily check on or off; an explicit `true` or `false` wins over the account-login default |
+
+The release file is JSON with `version` (required, `MAJOR.MINOR.PATCH` with an optional leading `v`),
+`urgent` (optional boolean), `notes` (optional object of locale to text), `url` (optional public release
+page) and `command` (optional update command). The state is exposed only to platform identities at
+`GET /admin/v1/instance/update` (`docs/reference/api.md`). `POPH_UPDATE_CHECK` sets `update_check.enabled`.
+
 ### Instance capabilities
 
 `GET /admin/v1/orgs/{org_id}/capabilities` is authenticated and org-scoped like its sibling routes. It answers
@@ -593,6 +614,7 @@ An empty variable overrides nothing.
 | `POPH_AUTO_CLOSE_INTERVAL_MINUTES` | `auto_close.interval_minutes` |
 | `POPH_AUTO_CLOSE_INACTIVITY_MINUTES` | `auto_close.inactivity_minutes` |
 | `POPH_AUTO_CLOSE_MAX_PER_CYCLE` | `auto_close.max_per_cycle` |
+| `POPH_UPDATE_CHECK` | `update_check.enabled` (`true` or `false`) |
 | `POPH_MCP_ENABLED` | `mcp.enabled` (`true` or `false`) |
 | `POPH_MCP_PUBLIC_BASE_URL` | `mcp.public_base_url` |
 | `POPH_MCP_RATE_LIMIT_PER_MINUTE` | `mcp.rate_limit_per_minute` |

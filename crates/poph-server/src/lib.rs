@@ -42,6 +42,7 @@ pub mod reaction_sync;
 mod site_chat;
 pub mod state;
 pub mod turn_input;
+pub mod update_check;
 pub mod whatsapp_output;
 
 use std::future::Future;

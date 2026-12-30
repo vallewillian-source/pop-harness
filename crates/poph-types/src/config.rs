@@ -51,6 +51,8 @@ pub struct HarnessConfig {
     pub transcription: Option<TranscriptionConfig>,
     #[serde(default)]
     pub auto_close: AutoCloseConfig,
+    #[serde(default, skip_serializing_if = "UpdateCheckConfig::is_default")]
+    pub update_check: UpdateCheckConfig,
     #[serde(default)]
     pub mcp: McpConfig,
     #[serde(default)]
@@ -1051,6 +1053,23 @@ impl AutoCloseConfig {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(deny_unknown_fields, default)]
+pub struct UpdateCheckConfig {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
+}
+
+impl UpdateCheckConfig {
+    pub fn is_default(&self) -> bool {
+        self.enabled.is_none()
+    }
+
+    pub fn resolved_enabled(&self, auth: &AuthConfig) -> bool {
+        self.enabled.unwrap_or(!auth.pop_auth)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct McpConfig {
@@ -1383,6 +1402,10 @@ impl HarnessConfig {
         let declared = self.http_tools.get(&org);
         instructions
             .validate_with_tools(|name| declared.is_some_and(|tools| tools.contains_key(name)))
+    }
+
+    pub fn update_check_enabled(&self) -> bool {
+        self.update_check.resolved_enabled(&self.auth)
     }
 
     pub fn validate(&self) -> DomainResult<()> {
@@ -6317,5 +6340,55 @@ mod transcription_config_tests {
         let effective = config.effective_provider("strong").expect("effective");
         assert_eq!(effective.vision, VisionMode::Off);
         assert_eq!(config.llm.vision, VisionMode::Auto);
+    }
+
+    #[test]
+    fn update_check_is_on_by_default_and_off_when_account_screens_are_enabled() {
+        let config = HarnessConfig::default();
+        assert!(config.update_check_enabled());
+        assert_eq!(config.validate(), Ok(()));
+
+        let auth = AuthConfig {
+            pop_auth: true,
+            ..AuthConfig::default()
+        };
+        assert!(!UpdateCheckConfig::default().resolved_enabled(&auth));
+        assert!(
+            !UpdateCheckConfig {
+                enabled: Some(false),
+            }
+            .resolved_enabled(&AuthConfig::default())
+        );
+    }
+
+    #[test]
+    fn update_check_explicit_value_wins_over_the_account_default() {
+        let auth = AuthConfig {
+            pop_auth: true,
+            ..AuthConfig::default()
+        };
+        assert!(
+            UpdateCheckConfig {
+                enabled: Some(true),
+            }
+            .resolved_enabled(&auth)
+        );
+
+        let mut config = HarnessConfig::default();
+        config.update_check.enabled = Some(false);
+        assert!(!config.update_check_enabled());
+        assert_eq!(config.validate(), Ok(()));
+
+        let parsed: HarnessConfig =
+            serde_json::from_str(r#"{"update_check": {"enabled": false}}"#).expect("update_check");
+        assert_eq!(parsed.update_check.enabled, Some(false));
+        assert!(!parsed.update_check_enabled());
+        assert_eq!(parsed.validate(), Ok(()));
+
+        let error = serde_json::from_str::<HarnessConfig>(
+            r#"{"update_check": {"enabled": true, "extra": 1}}"#,
+        )
+        .expect_err("unknown key");
+        assert!(error.to_string().contains("extra"), "{error}");
     }
 }
