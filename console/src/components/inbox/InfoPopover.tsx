@@ -93,6 +93,8 @@ export function InfoPopover({ label, title, items }: InfoPopoverProps) {
         if (!open) return;
         const onKey = (event: KeyboardEvent) => {
             if (event.key !== "Escape") return;
+            event.preventDefault();
+            event.stopPropagation();
             hide();
             skipFocusOpen.current = true;
             triggerRef.current?.focus();
@@ -105,12 +107,12 @@ export function InfoPopover({ label, title, items }: InfoPopoverProps) {
             }
             hide();
         };
-        document.addEventListener("keydown", onKey);
+        document.addEventListener("keydown", onKey, true);
         document.addEventListener("pointerdown", onPointer);
         window.addEventListener("resize", hide);
         window.addEventListener("scroll", hide, true);
         return () => {
-            document.removeEventListener("keydown", onKey);
+            document.removeEventListener("keydown", onKey, true);
             document.removeEventListener("pointerdown", onPointer);
             window.removeEventListener("resize", hide);
             window.removeEventListener("scroll", hide, true);
@@ -125,6 +127,10 @@ export function InfoPopover({ label, title, items }: InfoPopoverProps) {
                   left: placement.left,
                   ["--poph-info-arrow" as string]: `${placement.arrow}px`,
               };
+    const portalRoot =
+        typeof document === "undefined"
+            ? null
+            : (triggerRef.current?.closest<HTMLElement>(".sofa-modal") ?? document.body);
 
     return (
         <>
@@ -160,6 +166,7 @@ export function InfoPopover({ label, title, items }: InfoPopoverProps) {
                 <IconInfo size={18} strokeWidth={1.5} aria-hidden="true" />
             </button>
             {open &&
+                portalRoot !== null &&
                 createPortal(
                     <div
                         ref={popoverRef}
@@ -192,7 +199,7 @@ export function InfoPopover({ label, title, items }: InfoPopoverProps) {
                             ))}
                         </dl>
                     </div>,
-                    document.body,
+                    portalRoot,
                 )}
         </>
     );
