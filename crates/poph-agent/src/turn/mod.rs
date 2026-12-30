@@ -914,7 +914,9 @@ impl TurnEngine {
             Err(error) => return Err(error),
         };
 
-        if conversation.status != poph_store::ConversationStatus::Open {
+        if conversation.status != poph_store::ConversationStatus::Open
+            && conversation.channel != client_tools::CHANNEL_ASSISTANT
+        {
             let reason = format!(
                 "conversation {} ({}): the agent does not answer until the conversation is reopened",
                 conversation_id,
