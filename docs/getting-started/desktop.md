@@ -79,20 +79,20 @@ downloads it (internet needed). If SmartScreen shows "Windows protected your PC"
 
 ### Verify the download (optional)
 
-Release files ship with a combined `SHA256SUMS`, its `SHA256SUMS.asc` and one detached `.asc` per
-file in the `POP-Harness-Desktop-<version>-signatures` artifact. With the four release files and
-those signature files in one folder, and the public key from
+The unified GitHub Release ships a combined `SHA256SUMS`, its `SHA256SUMS.asc` and one detached
+`.asc` per asset next to the four desktop files. With the downloaded files and those signature files
+in one folder, and the public key from
 [`keys/pop-harness-release-signing.asc`](../../keys/pop-harness-release-signing.asc) in the
 repository root:
 
 ```bash
 gpg --import keys/pop-harness-release-signing.asc
 gpg --verify SHA256SUMS.asc SHA256SUMS
-sha256sum -c SHA256SUMS
+sha256sum --ignore-missing -c SHA256SUMS
 ```
 
-`gpg --verify` prints `Good signature` and `sha256sum -c` reports `OK` for each file. Each asset
-also verifies on its own with `gpg --verify <asset>.asc <asset>`; see
+`gpg --verify` prints `Good signature` and `sha256sum` reports `OK` for each downloaded file. Each
+asset also verifies on its own with `gpg --verify <asset>.asc <asset>`; see
 [Release signing](../guides/desktop-app.md#release-signing) for the key fingerprint and details.
 
 ## Upgrading from 0.3

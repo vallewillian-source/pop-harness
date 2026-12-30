@@ -74,7 +74,7 @@ NO_RUST_SCRIPTS = {
     "scripts/rename_ts.mjs",
     "scripts/strip-comments.py",
 }
-NO_RUST_SCRIPT_PREFIXES = ("scripts/tests/",)
+NO_RUST_SCRIPT_PREFIXES = ("scripts/tests/", "scripts/release/")
 
 
 def fail_safe():

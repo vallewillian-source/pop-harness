@@ -184,7 +184,9 @@ grep "pop-harness-server-0.5.0-linux-${ARCH}.tar.gz$" SHA256SUMS | sha256sum -c 
 ```
 
 You should see `pop-harness-server-0.5.0-linux-x64.tar.gz: OK` (the `OK` marker may be localized by `sha256sum`).
-With both tarballs downloaded, `sha256sum -c SHA256SUMS` checks both.
+With both tarballs downloaded, `sha256sum --ignore-missing -c SHA256SUMS` checks both; the unified release
+`SHA256SUMS` covers every asset of that version. The release also carries
+`pop-harness-server-image-0.5.0.json` with the container image digest and both architecture digests.
 
 ### 2. Create the service user and folders
 
