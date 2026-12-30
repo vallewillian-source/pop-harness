@@ -213,6 +213,10 @@ ui_read({screen: true})
 
 ## 4. Exchange and SSE
 
+A thread owns one conversation with `channel = 'assistant'`, outside the Inbox. A message to a thread
+opens a turn regardless of the Inbox status of that conversation: `closed` and `transferred` do not stop
+the assistant from answering.
+
 ### 4.1 `ui.request` and `ui-results`
 
 The turn emits `ui.request {call_id, actions}` over SSE and suspends the tool call. The console executes
