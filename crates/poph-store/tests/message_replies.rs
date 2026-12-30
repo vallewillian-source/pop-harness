@@ -582,7 +582,7 @@ fn i1_isolation_refuses_other_org_and_other_conversation_without_writing() {
             poph_store::NewInternalConversation {
                 title: Some("Second"),
                 created_by: "user:ana",
-                participant_ids: &["user:bob".to_owned()],
+                participant_ids: &["user:bob".to_owned(), "user:carol".to_owned()],
             },
         )
         .expect("creates second internal conversation");
