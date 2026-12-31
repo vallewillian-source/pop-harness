@@ -1277,7 +1277,23 @@ pub async fn transfer(
     if visibility.authority == Authority::Viewer {
         return Err(ApiError::forbidden("a viewer only reads"));
     }
-    if current.personal_owner_id.is_some() {
+    let member_line = match current.integration_id {
+        Some(_)
+            if current.personal_owner_id.is_none()
+                && visibility.authority == Authority::Operator =>
+        {
+            e.store.conversations().member_line_access(
+                org,
+                current.id,
+                visibility.actor_id.clone(),
+            )?
+        }
+        _ => MemberLineAccess::NotMemberLine,
+    };
+    if current.personal_owner_id.is_some()
+        || visibility.authority != Authority::Operator
+        || !matches!(member_line, MemberLineAccess::NotMemberLine)
+    {
         require_visible(&e, org, &visibility, &current)?;
     }
     let Json(data) = body.map_err(|_| {

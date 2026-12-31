@@ -762,8 +762,9 @@ transfer a live conversation: before it, only the agent or a flow could transfer
 Body: `{"department_id": "<uuid of the department>", "reason": "<reason>", "expected_version": 3}`.
 `department_id` is optional (without it, only the situation changes); `reason` is required and cannot be empty;
 `expected_version` is optional and may also come in `If-Match`. Any identity with write authority may transfer a
-company conversation to any department of the organization; a personal conversation is refused (`404` to another
-actor, `409` to its owner).
+company conversation outside a member-owned channel to any department of the organization; a personal
+conversation is refused (`404` to another actor, `409` to its owner) and a member-line conversation keeps its
+channel-owner/assignee privacy rule (`404` to another operator).
 
 | Situation | Response | Effect |
 | --- | --- | --- |

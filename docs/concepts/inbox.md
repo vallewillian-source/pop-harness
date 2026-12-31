@@ -65,9 +65,10 @@ conversation was transferred to a department remain visible to its department me
 existing department rule says; a member-line conversation stays private to its channel owner and current assignee.
 
 `transfer` is the exception to the department visibility of a mutation: any identity with write authority moves
-a company conversation (`personal_owner_id` null) to any department of the organization, even a department the
-caller does not belong to, while lists and detail stay filtered as above. A personal conversation is never
-transferred: another actor receives `404` and its owner receives `409`.
+a company conversation (`personal_owner_id` null) outside a member-owned channel to any department of the
+organization, even a department the caller does not belong to, while lists and detail stay filtered as above. A
+personal conversation or a conversation of a member-owned channel keeps its privacy rule: another actor receives
+`404` and the owner of a personal conversation receives `409`.
 
 The queue is a filter, not a table: `queue=true` selects `status = 'transferred'`,
 `assignee_id IS NULL` and a `target_department_id` that is not null. `GET /conversations` also accepts
