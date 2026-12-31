@@ -4,7 +4,10 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use poph_store::{Direction, NewAgent, NewConversation, NewMessage, NewOrg, Org, Role, Store};
+use poph_store::{
+    Direction, NewAgent, NewChannelInboxItem, NewConversation, NewDeviceMessage, NewMessage,
+    NewOrg, Org, Role, Store,
+};
 
 struct Load {
     folder: std::path::PathBuf,
@@ -202,4 +205,209 @@ fn throughput_and_latency_against_hr01_targets() {
             "write p95 {p95} µs exceeded the 5 ms target (D-07)"
         );
     }
+}
+
+#[test]
+#[ignore = "latency measurement; run with --ignored --nocapture"]
+fn inbound_route_and_outbox_scan_latency() {
+    const CALLS: usize = 300;
+    let folder = std::env::temp_dir().join(format!(
+        "poph-inbound-route-{}-{}",
+        std::process::id(),
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|value| value.as_nanos())
+            .unwrap_or(0)
+    ));
+    let _ = fs::remove_dir_all(&folder);
+    fs::create_dir_all(&folder).expect("creates folder");
+    let store =
+        Store::open_at(&folder.join("harness.db"), &folder.join("rag.db")).expect("opens database");
+    let org = store
+        .orgs()
+        .create(NewOrg {
+            name: "Inbound route org".to_owned(),
+            slug: "inbound-route".to_owned(),
+            config_json: String::new(),
+        })
+        .expect("org");
+    let agent = store
+        .agents()
+        .create(
+            org.id,
+            NewAgent {
+                name: "Inbound route agent".to_owned(),
+                slug: "inbound-route".to_owned(),
+                ..NewAgent::default()
+            },
+        )
+        .expect("agent");
+    let integration: poph_types::IntegrationId = store
+        .create_integration(org.id, agent.id, "whatsapp".to_owned(), "active".to_owned())
+        .expect("integration")
+        .id
+        .parse()
+        .expect("integration id");
+    let device_peer = "5511000000300";
+    let device_conversation = store
+        .conversations()
+        .create(
+            org.id,
+            NewConversation {
+                agent_id: agent.id,
+                integration_id: Some(integration),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some(device_peer.to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("device conversation")
+        .id;
+    let closed_personal = store
+        .conversations()
+        .create(
+            org.id,
+            NewConversation {
+                agent_id: agent.id,
+                integration_id: Some(integration),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some(device_peer.to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("personal conversation")
+        .id;
+    let connection = rusqlite::Connection::open(store.harness_path()).expect("connection");
+    connection
+        .execute(
+            "UPDATE conversations
+                SET status = 'closed', personal_owner_id = 'user:ana'
+              WHERE org_id = ?1 AND id = ?2",
+            rusqlite::params![org.id.to_string(), closed_personal.to_string()],
+        )
+        .expect("closes personal conversation");
+    connection
+        .execute(
+            "INSERT INTO outbox
+                (id, org_id, conversation_id, turn_id, seq, kind, payload_json, state,
+                 attempts, created_at)
+             VALUES (?1, ?2, ?3, ?4, 0, 'text', '{\"text\":\"old outbox\"}', 'sent', 1, ?5)",
+            rusqlite::params![
+                "out-seed",
+                org.id.to_string(),
+                closed_personal.to_string(),
+                "turn-seed",
+                store.now(),
+            ],
+        )
+        .expect("inserts outbox row");
+    let customer_peer = "5511000000301";
+    for index in 0..8 {
+        let external_id = format!("WARM-DEV-{index}");
+        store
+            .inbox()
+            .receive_from_device(
+                org.id,
+                NewDeviceMessage {
+                    integration_id: integration,
+                    channel: "whatsapp".to_owned(),
+                    peer: device_peer.to_owned(),
+                    external_id,
+                    text: format!("warm device {index}"),
+                    media: None,
+                    occurred_at: store.now(),
+                },
+            )
+            .expect("warms the device path");
+    }
+    let mut device_latencies = Vec::with_capacity(CALLS);
+    let device_started = Instant::now();
+    for index in 0..CALLS {
+        let before = Instant::now();
+        let received = store
+            .inbox()
+            .receive_from_device(
+                org.id,
+                NewDeviceMessage {
+                    integration_id: integration,
+                    channel: "whatsapp".to_owned(),
+                    peer: device_peer.to_owned(),
+                    external_id: format!("DEV-PERF-{index}"),
+                    text: format!("device performance message {index}"),
+                    media: None,
+                    occurred_at: store.now(),
+                },
+            )
+            .expect("records the device message");
+        assert_eq!(received.conversation, device_conversation);
+        device_latencies.push(before.elapsed().as_micros());
+    }
+    let device_seconds = device_started.elapsed().as_secs_f64();
+    let mut device_sorted = device_latencies.clone();
+    let device_p50 = percentile(&mut device_sorted, 0.50);
+    let device_p95 = percentile(&mut device_latencies, 0.95);
+    println!(
+        "inbound device route ({CALLS} calls, one outbox row on a closed personal conversation): {:.0} msg/s, p50 {device_p50} µs, p95 {device_p95} µs",
+        CALLS as f64 / device_seconds
+    );
+
+    for index in 0..8 {
+        let external_id = format!("WARM-IN-{index}");
+        store
+            .inbox()
+            .receive_from_channel(
+                org.id,
+                NewChannelInboxItem {
+                    integration_id: integration,
+                    channel: "whatsapp".to_owned(),
+                    external_id,
+                    peer: customer_peer.to_owned(),
+                    event_json: "{}".to_owned(),
+                    text: format!("warm inbound {index}"),
+                    attachments: Vec::new(),
+                    customer_name: None,
+                },
+            )
+            .expect("warms the customer path");
+    }
+    let mut inbound_latencies = Vec::with_capacity(CALLS);
+    let inbound_started = Instant::now();
+    for index in 0..CALLS {
+        let before = Instant::now();
+        store
+            .inbox()
+            .receive_from_channel(
+                org.id,
+                NewChannelInboxItem {
+                    integration_id: integration,
+                    channel: "whatsapp".to_owned(),
+                    external_id: format!("IN-PERF-{index}"),
+                    peer: customer_peer.to_owned(),
+                    event_json: "{}".to_owned(),
+                    text: format!("customer performance message {index}"),
+                    attachments: Vec::new(),
+                    customer_name: None,
+                },
+            )
+            .expect("receives the customer message");
+        inbound_latencies.push(before.elapsed().as_micros());
+    }
+    let inbound_seconds = inbound_started.elapsed().as_secs_f64();
+    let mut inbound_sorted = inbound_latencies.clone();
+    let inbound_p50 = percentile(&mut inbound_sorted, 0.50);
+    let inbound_p95 = percentile(&mut inbound_latencies, 0.95);
+    println!(
+        "inbound customer route ({CALLS} calls): {:.0} msg/s, p50 {inbound_p50} µs, p95 {inbound_p95} µs",
+        CALLS as f64 / inbound_seconds
+    );
+    assert!(
+        device_p95 <= 20_000,
+        "device inbound p95 {device_p95} µs exceeded 20 ms"
+    );
+    assert!(
+        inbound_p95 <= 20_000,
+        "customer inbound p95 {inbound_p95} µs exceeded 20 ms"
+    );
+    let _ = connection;
+    let _ = fs::remove_dir_all(&folder);
 }

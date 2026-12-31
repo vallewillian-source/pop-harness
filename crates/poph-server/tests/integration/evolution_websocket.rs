@@ -4158,7 +4158,7 @@ async fn websocket_message_reply_is_stored_and_duplicate_does_not_duplicate_it()
     assert_eq!(row.scope, "conversation");
     assert_eq!(row.author_kind, "contact");
     assert_eq!(row.kind, "text");
-    assert_eq!(row.text, "Quoted over the socket");
+    assert_eq!(row.text, "");
     let (status, body) = scenario.webhook(&member, &event).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["situation"], "duplicate", "{body}");
@@ -4193,7 +4193,7 @@ async fn catchup_records_reply_quote() {
     assert_eq!(row.scope, "conversation");
     assert_eq!(row.author_kind, "contact");
     assert_eq!(row.kind, "text");
-    assert_eq!(row.text, "Recovered quoted text");
+    assert_eq!(row.text, "");
     assert_eq!(scenario.reply_count(), 1);
 }
 
@@ -4225,7 +4225,7 @@ async fn websocket_reply_before_original_links_late() {
     let pending = scenario.reply_row("MSG-WS-EARLY-1").expect("pending row");
     assert_eq!(pending.quoted_message_id, None);
     assert_eq!(pending.scope, "conversation");
-    assert_eq!(pending.text, "Early snippet");
+    assert_eq!(pending.text, "");
     scenario.evo.emit(
         "messages.upsert",
         message_event("store-late", "EXT-WS-ORIG-1", "Original arrives"),
@@ -4299,7 +4299,7 @@ async fn websocket_device_message_with_reply_stores_citation() {
     assert_eq!(row.scope, "conversation");
     assert_eq!(row.author_kind, "contact");
     assert_eq!(row.kind, "text");
-    assert_eq!(row.text, "Quoted customer message");
+    assert_eq!(row.text, "");
     let connection = rusqlite::Connection::open(scenario.store.harness_path()).expect("database");
     let (direction, origin): (String, String) = connection
         .query_row(

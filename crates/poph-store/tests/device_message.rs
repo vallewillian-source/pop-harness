@@ -2193,6 +2193,13 @@ fn v2_p3_no_assistant_personal_group_and_departments() {
         Some("user:colleague"),
         None,
     );
+    connection(store)
+        .execute(
+            "UPDATE conversations SET personal_owner_id = 'user:alice'
+              WHERE org_id = ?1 AND id = ?2",
+            rusqlite::params![ready.org.to_string(), personal_conv],
+        )
+        .expect("marks the conversation as personal");
     let received = store
         .inbox()
         .receive_from_device(
