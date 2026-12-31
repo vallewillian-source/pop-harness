@@ -148,6 +148,7 @@ pub struct FilterConversations {
     pub unread_by: Option<String>,
     pub queue: bool,
     pub visibility: Option<ConversationVisibility>,
+    pub viewer: Option<String>,
     pub line: LineFilter,
 }
 
@@ -204,6 +205,20 @@ pub(crate) fn operator_visibility_sql(
           OR (NOT {hidden} AND {scope}))",
         owned = member.owned_by_actor,
         hidden = member.owned_by_other,
+    )
+}
+
+pub(crate) fn personal_visibility_sql(
+    conversation: &str,
+    person: &str,
+    role_visible: &str,
+) -> String {
+    format!(
+        "(CASE
+            WHEN {conversation}.personal_owner_id IS NOT NULL
+                THEN ({conversation}.personal_owner_id = {person})
+            ELSE ({role_visible})
+        END)"
     )
 }
 
@@ -351,7 +366,18 @@ fn build_conditions(
         LineFilter::All => {}
         LineFilter::Company => {
             conditions.push(
-                "(integration_id IS NULL OR NOT EXISTS (
+                "(personal_owner_id IS NULL AND (integration_id IS NULL OR NOT EXISTS (
+                    SELECT 1 FROM integrations li
+                     WHERE li.org_id = conversations.org_id
+                       AND li.id = conversations.integration_id
+                       AND li.owner_actor_id IS NOT NULL
+                )))"
+                .to_owned(),
+            );
+        }
+        LineFilter::Personal { owner: None } => {
+            conditions.push(
+                "(personal_owner_id IS NOT NULL OR EXISTS (
                     SELECT 1 FROM integrations li
                      WHERE li.org_id = conversations.org_id
                        AND li.id = conversations.integration_id
@@ -360,33 +386,10 @@ fn build_conditions(
                 .to_owned(),
             );
         }
-        LineFilter::Personal { owner: None } => {
-            conditions.push(
-                "EXISTS (
-                    SELECT 1 FROM integrations li
-                     WHERE li.org_id = conversations.org_id
-                       AND li.id = conversations.integration_id
-                       AND li.owner_actor_id IS NOT NULL
-                )"
-                .to_owned(),
-            );
-        }
         LineFilter::Personal { owner: Some(actor) } => {
             values.push(ValueSql::Text(actor.clone()));
             let position = values.len();
-            conditions.push(format!(
-                "(EXISTS (
-                    SELECT 1 FROM integrations li
-                     WHERE li.org_id = conversations.org_id
-                       AND li.id = conversations.integration_id
-                       AND li.owner_actor_id IS NOT NULL
-                ) AND (EXISTS (
-                    SELECT 1 FROM integrations li
-                     WHERE li.org_id = conversations.org_id
-                       AND li.id = conversations.integration_id
-                       AND li.owner_actor_id = ?{position}
-                ) OR COALESCE(assignee_id = ?{position}, 0)))"
-            ));
+            conditions.push(format!("personal_owner_id = ?{position}"));
         }
     }
     if let Some(actor) = &filter.unread_by {
@@ -394,10 +397,41 @@ fn build_conditions(
         let position = values.len();
         conditions.push(unread_expression(position, "conversations"));
     }
-    if let Some(visibility) = &filter.visibility {
+    if let Some(viewer) = &filter.viewer {
+        let role = role_visibility_sql("conversations", filter.visibility.as_ref(), &mut values);
+        values.push(match viewer.starts_with("user:") {
+            true => ValueSql::Text(viewer.clone()),
+            false => ValueSql::Null,
+        });
+        let person = format!("?{}", values.len());
+        conditions.push(personal_visibility_sql("conversations", &person, &role));
+    } else if let Some(visibility) = &filter.visibility {
         push_visibility(&mut conditions, &mut values, visibility);
     }
     (conditions, values)
+}
+
+fn role_visibility_sql(
+    conversation: &str,
+    visibility: Option<&ConversationVisibility>,
+    values: &mut Vec<ValueSql>,
+) -> String {
+    let Some(visibility) = visibility else {
+        return "1".to_owned();
+    };
+    values.push(ValueSql::Text(visibility.actor_id.clone()));
+    let actor = format!("?{}", values.len());
+    let departments = if visibility.departments.is_empty() {
+        None
+    } else {
+        let mut marks = Vec::with_capacity(visibility.departments.len());
+        for department in &visibility.departments {
+            values.push(ValueSql::Text(department.to_string()));
+            marks.push(format!("?{}", values.len()));
+        }
+        Some(marks.join(", "))
+    };
+    operator_visibility_sql(conversation, &actor, departments.as_deref())
 }
 
 fn unread_expression(actor_position: usize, table: &str) -> String {
@@ -437,24 +471,8 @@ fn push_visibility(
     values: &mut Vec<ValueSql>,
     visibility: &ConversationVisibility,
 ) {
-    values.push(ValueSql::Text(visibility.actor_id.clone()));
-    let position = values.len();
-    let actor = format!("?{position}");
-    let departments = if visibility.departments.is_empty() {
-        None
-    } else {
-        let mut marks = Vec::with_capacity(visibility.departments.len());
-        for department in &visibility.departments {
-            values.push(ValueSql::Text(department.to_string()));
-            marks.push(format!("?{}", values.len()));
-        }
-        Some(marks.join(", "))
-    };
-    conditions.push(operator_visibility_sql(
-        "conversations",
-        &actor,
-        departments.as_deref(),
-    ));
+    let role = role_visibility_sql("conversations", Some(visibility), values);
+    conditions.push(role);
 }
 
 enum ListingAfter {
@@ -575,6 +593,8 @@ fn query_conn(
     }
     Ok(conversations)
 }
+
+type ConversationTransferRow = (String, bool, Option<String>, Option<String>, Option<String>);
 
 pub struct Conversations<'a>(pub(crate) &'a Store);
 
@@ -707,18 +727,30 @@ impl Conversations<'_> {
             "{}".to_owned()
         };
         self.0.write(move |conn| {
-            let situation: Option<(String, String, Option<String>)> = conn
+            let situation: Option<(String, String, Option<String>, Option<String>)> = conn
                 .query_row(
-                    "SELECT status, agent_id, assignee_id FROM conversations
+                    "SELECT status, agent_id, assignee_id, personal_owner_id FROM conversations
                       WHERE org_id = ?1 AND id = ?2",
                     params![text_org, text_id],
-                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
                 )
                 .optional()
                 .map_err(StoreError::from)?;
-            let Some((situation, agent_id, previous_assignee)) = situation else {
+            let Some((situation, agent_id, previous_assignee, personal_owner)) = situation else {
                 return super::require::<()>(None, "conversation", &text_id);
             };
+            if personal_owner.is_some() {
+                return Err(poph_types::DomainError::Conflict {
+                    entity: "conversation",
+                    id: text_id.clone(),
+                    reason: if assume {
+                        "a personal conversation cannot be taken over".to_owned()
+                    } else {
+                        "a personal conversation cannot be handed back to the assistant".to_owned()
+                    },
+                }
+                .into());
+            }
             if situation == closed {
                 return Err(StoreError::Domain(
                     poph_types::DomainError::ConversationClosed {
@@ -807,17 +839,26 @@ impl Conversations<'_> {
         let assigned_at = assignee.as_ref().map(|_| now);
         let for_write = assignee.clone();
         self.0.write(move |conn| {
-            let current: Option<(String, Option<String>)> = conn
+            let current: Option<(String, Option<String>, Option<String>)> = conn
                 .query_row(
-                    "SELECT status, assignee_id FROM conversations WHERE org_id = ?1 AND id = ?2",
+                    "SELECT status, assignee_id, personal_owner_id FROM conversations
+                      WHERE org_id = ?1 AND id = ?2",
                     params![text_org, text_id],
-                    |row| Ok((row.get(0)?, row.get(1)?)),
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
                 )
                 .optional()
                 .map_err(StoreError::from)?;
-            let Some((status, previous)) = current else {
+            let Some((status, previous, personal_owner)) = current else {
                 return super::require::<()>(None, "conversation", &text_id);
             };
+            if personal_owner.is_some() {
+                return Err(poph_types::DomainError::Conflict {
+                    entity: "conversation",
+                    id: text_id.clone(),
+                    reason: "a personal conversation cannot be assigned".to_owned(),
+                }
+                .into());
+            }
             if status == closed {
                 return Err(StoreError::Domain(
                     poph_types::DomainError::ConversationClosed {
@@ -1215,17 +1256,26 @@ impl Conversations<'_> {
                     &department.to_string(),
                 )?;
             }
-            let situation: Option<(String, bool, Option<String>, Option<String>)> = conn
+            let situation: Option<ConversationTransferRow> = conn
                 .query_row(
-                    "SELECT status, channel = 'site', assignee_id, target_department_id FROM conversations WHERE org_id = ?1 AND id = ?2",
+                    "SELECT status, channel = 'site', assignee_id, target_department_id, personal_owner_id FROM conversations WHERE org_id = ?1 AND id = ?2",
                     params![text_org, text_id],
-                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
                 )
                 .optional()?;
-            let Some((situation, is_site, previous_assignee, previous_department)) = situation
+            let Some((situation, is_site, previous_assignee, previous_department, personal_owner)) =
+                situation
             else {
                 return super::require::<()>(None, "conversation", &text_id);
             };
+            if personal_owner.is_some() {
+                return Err(poph_types::DomainError::Conflict {
+                    entity: "conversation",
+                    id: text_id.clone(),
+                    reason: "a personal conversation does not allow transfer".to_owned(),
+                }
+                .into());
+            }
             if is_site {
                 return Err(poph_types::DomainError::Conflict {
                     entity: "conversation",
@@ -1369,6 +1419,7 @@ impl Conversations<'_> {
             let mut statement = conn.prepare(&format!(
                 "SELECT {COLUMNS} FROM conversations
                   WHERE (updated_at, id) > (?1, ?2)
+                    AND personal_owner_id IS NULL
                   ORDER BY updated_at, id
                   LIMIT ?3"
             ))?;
@@ -1545,6 +1596,11 @@ impl Conversations<'_> {
         let internal_position = parameters.len();
         parameters.push(ValueSql::Integer(window_start));
         let window_position = parameters.len();
+        let person = if actor.starts_with("user:") {
+            format!("?{actor_position}")
+        } else {
+            "NULL".to_owned()
+        };
         let unread = unread_expression(actor_position, "c");
         let sql = if visibility.is_some() {
             let membership = if membership_marks.is_empty() {
@@ -1557,7 +1613,11 @@ impl Conversations<'_> {
                 "SELECT department_id FROM department_memberships
                   WHERE org_id = ?1 AND actor_id = {actor}"
             );
-            let visible = operator_visibility_sql("c", &actor, Some(&departments));
+            let visible = personal_visibility_sql(
+                "c",
+                &person,
+                &operator_visibility_sql("c", &actor, Some(&departments)),
+            );
             format!(
                 "SELECT d.id,
                         COALESCE(SUM(CASE WHEN {visible}
@@ -1591,15 +1651,21 @@ impl Conversations<'_> {
                   ORDER BY d.id"
             )
         } else {
+            let visible = personal_visibility_sql("c", &person, "1");
             format!(
                 "SELECT d.id,
-                        COALESCE(SUM(CASE WHEN c.status IS NOT NULL AND c.status <> 'closed'
+                        COALESCE(SUM(CASE WHEN {visible}
+                                           AND c.status IS NOT NULL AND c.status <> 'closed'
                                           THEN 1 ELSE 0 END), 0),
-                        COALESCE(SUM(CASE WHEN {unread} THEN 1 ELSE 0 END), 0),
-                        COALESCE(SUM(CASE WHEN c.status = 'transferred'
+                        COALESCE(SUM(CASE WHEN {visible}
+                                           AND {unread}
+                                          THEN 1 ELSE 0 END), 0),
+                        COALESCE(SUM(CASE WHEN {visible}
+                                           AND c.status = 'transferred'
                                            AND c.assignee_id IS NULL
                                           THEN 1 ELSE 0 END), 0),
-                        COALESCE(MAX(CASE WHEN c.id IS NOT NULL
+                        COALESCE(MAX(CASE WHEN {visible}
+                                           AND c.id IS NOT NULL
                                            AND COALESCE(c.last_message_at, c.updated_at) >= ?{window_position}
                                           THEN 1 ELSE 0 END), 0)
                    FROM departments d
@@ -1644,6 +1710,7 @@ impl Conversations<'_> {
     ) -> TransitionOutcome<OperationSnapshot> {
         let filter = FilterConversations {
             visibility: visibility.cloned(),
+            viewer: Some(actor.to_owned()),
             line: LineFilter::Company,
             ..FilterConversations::default()
         };

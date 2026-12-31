@@ -2,7 +2,7 @@ use poph_types::{ConversationId, OrgId, PushSubscriptionId};
 use rusqlite::OptionalExtension;
 use rusqlite::params;
 
-use super::conversations::member_line_sql;
+use super::conversations::{member_line_sql, personal_visibility_sql};
 use crate::Store;
 use crate::error::{StoreError, TransitionOutcome};
 use crate::model::OrgEvent;
@@ -167,6 +167,21 @@ impl PushSubscriptions<'_> {
         let query_actor = actor.clone();
         let found = self.0.read(move |conn| {
             let member = member_line_sql("c", "?3");
+            let role = format!(
+                "c.assignee_id = ?3
+                 OR {owned}
+                 OR (NOT {hidden}
+                     AND (c.target_department_id IN (
+                              SELECT department_id FROM department_memberships
+                               WHERE org_id = ?1 AND actor_id = ?3)
+                          OR (c.channel = 'internal' AND EXISTS (
+                              SELECT 1 FROM conversation_participants p
+                               WHERE p.conversation_id = c.id
+                                 AND p.actor_id = ?3))))",
+                owned = member.owned_by_actor,
+                hidden = member.owned_by_other,
+            );
+            let visible = personal_visibility_sql("c", "?3", &role);
             conn.query_row(
                 &format!(
                     "SELECT c.channel, c.assignee_id, d.name
@@ -175,19 +190,8 @@ impl PushSubscriptions<'_> {
                          ON d.org_id = c.org_id AND d.id = c.target_department_id
                       WHERE c.org_id = ?1 AND c.id = ?2
                         AND (c.status <> 'closed' OR c.channel = 'internal')
-                        AND (c.assignee_id = ?3
-                             OR {owned}
-                             OR (NOT {hidden}
-                                 AND (c.target_department_id IN (
-                                          SELECT department_id FROM department_memberships
-                                           WHERE org_id = ?1 AND actor_id = ?3)
-                                      OR (c.channel = 'internal' AND EXISTS (
-                                          SELECT 1 FROM conversation_participants p
-                                           WHERE p.conversation_id = c.id
-                                             AND p.actor_id = ?3)))))
-                      LIMIT 1",
-                    owned = member.owned_by_actor,
-                    hidden = member.owned_by_other,
+                        AND ({visible})
+                      LIMIT 1"
                 ),
                 params![text_org, text_conversation, query_actor],
                 |row| {
@@ -244,6 +248,21 @@ impl PushSubscriptions<'_> {
         let text_conversation = conversation.to_string();
         self.0.read(move |conn| {
             let member = member_line_sql("c", "s.actor_id");
+            let role = format!(
+                "c.assignee_id = s.actor_id
+                 OR {owned}
+                 OR (NOT {hidden}
+                     AND (c.target_department_id IN (
+                              SELECT department_id FROM department_memberships
+                               WHERE org_id = ?1 AND actor_id = s.actor_id)
+                          OR (c.channel = 'internal' AND EXISTS (
+                              SELECT 1 FROM conversation_participants p
+                               WHERE p.conversation_id = c.id
+                                 AND p.actor_id = s.actor_id))))",
+                owned = member.owned_by_actor,
+                hidden = member.owned_by_other,
+            );
+            let visible = personal_visibility_sql("c", "s.actor_id", &role);
             let mut statement = conn.prepare(&format!(
                 "SELECT s.id, s.org_id, s.actor_id, s.endpoint, s.p256dh, s.auth, s.created_at,
                         c.channel, c.assignee_id, d.name
@@ -253,19 +272,8 @@ impl PushSubscriptions<'_> {
                      ON d.org_id = c.org_id AND d.id = c.target_department_id
                   WHERE s.org_id = ?1
                     AND (c.status <> 'closed' OR c.channel = 'internal')
-                    AND (c.assignee_id = s.actor_id
-                         OR {owned}
-                         OR (NOT {hidden}
-                             AND (c.target_department_id IN (
-                                      SELECT department_id FROM department_memberships
-                                       WHERE org_id = ?1 AND actor_id = s.actor_id)
-                                  OR (c.channel = 'internal' AND EXISTS (
-                                      SELECT 1 FROM conversation_participants p
-                                       WHERE p.conversation_id = c.id
-                                         AND p.actor_id = s.actor_id)))))
-                  ORDER BY s.actor_id, s.id",
-                owned = member.owned_by_actor,
-                hidden = member.owned_by_other,
+                    AND ({visible})
+                  ORDER BY s.actor_id, s.id"
             ))?;
             let rows = statement.query_map(params![text_org, text_conversation], |row| {
                 Ok(PushTarget {

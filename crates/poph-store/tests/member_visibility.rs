@@ -89,6 +89,18 @@ impl Scenario {
             )
             .expect("registers the subscription");
     }
+
+    fn set_personal_owner(&self, conversation: ConversationId, owner: &str) {
+        let conn =
+            rusqlite::Connection::open(self.folder.join("harness.db")).expect("opens the database");
+        conn.execute_batch("PRAGMA busy_timeout = 5000;")
+            .expect("sets the busy timeout");
+        conn.execute(
+            "UPDATE conversations SET personal_owner_id = ?1 WHERE id = ?2",
+            rusqlite::params![owner, conversation.to_string()],
+        )
+        .expect("sets the personal owner");
+    }
 }
 
 impl Drop for Scenario {
@@ -145,7 +157,7 @@ fn expected_ids(
 }
 
 #[test]
-fn member_line_visibility_is_shared_by_list_counts_sse_and_push() {
+fn personal_conversation_visibility_is_shared_by_list_counts_sse_and_push() {
     let scenario = Scenario::new("matrix");
     let store = scenario.store();
     let org = scenario.org("matrix");
@@ -167,6 +179,7 @@ fn member_line_visibility_is_shared_by_list_counts_sse_and_push() {
             "user:manager".to_owned(),
         )
         .expect("assigns the owner");
+    scenario.set_personal_owner(owned, "user:alice");
 
     let reassigned = store
         .inbox()
@@ -183,6 +196,7 @@ fn member_line_visibility_is_shared_by_list_counts_sse_and_push() {
             "user:manager".to_owned(),
         )
         .expect("reassigns another operator");
+    scenario.set_personal_owner(reassigned, "user:alice");
 
     let support = scenario.department(&org, "Support");
     store
@@ -219,17 +233,17 @@ fn member_line_visibility_is_shared_by_list_counts_sse_and_push() {
     assert_eq!(
         owned_targets,
         BTreeSet::from(["user:alice".to_owned()]),
-        "the channel owner is the only target for the owner's conversation"
+        "the personal owner is the only push target"
     );
     assert_eq!(
         reassigned_targets,
-        BTreeSet::from(["user:alice".to_owned(), "user:bob".to_owned()]),
-        "the reassigned conversation targets the channel owner and the assignee"
+        BTreeSet::from(["user:alice".to_owned()]),
+        "the assignee does not receive push for another person's conversation"
     );
 
     let cases = [
         ActorCase {
-            label: "owner",
+            label: "personal owner",
             actor: "user:alice",
             operator: true,
             departments: Vec::new(),
@@ -246,11 +260,11 @@ fn member_line_visibility_is_shared_by_list_counts_sse_and_push() {
             operator: true,
             departments: Vec::new(),
             sees_owned: false,
-            sees_reassigned: true,
-            all: 1,
-            mine: 1,
+            sees_reassigned: false,
+            all: 0,
+            mine: 0,
             push_owned: false,
-            push_reassigned: true,
+            push_reassigned: false,
         },
         ActorCase {
             label: "second operator",
@@ -281,9 +295,9 @@ fn member_line_visibility_is_shared_by_list_counts_sse_and_push() {
             actor: "user:manager",
             operator: false,
             departments: Vec::new(),
-            sees_owned: true,
-            sees_reassigned: true,
-            all: 2,
+            sees_owned: false,
+            sees_reassigned: false,
+            all: 0,
             mine: 0,
             push_owned: false,
             push_reassigned: false,
@@ -293,9 +307,9 @@ fn member_line_visibility_is_shared_by_list_counts_sse_and_push() {
             actor: "token:org",
             operator: false,
             departments: Vec::new(),
-            sees_owned: true,
-            sees_reassigned: true,
-            all: 2,
+            sees_owned: false,
+            sees_reassigned: false,
+            all: 0,
             mine: 0,
             push_owned: false,
             push_reassigned: false,
@@ -309,6 +323,7 @@ fn member_line_visibility_is_shared_by_list_counts_sse_and_push() {
                 actor_id: case.actor.to_owned(),
                 departments: case.departments.clone(),
             }),
+            viewer: Some(case.actor.to_owned()),
             ..FilterConversations::default()
         };
         let listed: BTreeSet<String> = store

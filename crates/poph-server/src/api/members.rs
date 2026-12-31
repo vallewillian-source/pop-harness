@@ -43,6 +43,7 @@ pub(crate) enum Authority {
 pub(crate) struct ActorVisibility {
     pub authority: Authority,
     pub actor_id: String,
+    pub person: Option<String>,
     pub departments: Vec<DepartmentId>,
 }
 
@@ -109,6 +110,10 @@ pub(crate) fn visibility_of(
 ) -> Result<ActorVisibility, ApiError> {
     let authority = authority_of(state, identity);
     let actor_id = identity.actor_id();
+    let person = match identity {
+        Identity::External { platform, .. } if !platform => Some(actor_id.clone()),
+        _ => None,
+    };
     let departments = if authority == Authority::Operator {
         state
             .store
@@ -120,6 +125,7 @@ pub(crate) fn visibility_of(
     Ok(ActorVisibility {
         authority,
         actor_id,
+        person,
         departments,
     })
 }

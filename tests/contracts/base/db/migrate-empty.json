@@ -184,11 +184,15 @@
       {
         "nome": "0047_document_templates",
         "versao": 47
+      },
+      {
+        "nome": "0048_active_contact",
+        "versao": 48
       }
     ],
     "banco": "harness.db",
     "caminho": "data/harness.db",
-    "version_after": 47,
+    "version_after": 48,
     "version_before": 0
   },
   "ja_estava_em_dia": false,

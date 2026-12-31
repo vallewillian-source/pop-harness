@@ -130,6 +130,18 @@ impl Scenario {
             .map(|conversation| conversation.id.to_string())
             .collect()
     }
+
+    fn set_personal_owner(&self, conversation: ConversationId, owner: &str) {
+        let conn =
+            rusqlite::Connection::open(self.store.harness_path()).expect("opens the database file");
+        conn.execute_batch("PRAGMA busy_timeout = 5000;")
+            .expect("sets the busy timeout");
+        conn.execute(
+            "UPDATE conversations SET personal_owner_id = ?1 WHERE id = ?2",
+            rusqlite::params![owner, conversation.to_string()],
+        )
+        .expect("sets the personal owner");
+    }
 }
 
 impl Drop for Scenario {
@@ -868,5 +880,96 @@ fn transfer_between_departments_reaches_the_previous_department_members() {
             "moving from no department emits the field as null"
         );
         assert!(detail["previous_target_department_id"].is_null());
+    }
+}
+
+#[test]
+fn personal_conversation_events_reach_only_the_owner_on_live_and_resumed_feed() {
+    let scenario = Scenario::new("personal-events");
+    let department = scenario.department("Second line");
+    scenario
+        .store
+        .department_memberships()
+        .replace(scenario.org, department, &["user:bob".to_owned()])
+        .expect("adds bob to the department");
+    let conversation = scenario.conversation(Some(department));
+    scenario
+        .store
+        .conversations()
+        .assign_audited(
+            scenario.org,
+            conversation,
+            Some("user:ana".to_owned()),
+            "user:manager".to_owned(),
+        )
+        .expect("assigns ana");
+    scenario.set_personal_owner(conversation, "user:ana");
+    let after = scenario.head();
+    let message = scenario
+        .store
+        .org_events()
+        .record(
+            scenario.org,
+            NewOrgEvent {
+                conversation_id: Some(conversation),
+                kind: "message.created",
+                payload: serde_json::json!({
+                    "conversation_id": conversation.to_string(),
+                    "message_id": "message-personal",
+                    "direction": "in",
+                    "role": "customer",
+                    "origin": "customer",
+                    "author_id": null,
+                })
+                .to_string(),
+            },
+        )
+        .expect("records the message event");
+
+    let visible = |viewer: Option<&str>, actor: Option<&str>, cursor: u64| {
+        scenario
+            .store
+            .org_events()
+            .list_visible_since_as(scenario.org, viewer, actor, Some(cursor), 1000)
+            .expect("reads the visible events")
+            .into_iter()
+            .map(|event| event.seq)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        visible(Some("user:ana"), Some("user:ana"), after),
+        vec![message.seq],
+        "the owner receives her personal event"
+    );
+    assert_eq!(
+        visible(Some("user:ana"), Some("user:ana"), message.seq),
+        Vec::<u64>::new(),
+        "resuming after the delivered event does not repeat it"
+    );
+    assert_eq!(
+        visible(Some("user:ana"), Some("user:ana"), after),
+        vec![message.seq],
+        "resuming from an older cursor replays the personal event to its owner"
+    );
+    for (label, viewer, actor) in [
+        ("assignee", Some("user:ana"), Some("user:bob")),
+        (
+            "operator in the department",
+            Some("user:bob"),
+            Some("user:bob"),
+        ),
+        ("manager", None, Some("user:manager")),
+        ("viewer", Some("user:reader"), Some("user:reader")),
+        ("org token", None, Some("token:org")),
+        ("no person", None, None),
+    ] {
+        assert!(
+            visible(viewer, actor, after).is_empty(),
+            "an event of a personal conversation does not reach {label}"
+        );
+        assert!(
+            visible(viewer, actor, 0).is_empty(),
+            "reconnecting from the beginning does not deliver a personal event to {label}"
+        );
     }
 }

@@ -6,7 +6,7 @@
 use poph_types::OrgId;
 use rusqlite::OptionalExtension;
 
-use super::conversations::member_line_sql;
+use super::conversations::{member_line_sql, personal_visibility_sql};
 use crate::Store;
 use crate::error::{StoreError, TransitionOutcome};
 use crate::model::{NewOrgEvent, OrgEvent};
@@ -112,8 +112,37 @@ impl OrgEvents<'_> {
         let limit = i64::from(limit.clamp(1, LIMIT_EVENTS as u32));
         let viewer = viewer.map(str::to_owned);
         let actor = actor.map(str::to_owned);
+        let person = actor
+            .as_deref()
+            .filter(|id| id.starts_with("user:"))
+            .map(str::to_owned);
         self.0.read(move |conn| {
             let member = member_line_sql("c", "?3");
+            let role = format!(
+                "?3 IS NULL
+                 OR c.assignee_id = ?3
+                 OR json_extract(e.payload, '$.previous_assignee_id') = ?3
+                 OR json_extract(e.payload, '$.removed_id') = ?3
+                 OR (json_extract(e.payload, '$.channel') = 'internal'
+                     AND json_extract(e.payload, '$.actor_id') = ?3)
+                 OR {owned}
+                 OR (NOT {hidden}
+                     AND e.kind IN ('conversation.updated', 'assignment.changed')
+                     AND json_extract(e.payload, '$.previous_target_department_id')
+                         IN (SELECT department_id FROM department_memberships
+                              WHERE org_id = ?1 AND actor_id = ?3))
+                 OR (NOT {hidden}
+                     AND (c.target_department_id IN (
+                              SELECT department_id FROM department_memberships
+                               WHERE org_id = ?1 AND actor_id = ?3)
+                          OR (c.channel = 'internal' AND EXISTS (
+                              SELECT 1 FROM conversation_participants p
+                               WHERE p.conversation_id = e.conversation_id
+                                 AND p.actor_id = ?3))))",
+                owned = member.owned_by_actor,
+                hidden = member.owned_by_other,
+            );
+            let visible = personal_visibility_sql("c", "?6", &role);
             let mut statement = conn.prepare(&format!(
                 "SELECT {COLUMNS_VISIBLE} FROM org_events e
                    LEFT JOIN conversations c ON c.org_id = e.org_id AND c.id = e.conversation_id
@@ -128,34 +157,12 @@ impl OrgEvents<'_> {
                                           AND (ci.owner_actor_id IS NULL
                                                OR ci.owner_actor_id = ?5))))
                          OR (e.kind <> 'contacts.changed'
-                             AND (?3 IS NULL
-                                  OR e.conversation_id IS NULL
-                                  OR c.assignee_id = ?3
-                                  OR json_extract(e.payload, '$.previous_assignee_id') = ?3
-                                  OR json_extract(e.payload, '$.removed_id') = ?3
-                                  OR (json_extract(e.payload, '$.channel') = 'internal'
-                                      AND json_extract(e.payload, '$.actor_id') = ?3)
-                                  OR {owned}
-                                  OR (NOT {hidden}
-                                      AND e.kind IN ('conversation.updated', 'assignment.changed')
-                                      AND json_extract(e.payload, '$.previous_target_department_id')
-                                          IN (SELECT department_id FROM department_memberships
-                                               WHERE org_id = ?1 AND actor_id = ?3))
-                                  OR (NOT {hidden}
-                                      AND (c.target_department_id IN (
-                                               SELECT department_id FROM department_memberships
-                                                WHERE org_id = ?1 AND actor_id = ?3)
-                                           OR (c.channel = 'internal' AND EXISTS (
-                                               SELECT 1 FROM conversation_participants p
-                                                WHERE p.conversation_id = e.conversation_id
-                                                  AND p.actor_id = ?3))))))
+                             AND (e.conversation_id IS NULL OR ({visible})))
                     )
-                  ORDER BY e.seq LIMIT ?4",
-                owned = member.owned_by_actor,
-                hidden = member.owned_by_other,
+                  ORDER BY e.seq LIMIT ?4"
             ))?;
             let rows = statement.query_map(
-                rusqlite::params![text_org, after, viewer, limit, actor],
+                rusqlite::params![text_org, after, viewer, limit, actor, person],
                 event_row,
             )?;
             let mut events = Vec::new();

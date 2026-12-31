@@ -3,11 +3,12 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use poph_store::backup::ImportTarget;
 use poph_store::migrations::{HARNESS_MIGRATIONS, migrate};
 use poph_store::{
-    AdminIntegration, Agent, Department, IntegrationAgentChange, IntegrationChange,
-    IntegrationOwner, NewAgent, NewDepartment, NewOrg, Org, Page, Store, StoreError,
-    TransitionOutcome, harness_target_version,
+    AdminIntegration, Agent, ConversationVisibility, Department, FilterConversations,
+    IntegrationAgentChange, IntegrationChange, IntegrationOwner, NewAgent, NewConversation,
+    NewDepartment, NewOrg, Org, Page, Store, StoreError, TransitionOutcome, harness_target_version,
 };
 use poph_types::{AgentId, DomainError, IntegrationId, OrgId};
 use rusqlite::Connection;
@@ -790,6 +791,92 @@ fn changing_the_agent_of_a_member_channel_releases_the_owner() {
     assert_eq!(unchanged.owner_actor_id.as_deref(), Some("user:bob"));
     assert_eq!(unchanged.configuration, json!({}));
     assert_eq!(unchanged.version, second.version);
+}
+
+#[test]
+fn legacy_backup_import_of_a_member_line_derives_the_personal_owner() {
+    let origin = Scenario::new("legacy-origin");
+    let org = origin.org("legacy-owner");
+    let channel = origin.member(org.id, "user:alice", json!({}));
+    let conversation = origin
+        .store()
+        .conversations()
+        .create(
+            org.id,
+            NewConversation {
+                agent_id: channel.agent_id,
+                integration_id: Some(id_of(&channel)),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some("5511000000123".to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("creates the conversation on the owned line");
+    let mut snapshot = origin
+        .store()
+        .org_snapshot(org.id, true)
+        .expect("snapshots the org");
+    for row in snapshot
+        .tables
+        .get_mut("conversations")
+        .expect("conversations table")
+    {
+        row.as_object_mut()
+            .expect("conversation row")
+            .remove("personal_owner_id");
+    }
+
+    let target = Scenario::new("legacy-target");
+    target
+        .store()
+        .import_snapshot(snapshot, ImportTarget::Origin)
+        .expect("imports the old backup");
+    let imported = target
+        .store()
+        .conversations()
+        .get(org.id, conversation.id)
+        .expect("reads the imported conversation");
+    assert_eq!(
+        imported.personal_owner_id.as_deref(),
+        Some("user:alice"),
+        "an old backup without the column derives the personal owner from the line owner"
+    );
+
+    let listed = |actor: &str, operator: bool| {
+        let filter = FilterConversations {
+            visibility: operator.then(|| ConversationVisibility {
+                actor_id: actor.to_owned(),
+                departments: Vec::new(),
+            }),
+            viewer: Some(actor.to_owned()),
+            ..FilterConversations::default()
+        };
+        target
+            .store()
+            .conversations()
+            .list_filter(org.id, &filter, Page::with_limit(50))
+            .expect("lists the conversations")
+            .into_iter()
+            .map(|conversation| conversation.id)
+            .collect::<Vec<_>>()
+    };
+    assert!(
+        listed("user:manager", false).is_empty(),
+        "a manager does not see the imported personal conversation"
+    );
+    assert!(
+        listed("token:org", false).is_empty(),
+        "an org token does not see the imported personal conversation"
+    );
+    assert_eq!(
+        listed("user:alice", true),
+        vec![conversation.id],
+        "the derived owner sees the imported personal conversation"
+    );
+    assert!(
+        listed("user:carol", true).is_empty(),
+        "another operator does not see the imported personal conversation"
+    );
 }
 
 #[test]

@@ -9440,9 +9440,9 @@ export interface operations {
                 q?: string;
                 unread?: boolean;
                 queue?: boolean;
-                /** @description `company` lists conversations without a member owner, `personal` lists conversations of member-owned channels; absent lists all lines */
+                /** @description `company` lists company conversations, `personal` lists personal conversations; absent lists both */
                 line?: string;
-                /** @description `me` with `line=personal` lists only conversations whose channel owner or assignee is the caller */
+                /** @description `me` with `line=personal` lists only personal conversations owned by the caller */
                 line_owner?: string;
             };
             header?: never;

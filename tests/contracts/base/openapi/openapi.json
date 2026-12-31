@@ -3727,6 +3727,74 @@
         ],
         "type": "object"
       },
+      "InstanceUpdateJson": {
+        "description": "State of the daily check of the public release file. Visible only to administrators of the installation.",
+        "properties": {
+          "available": {
+            "description": "True when `latest_version` is newer than `current_version`.",
+            "type": "boolean"
+          },
+          "checked_at": {
+            "description": "Instant of the last successful check, in milliseconds since 1970; null before the first one.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "command": {
+            "description": "Update command from the release file; null when absent.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "current_version": {
+            "description": "Installed binary version.",
+            "type": "string"
+          },
+          "enabled": {
+            "description": "True when the daily public release check is enabled in this installation.",
+            "type": "boolean"
+          },
+          "latest_version": {
+            "description": "Latest version read from the public release file; null before the first successful check.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "notes": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Release notes from the public release file, by locale; empty when the file carries none.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "urgent": {
+            "description": "True when `available` is true and the release file marks the release as urgent.",
+            "type": "boolean"
+          },
+          "url": {
+            "description": "Public release page address from the release file; null when absent.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "enabled",
+          "current_version",
+          "available",
+          "urgent",
+          "notes"
+        ],
+        "type": "object"
+      },
       "IntegrationData": {
         "additionalProperties": false,
         "properties": {
@@ -7216,6 +7284,52 @@
           }
         ],
         "summary": "`POST /admin/v1/instance/model/test` — sends one short OpenAI-compatible request with a tool definition to the candidate settings (or the effective settings when the body is empty) and returns a stable state. Internal addresses are allowed; redirects are never followed; the request has a 10 s timeout; the provider error body is never returned.",
+        "tags": [
+          "instance"
+        ]
+      }
+    },
+    "/admin/v1/instance/update": {
+      "get": {
+        "operationId": "instance_update_show",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceUpdateJson"
+                }
+              }
+            },
+            "description": "Update check state and the latest release fields seen"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "No token"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Org token or insufficient level (requires a platform identity)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "`GET /admin/v1/instance/update` — state of the daily public release check: whether it is enabled, the installed and latest seen versions, whether an update is available and urgent, when the last successful check happened, and the release notes, address and command published in the public release file. Requires a platform identity; an org identity answers `403`.",
         "tags": [
           "instance"
         ]
@@ -14025,7 +14139,7 @@
             }
           },
           {
-            "description": "`company` lists conversations without a member owner, `personal` lists conversations of member-owned channels; absent lists all lines",
+            "description": "`company` lists company conversations, `personal` lists personal conversations; absent lists both",
             "in": "query",
             "name": "line",
             "required": false,
@@ -14034,7 +14148,7 @@
             }
           },
           {
-            "description": "`me` with `line=personal` lists only conversations whose channel owner or assignee is the caller",
+            "description": "`me` with `line=personal` lists only personal conversations owned by the caller",
             "in": "query",
             "name": "line_owner",
             "required": false,
@@ -22657,7 +22771,7 @@
       "name": "cluster"
     },
     {
-      "description": "Instance model settings and provider test (managed mode)",
+      "description": "Instance model settings, provider test (managed mode) and update check",
       "name": "instance"
     },
     {

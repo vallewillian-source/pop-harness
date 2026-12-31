@@ -261,6 +261,15 @@ pub(super) fn require_visible(
     visibility: &ActorVisibility,
     conversation: &poph_store::Conversation,
 ) -> Result<(), ApiError> {
+    if let Some(owner) = conversation.personal_owner_id.as_deref() {
+        if visibility.person.as_deref() != Some(owner) {
+            return Err(ApiError::not_found(
+                "conversation",
+                &conversation.id.to_string(),
+            ));
+        }
+        return Ok(());
+    }
     if visibility.authority != Authority::Operator {
         return Ok(());
     }
@@ -496,6 +505,7 @@ fn conversation_json(c: &poph_store::Conversation, complements: &Complements) ->
       "status":c.status.as_text(), "target_department_id":c.target_department.map(|x| x.to_string()),
       "summary":c.summary, "version":c.version, "created_at":c.created_at, "updated_at":c.updated_at,
       "last_message_at":c.last_message_at,
+      "personal": c.personal_owner_id.is_some(),
       "last_message": last_message,
       "unread": read.unread,
       "last_read_message_id": read.last_read_message_id.map(|id| id.to_string()),
@@ -873,6 +883,7 @@ fn query_filter(q: &ConversationsQuery, actor: &str) -> Result<FilterConversatio
         unread_by: q.unread.unwrap_or(false).then(|| actor.to_owned()),
         queue: q.queue.unwrap_or(false),
         visibility: None,
+        viewer: None,
         line,
     })
 }
@@ -926,7 +937,7 @@ fn encode_recent_cursor(activity_at: i64, id: &str) -> String {
     URL_SAFE_NO_PAD.encode(format!("{activity_at}:{id}"))
 }
 
-#[utoipa::path(get, path="/admin/v1/orgs/{org_id}/conversations", tag="conversations", operation_id="conversations_list", security(("bearer"=[])), params(("org_id"=String, Path), ("limit"=Option<u32>, Query), ("cursor"=Option<String>, Query, description = "`next_cursor` of the previous page: last id without `sort`, or the opaque cursor of `sort=recent`"), ("external_peer"=Option<String>, Query), ("status"=Option<String>, Query), ("sort"=Option<String>, Query, description = "`recent` orders by last activity, newest first, with cursor pagination"), ("last_activity_before"=Option<i64>, Query), ("assignee"=Option<String>, Query), ("unassigned"=Option<bool>, Query), ("department"=Option<String>, Query), ("channel"=Option<String>, Query), ("q"=Option<String>, Query), ("unread"=Option<bool>, Query), ("queue"=Option<bool>, Query), ("line"=Option<String>, Query, description = "`company` lists conversations without a member owner, `personal` lists conversations of member-owned channels; absent lists all lines"), ("line_owner"=Option<String>, Query, description = "`me` with `line=personal` lists only conversations whose channel owner or assignee is the caller")), responses((status=200, description="Conversations", body=ConversationPage), (status=400, description="Invalid parameter", body=crate::error::ErrorResponse)))]
+#[utoipa::path(get, path="/admin/v1/orgs/{org_id}/conversations", tag="conversations", operation_id="conversations_list", security(("bearer"=[])), params(("org_id"=String, Path), ("limit"=Option<u32>, Query), ("cursor"=Option<String>, Query, description = "`next_cursor` of the previous page: last id without `sort`, or the opaque cursor of `sort=recent`"), ("external_peer"=Option<String>, Query), ("status"=Option<String>, Query), ("sort"=Option<String>, Query, description = "`recent` orders by last activity, newest first, with cursor pagination"), ("last_activity_before"=Option<i64>, Query), ("assignee"=Option<String>, Query), ("unassigned"=Option<bool>, Query), ("department"=Option<String>, Query), ("channel"=Option<String>, Query), ("q"=Option<String>, Query), ("unread"=Option<bool>, Query), ("queue"=Option<bool>, Query), ("line"=Option<String>, Query, description = "`company` lists company conversations, `personal` lists personal conversations; absent lists both"), ("line_owner"=Option<String>, Query, description = "`me` with `line=personal` lists only personal conversations owned by the caller")), responses((status=200, description="Conversations", body=ConversationPage), (status=400, description="Invalid parameter", body=crate::error::ErrorResponse)))]
 pub async fn list(
     State(e): State<ServerState>,
     ident: Identity,
@@ -938,6 +949,7 @@ pub async fn list(
     let visibility = visibility_of(&e, org, &ident)?;
     let mut filter = query_filter(&q, &ident.actor_id())?;
     filter.visibility = visibility.restriction();
+    filter.viewer = Some(ident.actor_id());
     let counted = counts_filter(&q, &filter);
     let order = query_order(&q)?;
     let (conversations, counts, page_cursor) = match order {
