@@ -353,6 +353,16 @@ impl Scenario {
         .expect("org contact id")
     }
 
+    fn set_personal(&self, conversation: poph_types::ConversationId, owner: &str) {
+        let connection = rusqlite::Connection::open(self.store.harness_path()).expect("opens db");
+        connection
+            .execute(
+                "UPDATE conversations SET personal_owner_id = ?1 WHERE id = ?2",
+                rusqlite::params![owner, conversation.to_string()],
+            )
+            .expect("sets the personal owner");
+    }
+
     fn requested_at(&self, org: OrgId, integration: IntegrationId) -> Option<i64> {
         let conn = rusqlite::Connection::open(self.store.harness_path()).expect("opens db");
         conn.query_row(
@@ -1424,6 +1434,106 @@ async fn detail_returns_up_to_five_recent_conversations_with_conversation_permis
             .len(),
         5
     );
+
+    drop(disable);
+    drop(base);
+}
+
+#[tokio::test]
+async fn detail_hides_other_people_personal_conversations_from_recent_lists() {
+    let c = Scenario::new("detail-personal");
+    let org = c.org("a", TENANT_A);
+    let support_dept = c.department(org.id, "Support");
+    let support_agent = c.agent(org.id, "support", Some(support_dept));
+    let support = c.company_channel(org.id, &support_agent, "support-line");
+    c.store
+        .department_memberships()
+        .replace(
+            org.id,
+            support_dept,
+            &["user:ana".to_owned(), "user:bruno".to_owned()],
+        )
+        .expect("support members");
+    let phone = "5511999000009";
+    c.message_observe(org.id, support, phone, "Ana Personal", None, T0 + 1_000);
+    let org_contact = c.org_contact_id(org.id, support, phone);
+    let channel_contact = c.channel_contact_id(org.id, support, phone);
+
+    let mut company_conversations = Vec::new();
+    for index in 0..5 {
+        let conversation =
+            c.conversation(org.id, &support_agent, support, phone, Some(support_dept));
+        c.message(org.id, &conversation, &format!("company {index}"));
+        company_conversations.push(conversation.id);
+    }
+    let personal = c.conversation(org.id, &support_agent, support, phone, Some(support_dept));
+    c.message(org.id, &personal, "personal for ana");
+    c.set_personal(personal.id, "user:ana");
+
+    let ana = c.signer.token("ana", TENANT_A, &["operator"]);
+    let bruno = c.signer.token("bruno", TENANT_A, &["operator"]);
+    let gerente = c.signer.token("gerente", TENANT_A, &["manager"]);
+    let org_token = c.token(org.id, "org");
+    let (base, disable) = serve(c.state()).await;
+
+    for (label, token) in [
+        ("bruno", &bruno),
+        ("gerente", &gerente),
+        ("token", &org_token),
+    ] {
+        for contact in [&org_contact, &channel_contact] {
+            let (status, body) = call(
+                &base,
+                Method::GET,
+                &detail_path(org.id, contact),
+                token,
+                None,
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{label} {body}");
+            let recent: Vec<String> = body["conversations"]
+                .as_array()
+                .expect("conversations")
+                .iter()
+                .map(|item| item["id"].as_str().expect("id").to_owned())
+                .collect();
+            let expected: Vec<String> = company_conversations
+                .iter()
+                .rev()
+                .map(ToString::to_string)
+                .collect();
+            assert_eq!(recent, expected, "{label} contact {contact}");
+            assert!(
+                !body.to_string().contains(&personal.id.to_string()),
+                "{label} sees the personal conversation in contact {contact}"
+            );
+        }
+    }
+
+    let (status, body) = call(
+        &base,
+        Method::GET,
+        &detail_path(org.id, &org_contact),
+        &ana,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let recent: Vec<String> = body["conversations"]
+        .as_array()
+        .expect("conversations")
+        .iter()
+        .map(|item| item["id"].as_str().expect("id").to_owned())
+        .collect();
+    let mut expected = vec![personal.id.to_string()];
+    expected.extend(
+        company_conversations
+            .iter()
+            .rev()
+            .take(4)
+            .map(ToString::to_string),
+    );
+    assert_eq!(recent, expected);
 
     drop(disable);
     drop(base);

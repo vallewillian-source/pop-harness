@@ -424,6 +424,17 @@ impl Scenario {
             .expect("replaces the members");
     }
 
+    fn set_personal(&self, conversation: ConversationId, owner: &str) {
+        let connection =
+            rusqlite::Connection::open(self.store.harness_path()).expect("opens database");
+        connection
+            .execute(
+                "UPDATE conversations SET personal_owner_id = ?1 WHERE id = ?2",
+                rusqlite::params![owner, conversation.to_string()],
+            )
+            .expect("sets the personal owner");
+    }
+
     fn seed_inbound(
         &self,
         integration: IntegrationId,
@@ -2218,6 +2229,92 @@ async fn disconnected_channel_refuses_reaction_until_reconnected() {
     let calls = c.fake.calls();
     assert_eq!(calls.len(), 2);
     assert_eq!(calls[1]["reaction"], "❤️");
+
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn personal_conversation_reactions_are_hidden_from_other_people() {
+    let c = Scenario::new("personal-visibility").await;
+    let conversation = c.whatsapp_conversation("5511999990199", Some(c.dept_a));
+    c.set_personal(conversation, "user:ana");
+    c.store
+        .department_memberships()
+        .replace(
+            c.org,
+            c.dept_a,
+            &["user:ana".to_owned(), "user:bruno".to_owned()],
+        )
+        .expect("replaces the department members");
+    let message = c.seed_outbound(conversation, "5511999990199", "WA-MSG-PERSONAL");
+    let ana = c.external(TENANT_A, "ana", &["operator"]);
+    let bruno = c.external(TENANT_A, "bruno", &["operator"]);
+    let gerente = c.external(TENANT_A, "gerente", &["manager"]);
+    let token = c.org_token(c.org, "org");
+    let (base, disable) = serve(c.state()).await;
+    let batch = batch_path(c.org, conversation, &format!("message_ids={message}"));
+    let reaction = reaction_path(c.org, conversation, message);
+    let messages = messages_path(c.org, conversation);
+
+    for (label, other) in [("bruno", &bruno), ("gerente", &gerente), ("token", &token)] {
+        let response = call(&base, "GET", &batch, Some(other), None).await;
+        assert_eq!(
+            response.status,
+            StatusCode::NOT_FOUND,
+            "{label} batch {}",
+            response.text
+        );
+        let response = call(&base, "GET", &messages, Some(other), None).await;
+        assert_eq!(
+            response.status,
+            StatusCode::NOT_FOUND,
+            "{label} messages {}",
+            response.text
+        );
+        let response = call(
+            &base,
+            "PUT",
+            &reaction,
+            Some(other),
+            Some(json!({ "emoji": "👍" })),
+        )
+        .await;
+        assert_eq!(
+            response.status,
+            StatusCode::NOT_FOUND,
+            "{label} put {}",
+            response.text
+        );
+        let response = call(&base, "DELETE", &reaction, Some(other), None).await;
+        assert_eq!(
+            response.status,
+            StatusCode::NOT_FOUND,
+            "{label} delete {}",
+            response.text
+        );
+    }
+    assert_eq!(
+        c.fake.call_count(),
+        0,
+        "a hidden conversation sends nothing"
+    );
+
+    let own_batch = call(&base, "GET", &batch, Some(&ana), None).await;
+    assert_eq!(own_batch.status, StatusCode::OK, "{}", own_batch.text);
+    assert_eq!(own_batch.json["items"][0]["can_react"], true);
+    let put = call(
+        &base,
+        "PUT",
+        &reaction,
+        Some(&ana),
+        Some(json!({ "emoji": "👍" })),
+    )
+    .await;
+    assert_eq!(put.status, StatusCode::OK, "{}", put.text);
+    assert_eq!(c.fake.call_count(), 1);
+    let removed = call(&base, "DELETE", &reaction, Some(&ana), None).await;
+    assert_eq!(removed.status, StatusCode::OK, "{}", removed.text);
+    assert_eq!(c.fake.call_count(), 2);
 
     let _ = disable.send(());
 }

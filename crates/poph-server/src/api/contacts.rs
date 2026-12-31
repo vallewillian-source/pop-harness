@@ -9,9 +9,8 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use poph_store::contact_names::{LIMIT_NAME, clean_text};
 use poph_store::{
-    AdminIntegration, AvatarKey, ContactAccess, ContactConversationAccess, ContactDetail,
-    ContactList, ContactListFilter, ContactListItem, ContactOrigin, ContactSyncState,
-    DEFAULT_LIST_LIMIT, Page, StoreError,
+    AdminIntegration, AvatarKey, ContactAccess, ContactDetail, ContactList, ContactListFilter,
+    ContactListItem, ContactOrigin, ContactSyncState, DEFAULT_LIST_LIMIT, Page, StoreError,
 };
 use poph_types::{AgentId, DomainError, IntegrationId, OrgId};
 use serde::{Deserialize, Serialize};
@@ -167,7 +166,7 @@ pub struct ContactSyncAcceptedJson {
 pub(super) struct ContactVisibility {
     pub(super) actor: ActorVisibility,
     pub(super) access: ContactAccess,
-    pub(super) conversations: ContactConversationAccess,
+    pub(super) conversations: poph_store::ViewerScope,
 }
 
 pub fn routes() -> Router<ServerState> {
@@ -190,13 +189,7 @@ pub(super) fn contact_visibility(
         }
         Authority::Manager | Authority::Viewer => ContactAccess::wide(actor.actor_id.clone()),
     };
-    let conversations = match actor.authority {
-        Authority::Operator => ContactConversationAccess::Operator {
-            actor_id: actor.actor_id.clone(),
-            departments: actor.departments.clone(),
-        },
-        Authority::Manager | Authority::Viewer => ContactConversationAccess::Wide,
-    };
+    let conversations = actor.viewer_scope();
     Ok(ContactVisibility {
         actor,
         access,

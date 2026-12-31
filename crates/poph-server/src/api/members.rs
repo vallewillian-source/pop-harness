@@ -14,7 +14,7 @@ use axum::Json;
 use axum::Router;
 use axum::extract::{Path, Query, State, rejection::JsonRejection};
 use axum::routing::{get, post, put};
-use poph_store::ConversationVisibility;
+use poph_store::{ConversationVisibility, ViewerScope};
 use poph_types::config::AuthLevel;
 use poph_types::{DepartmentId, OrgId};
 use serde::Deserialize;
@@ -53,6 +53,14 @@ impl ActorVisibility {
             actor_id: self.actor_id.clone(),
             departments: self.departments.clone(),
         })
+    }
+
+    pub fn viewer_scope(&self) -> ViewerScope {
+        ViewerScope {
+            actor_id: self.actor_id.clone(),
+            person: self.person.clone(),
+            departments: (self.authority == Authority::Operator).then(|| self.departments.clone()),
+        }
     }
 
     pub fn sees_department(&self, department: Option<DepartmentId>) -> bool {
