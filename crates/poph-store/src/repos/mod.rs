@@ -5,6 +5,7 @@ use rusqlite::{Connection, OptionalExtension, Row};
 use crate::error::StoreError;
 use crate::model::Status;
 
+mod active_contact;
 mod actor_offboarding;
 mod actor_profiles;
 mod adapter_chat;
@@ -56,6 +57,14 @@ mod turns;
 mod usage;
 pub use usage::{AgentUsage, DayUsage, TokenUsage, Usage};
 
+pub use active_contact::{
+    ActiveContact, ActiveContactAssistant, ActiveContactAttendant, ActiveContactChannel,
+    ActiveContactContact, ActiveContactDepartment, ActiveContactDestination, ActiveContactExisting,
+    ActiveContactExistingChoice, ActiveContactOpenRequest, ActiveContactOpened,
+    ActiveContactOutcome, ActiveContactPreview, ActiveContactPreviewRequest, ActiveContactScope,
+    ActiveContactSuggestion, ActiveContactTarget, REASON_ASSISTANT_UNAVAILABLE,
+    REASON_CHANNEL_DISCONNECTED, REASON_NOT_COMPATIBLE,
+};
 pub(crate) use actor_offboarding::require_active;
 pub use actor_offboarding::{ActorOffboarding, ActorOffboardingReceipt, OffboardingState};
 pub use actor_profiles::ActorProfiles;
