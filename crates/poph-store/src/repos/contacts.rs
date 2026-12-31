@@ -1432,6 +1432,103 @@ pub(crate) fn refresh_org_contact(
     Ok(changed)
 }
 
+pub(crate) fn ensure_active_contact(
+    conn: &Connection,
+    org: &str,
+    integration: &str,
+    external_key: &str,
+    phone: Option<&str>,
+    now: i64,
+) -> TransitionOutcome<Option<String>> {
+    let Some(channel) = load_channel(conn, org, integration)? else {
+        return Err(channel_not_found(integration));
+    };
+    if channel.owner_actor_id.is_some() {
+        return Ok(None);
+    }
+    let Some(phone) = phone.and_then(normalize_phone) else {
+        return Ok(None);
+    };
+    let trimmed_key = external_key.trim();
+    let key = if trimmed_key.is_empty() {
+        phone.as_str()
+    } else {
+        trimmed_key
+    };
+    let identity = format!("phone:{phone}");
+    let existing: Option<(String, Option<String>)> = conn
+        .query_row(
+            "SELECT id, phone FROM org_contacts WHERE org_id = ?1 AND identity = ?2",
+            rusqlite::params![org, identity],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()
+        .map_err(StoreError::from)?;
+    let mut changed = false;
+    let contact_id = match existing {
+        Some((id, stored_phone)) => {
+            if stored_phone.as_deref() != Some(phone.as_str()) {
+                conn.execute(
+                    "UPDATE org_contacts
+                        SET phone = ?3, updated_at = MAX(updated_at, ?4)
+                      WHERE org_id = ?1 AND id = ?2",
+                    rusqlite::params![org, id, phone, now],
+                )
+                .map_err(|error| StoreError::from_write("org_contacts", error))?;
+                changed = true;
+            }
+            id
+        }
+        None => {
+            let id = uuid::Uuid::now_v7().to_string();
+            let name = contact_names::format_phone(&phone);
+            let sort_key = sort_key_for(&name);
+            let letter = letter_for(&sort_key);
+            conn.execute(
+                "INSERT INTO org_contacts
+                    (id, org_id, identity, phone, name, letter, sort_key,
+                     first_contact_at, last_contact_at, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8, ?8, ?8)",
+                rusqlite::params![id, org, identity, phone, name, letter, sort_key, now],
+            )
+            .map_err(|error| StoreError::from_write("org_contacts", error))?;
+            changed = true;
+            id
+        }
+    };
+    if !key.is_empty() && find_origin_id(conn, org, &contact_id, integration, key)?.is_none() {
+        let origin_id = uuid::Uuid::now_v7().to_string();
+        conn.execute(
+            "INSERT INTO org_contact_origins
+                (id, org_id, org_contact_id, integration_id, external_key, label, kind,
+                 first_contact_at, last_contact_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)",
+            rusqlite::params![
+                origin_id,
+                org,
+                contact_id,
+                integration,
+                key,
+                channel.label,
+                channel.kind,
+                now
+            ],
+        )
+        .map_err(|error| StoreError::from_write("org_contact_origins", error))?;
+        conn.execute(
+            "UPDATE org_contacts SET updated_at = MAX(updated_at, ?3)
+              WHERE org_id = ?1 AND id = ?2",
+            rusqlite::params![org, contact_id, now],
+        )
+        .map_err(|error| StoreError::from_write("org_contacts", error))?;
+        changed = true;
+    }
+    if changed {
+        publish_contacts_changed(conn, org, integration, true)?;
+    }
+    Ok(Some(contact_id))
+}
+
 fn merge_org_contacts(
     conn: &Connection,
     org: &str,
