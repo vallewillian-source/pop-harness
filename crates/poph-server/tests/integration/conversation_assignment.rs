@@ -12,8 +12,8 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use poph_server::ServerState;
 use poph_store::{
-    Agent, Conversation, ConversationStatus, Direction, NewAgent, NewConversation, NewDepartment,
-    NewMessage, NewOrg, Org, Origin, Role, Store,
+    Agent, Conversation, ConversationStatus, Direction, IntegrationAgentChange, IntegrationOwner,
+    NewAgent, NewConversation, NewDepartment, NewMessage, NewOrg, Org, Origin, Role, Store,
 };
 use poph_types::config::{AuthLevel, AuthMode, ExternalAuthConfig};
 use poph_types::{AgentId, DepartmentId, HarnessConfig, OrgId};
@@ -339,6 +339,14 @@ fn org_path(org: OrgId) -> String {
 
 fn assign_path(org: OrgId, conversation: impl std::fmt::Display) -> String {
     format!("{}/conversations/{conversation}/assign", org_path(org))
+}
+
+fn transfer_path(org: OrgId, conversation: impl std::fmt::Display) -> String {
+    format!("{}/conversations/{conversation}/transfer", org_path(org))
+}
+
+fn detail_path(org: OrgId, conversation: impl std::fmt::Display) -> String {
+    format!("{}/conversations/{conversation}", org_path(org))
 }
 
 fn list_path(org: OrgId, query: &str) -> String {
@@ -1259,6 +1267,252 @@ async fn agent_transfer_clears_the_assignee_and_publishes_the_change() {
     assert_eq!(changed.len(), 2, "assign and clear: {changed:?}");
     let payload: Value = serde_json::from_str(&changed[1].1).expect("payload");
     assert_eq!(payload["assignee_id"], Value::Null);
+
+    drop(disable);
+}
+
+#[tokio::test]
+async fn operator_transfers_company_conversation_from_another_department() {
+    let c = Scenario::new("operator-transfer");
+    let org = c.org("a", TENANT_A);
+    let agent = c.agent(&org, "bia");
+    let support = c.department(&org, "Support");
+    let sales = c.department(&org, "Sales");
+    let billing = c.department(&org, "Billing");
+    let ana = actor("ana");
+    let bruno = actor("bruno");
+    c.store
+        .department_memberships()
+        .replace(org.id, support.id, std::slice::from_ref(&ana))
+        .expect("adds Ana to Support");
+    c.store
+        .department_memberships()
+        .replace(org.id, sales.id, std::slice::from_ref(&bruno))
+        .expect("adds Bruno to Sales");
+    let target = c.conversation(&org, agent.id, "5511", "whatsapp", Some(support.id));
+    c.message(&org, &target, "the history stays");
+    let ana_token = c.signer.token("ana", TENANT_A, &["operator"]);
+    let bruno_token = c.signer.token("bruno", TENANT_A, &["operator"]);
+    let manager_token = c.signer.token("manager1", TENANT_A, &["manager"]);
+    let (base, disable) = serve(c.state()).await;
+
+    let hidden = request(
+        &base,
+        Method::GET,
+        &detail_path(org.id, target.id),
+        &bruno_token,
+        None,
+    )
+    .await;
+    assert_eq!(hidden.status, reqwest::StatusCode::NOT_FOUND);
+    let listed = request(
+        &base,
+        Method::GET,
+        &list_path(org.id, ""),
+        &bruno_token,
+        None,
+    )
+    .await;
+    assert_eq!(listed.status, reqwest::StatusCode::OK);
+    assert!(ids(&listed).is_empty());
+
+    let pulled = request(
+        &base,
+        Method::POST,
+        &transfer_path(org.id, target.id),
+        &bruno_token,
+        Some(json!({
+            "department_id": sales.id.to_string(),
+            "reason": "pull from another department",
+            "expected_version": target.version,
+        })),
+    )
+    .await;
+    assert_eq!(pulled.status, reqwest::StatusCode::OK, "{}", pulled.json);
+    assert_eq!(pulled.json["status"], "transferred");
+    assert_eq!(pulled.json["target_department_id"], sales.id.to_string());
+    assert_eq!(pulled.json["assignee_id"], Value::Null);
+    assert_eq!(pulled.json["version"], target.version + 1);
+    assert_eq!(
+        c.store
+            .messages()
+            .count_rows(org.id, target.id)
+            .expect("counts the messages"),
+        1
+    );
+
+    let visible_to_bruno = request(
+        &base,
+        Method::GET,
+        &detail_path(org.id, target.id),
+        &bruno_token,
+        None,
+    )
+    .await;
+    assert_eq!(visible_to_bruno.status, reqwest::StatusCode::OK);
+    let hidden_from_ana = request(
+        &base,
+        Method::GET,
+        &detail_path(org.id, target.id),
+        &ana_token,
+        None,
+    )
+    .await;
+    assert_eq!(hidden_from_ana.status, reqwest::StatusCode::NOT_FOUND);
+    let manager_sees = request(
+        &base,
+        Method::GET,
+        &detail_path(org.id, target.id),
+        &manager_token,
+        None,
+    )
+    .await;
+    assert_eq!(manager_sees.status, reqwest::StatusCode::OK);
+
+    let moved_anywhere = request(
+        &base,
+        Method::POST,
+        &transfer_path(org.id, target.id),
+        &bruno_token,
+        Some(json!({
+            "department_id": billing.id.to_string(),
+            "reason": "any department",
+            "expected_version": target.version + 1,
+        })),
+    )
+    .await;
+    assert_eq!(
+        moved_anywhere.status,
+        reqwest::StatusCode::OK,
+        "{}",
+        moved_anywhere.json
+    );
+    assert_eq!(
+        moved_anywhere.json["target_department_id"],
+        billing.id.to_string()
+    );
+    assert_eq!(moved_anywhere.json["version"], target.version + 2);
+
+    drop(disable);
+}
+
+#[tokio::test]
+async fn line_owner_change_keeps_the_personal_conversation_with_the_previous_owner() {
+    let c = Scenario::new("line-owner-personal");
+    let org = c.org("a", TENANT_A);
+    let channel = c
+        .store
+        .create_org_integration(
+            org.id,
+            IntegrationOwner::Member("user:ana".to_owned()),
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            json!({}),
+            None,
+        )
+        .expect("creates the member line");
+    let integration: poph_types::IntegrationId = channel.id.parse().expect("integration id");
+    let personal = c.conversation(&org, channel.agent_id, "5511", "whatsapp", None);
+    let connection = rusqlite::Connection::open(c.store.harness_path()).expect("opens the db");
+    connection
+        .execute(
+            "UPDATE conversations
+                SET integration_id = ?2, personal_owner_id = 'user:ana',
+                    status = 'transferred', assignee_id = 'user:ana', assigned_at = ?3
+              WHERE id = ?1",
+            rusqlite::params![
+                personal.id.to_string(),
+                integration.to_string(),
+                1_700_000_000_i64
+            ],
+        )
+        .expect("turns the conversation personal");
+    drop(connection);
+    let before = c
+        .store
+        .conversations()
+        .get(org.id, personal.id)
+        .expect("reads the personal conversation");
+    let ana_token = c.signer.token("ana", TENANT_A, &["operator"]);
+    let bruno_token = c.signer.token("bruno", TENANT_A, &["operator"]);
+    let manager_token = c.signer.token("manager1", TENANT_A, &["manager"]);
+    let org_token = c.token(org.id, "admin");
+    let (base, disable) = serve(c.state()).await;
+
+    let visible_before = request(
+        &base,
+        Method::GET,
+        &detail_path(org.id, personal.id),
+        &ana_token,
+        None,
+    )
+    .await;
+    assert_eq!(visible_before.status, reqwest::StatusCode::OK);
+    assert_eq!(visible_before.json["personal"], true);
+
+    c.store
+        .change_integration_agent(
+            org.id,
+            integration,
+            IntegrationAgentChange {
+                target: None,
+                owner_target: Some(IntegrationOwner::Member("user:bruno".to_owned())),
+                department: None,
+                expected_version: channel.version,
+                require_disconnected: false,
+                status: None,
+                configuration: None,
+                secrets: None,
+                actor_kind: "admin_token",
+                actor_id: "token-1",
+            },
+        )
+        .expect("changes the line owner");
+
+    let after = c
+        .store
+        .conversations()
+        .get(org.id, personal.id)
+        .expect("reads the personal conversation");
+    assert_eq!(after, before);
+    assert_eq!(after.personal_owner_id.as_deref(), Some("user:ana"));
+    let assignment = c
+        .store
+        .conversations()
+        .assignments(org.id, std::slice::from_ref(&personal.id))
+        .expect("reads the assignment")
+        .remove(&personal.id)
+        .expect("assignment");
+    assert_eq!(assignment.assignee_id.as_deref(), Some("user:ana"));
+
+    let ana_sees = request(
+        &base,
+        Method::GET,
+        &detail_path(org.id, personal.id),
+        &ana_token,
+        None,
+    )
+    .await;
+    assert_eq!(ana_sees.status, reqwest::StatusCode::OK);
+    for (label, token) in [
+        ("bruno", &bruno_token),
+        ("manager", &manager_token),
+        ("org token", &org_token),
+    ] {
+        let hidden = request(
+            &base,
+            Method::GET,
+            &detail_path(org.id, personal.id),
+            token,
+            None,
+        )
+        .await;
+        assert_eq!(
+            hidden.status,
+            reqwest::StatusCode::NOT_FOUND,
+            "{label} does not receive the previous owner's personal conversation"
+        );
+    }
 
     drop(disable);
 }

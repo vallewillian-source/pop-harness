@@ -759,8 +759,11 @@ Proofs: `close_conversation_returns_expected_statuses_and_audits_once` (the six 
 and, when `department_id` comes in the body, swaps its target department. It is the route `pop-api` uses to
 transfer a live conversation: before it, only the agent or a flow could transfer, from inside the turn.
 
-Body: `{"department_id": "<uuid do department>", "reason": "<reason>"}`. `department_id` is optional (without it,
-only the situation changes); `reason` is required and cannot be empty.
+Body: `{"department_id": "<uuid of the department>", "reason": "<reason>", "expected_version": 3}`.
+`department_id` is optional (without it, only the situation changes); `reason` is required and cannot be empty;
+`expected_version` is optional and may also come in `If-Match`. Any identity with write authority may transfer a
+company conversation to any department of the organization; a personal conversation is refused (`404` to another
+actor, `409` to its owner).
 
 | Situation | Response | Effect |
 | --- | --- | --- |
@@ -771,11 +774,14 @@ only the situation changes); `reason` is required and cannot be empty.
 | body that is not a JSON object | `400` `invalid_request` | nothing changes |
 | `reason` missing or empty, malformed `department_id` | `400` `validation_error` | nothing changes |
 | `closed` conversation | `409` `conversation_closed` | nothing changes, nothing is audited |
+| viewer or read-level token | `403` `forbidden` | nothing changes |
+| stale `expected_version` or `If-Match` | `409` `conversation_changed` | nothing changes; details carry `expected_version`, `current_version` and `existing` |
 | success | `200` | status `transferred`, target department recorded, version +1, audit `transfer` |
 
-The route does not require `If-Match`: the version rises anyway, so a `PATCH` from whoever had the old version
-keeps receiving `412`. The `transfer` audit records the token as the actor and the detail
-`{"reason": ..., "actor": "administrador", "department_id": ...}`.
+The route does not require `If-Match`; when the caller sends it or `expected_version`, a different current
+version refuses with `409 conversation_changed` and writes nothing. Two concurrent transfers with the same
+expected version let one win and refuse the other with `409`. The `transfer` audit records the token as the
+actor and the detail `{"reason": ..., "actor": "administrador", "department_id": ...}`.
 
 Whoever moves the Matrix room is the state loop: in the next cycle, the conversation that changed department
 receives a notice and an `m.space.child` in the space of the new department (the same path as the agent that
@@ -1843,6 +1849,10 @@ the new assistant and are re-pointed as follows, each changed conversation with 
 | member→other member | `agent_id` = anchor; `open` and unassigned `transferred` become `transferred`, `assignee_id` = the new owner, `assigned_at` = now, `target_department_id = NULL`; `transferred` already assigned to a human (including the previous owner) keeps state, assignee and target department | open Case `agent_id` = anchor | untouched |
 | member→A | `agent_id = A`; state, assignee and target department unchanged | open Case `agent_id = A` | untouched |
 | member→none | `agent_id` = anchor; `open` becomes `transferred` with `assignee_id = NULL`, `assigned_at = NULL` and `target_department_id` = the channel department; `transferred` keeps state, assignee and target department | open Case `agent_id` = anchor | untouched |
+
+Personal conversations (`personal_owner_id` set) are excluded from this re-pointing: they stay with the
+previous owner, with state, assignee and department unchanged. Offboarding the owner releases the channel and
+leaves those personal conversations with the previous owner, inaccessible through the application.
 
 When a re-point changes `assignee_id` or `assigned_at` (open and unassigned conversations moving to a member, or an
 `open` conversation that loses its assignee), the conversation also publishes `assignment.changed` with

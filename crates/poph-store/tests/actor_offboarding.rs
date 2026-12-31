@@ -5,7 +5,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
 use poph_store::{
-    AdminIntegration, Agent, IntegrationOwner, NewAgent, NewOrg, Org, OrgEvent, Page, Store,
+    AdminIntegration, Agent, IntegrationOwner, NewAgent, NewConversation, NewOrg, Org, OrgEvent,
+    Page, Store,
 };
 use poph_types::{AgentId, IntegrationId, OrgId};
 use rusqlite::Connection;
@@ -334,4 +335,122 @@ fn offboarding_releases_owned_channels_and_is_idempotent() {
         assert_eq!(unchanged.version, channel.version + 1);
         assert_eq!(unchanged.owner_actor_id, None);
     }
+}
+
+#[test]
+fn offboarding_leaves_personal_conversations_with_the_previous_owner() {
+    let scenario = Scenario::new("personal");
+    let org = scenario.org("personal");
+    let channel = scenario.member(org.id, "user:ana", json!({}));
+    let integration = id_of(&channel);
+    let personal = scenario
+        .store()
+        .conversations()
+        .create(
+            org.id,
+            NewConversation {
+                agent_id: channel.agent_id,
+                integration_id: Some(integration),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some("5511999990201".to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("creates the personal conversation");
+    let company = scenario
+        .store()
+        .conversations()
+        .create(
+            org.id,
+            NewConversation {
+                agent_id: channel.agent_id,
+                integration_id: Some(integration),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some("5511999990202".to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("creates the company conversation");
+    scenario
+        .connection()
+        .execute(
+            "UPDATE conversations
+                SET personal_owner_id = 'user:ana', status = 'transferred',
+                    assignee_id = 'user:ana', assigned_at = ?2
+              WHERE id = ?1",
+            rusqlite::params![personal.id.to_string(), T0],
+        )
+        .expect("sets the personal conversation");
+    scenario
+        .store()
+        .conversations()
+        .assign_audited(
+            org.id,
+            company.id,
+            Some("user:ana".to_owned()),
+            "user:manager".to_owned(),
+        )
+        .expect("assigns the company conversation");
+    let personal_before = scenario
+        .store()
+        .conversations()
+        .get(org.id, personal.id)
+        .expect("reads the personal conversation");
+    let personal_events_before = scenario
+        .store()
+        .org_events()
+        .list_since(org.id, None, 1_000)
+        .expect("reads the events")
+        .into_iter()
+        .filter(|event| event.conversation_id == Some(personal.id))
+        .count();
+
+    let receipt = scenario
+        .store()
+        .actor_offboarding()
+        .apply(org.id, "evt-personal", "user:ana", 5_000)
+        .expect("applies the offboarding");
+    assert!(receipt.applied);
+    assert_eq!(receipt.conversations_unassigned, 1);
+
+    let personal_after = scenario
+        .store()
+        .conversations()
+        .get(org.id, personal.id)
+        .expect("reads the personal conversation");
+    assert_eq!(personal_after, personal_before);
+    assert_eq!(
+        personal_after.personal_owner_id.as_deref(),
+        Some("user:ana")
+    );
+    let personal_assignment = scenario
+        .store()
+        .conversations()
+        .assignments(org.id, std::slice::from_ref(&personal.id))
+        .expect("reads the personal assignment")
+        .remove(&personal.id)
+        .expect("personal assignment");
+    assert_eq!(personal_assignment.assignee_id.as_deref(), Some("user:ana"));
+    assert_eq!(personal_assignment.assigned_at, Some(T0));
+    assert_eq!(
+        scenario
+            .store()
+            .org_events()
+            .list_since(org.id, None, 1_000)
+            .expect("reads the events")
+            .into_iter()
+            .filter(|event| event.conversation_id == Some(personal.id))
+            .count(),
+        personal_events_before
+    );
+
+    let company_assignment = scenario
+        .store()
+        .conversations()
+        .assignments(org.id, std::slice::from_ref(&company.id))
+        .expect("reads the company assignment")
+        .remove(&company.id)
+        .expect("company assignment");
+    assert_eq!(company_assignment.assignee_id, None);
+    assert_eq!(company_assignment.assigned_at, None);
 }

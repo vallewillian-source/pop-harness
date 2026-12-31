@@ -15,8 +15,8 @@ use futures::{Stream, StreamExt};
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use poph_server::ServerState;
 use poph_store::{
-    Agent, Conversation, Direction, NewAgent, NewConversation, NewDepartment, NewMessage, NewOrg,
-    NewOrgEvent, NewPushSubscription, Org, Origin, Role, Store,
+    Agent, Conversation, Direction, IntegrationOwner, NewAgent, NewConversation, NewDepartment,
+    NewMessage, NewOrg, NewOrgEvent, NewPushSubscription, Org, Origin, Role, Store,
 };
 use poph_types::config::{AuthLevel, AuthMode, ExternalAuthConfig};
 use poph_types::{AgentId, DepartmentId, HarnessConfig, OrgId};
@@ -1372,4 +1372,160 @@ async fn an_open_event_stream_ends_when_the_actor_is_offboarded() {
         .await
         .expect("reconnect");
     assert_eq!(reopened.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn offboarding_keeps_personal_conversations_with_the_previous_owner() {
+    let scenario = Scenario::new("personal").await;
+    let org = scenario.org.clone();
+    let department = scenario.department(&org, "Support");
+    let agent = scenario.agent(&org, "support");
+    let channel = scenario
+        .store
+        .create_org_integration(
+            org.id,
+            IntegrationOwner::Member(ACTOR.to_owned()),
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            json!({}),
+            None,
+        )
+        .expect("creates the member line");
+    let integration: poph_types::IntegrationId = channel.id.parse().expect("integration id");
+    let personal = scenario.conversation(&org, agent.id, "5511", None);
+    let connection =
+        rusqlite::Connection::open(scenario.store.harness_path()).expect("opens the database");
+    connection
+        .execute(
+            "UPDATE conversations
+                SET integration_id = ?2, personal_owner_id = ?3,
+                    status = 'transferred', assignee_id = ?3, assigned_at = ?4
+              WHERE id = ?1",
+            rusqlite::params![
+                personal.id.to_string(),
+                integration.to_string(),
+                ACTOR,
+                1_700_000_000_i64
+            ],
+        )
+        .expect("sets the personal conversation");
+    drop(connection);
+    let company = scenario.conversation(&org, agent.id, "5522", Some(department));
+    scenario.assign(&org, &company, ACTOR);
+    let personal_before = scenario
+        .store
+        .conversations()
+        .get(org.id, personal.id)
+        .expect("reads the personal conversation");
+    let actor_token = scenario.actor_token_at(now_seconds() - 200);
+    let manager_token = scenario.manager_token();
+    let org_token = scenario.org_token();
+    let other_token = scenario
+        .signer
+        .token("usr_untouched", Some(TENANT), &["operator"], &[]);
+
+    let visible = scenario
+        .request(
+            Method::GET,
+            &format!("/admin/v1/orgs/{}/conversations/{}", org.id, personal.id),
+            &actor_token,
+            None,
+        )
+        .await;
+    assert_eq!(visible.0, StatusCode::OK, "{}", visible.1);
+    assert_eq!(visible.1["personal"], json!(true));
+    for (label, token) in [
+        ("manager", &manager_token),
+        ("org token", &org_token),
+        ("another operator", &other_token),
+    ] {
+        let hidden = scenario
+            .request(
+                Method::GET,
+                &format!("/admin/v1/orgs/{}/conversations/{}", org.id, personal.id),
+                token,
+                None,
+            )
+            .await;
+        assert_eq!(
+            hidden.0,
+            StatusCode::NOT_FOUND,
+            "{label} does not see the personal conversation before offboarding"
+        );
+    }
+
+    let cutoff = now_seconds() - 100;
+    let (status, body) = scenario
+        .offboard(
+            &scenario.offboard_token(now_seconds()),
+            "event-personal",
+            ACTOR,
+            &rfc3339(cutoff),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["removed"]["conversation_assignments"], json!(1));
+
+    let personal_after = scenario
+        .store
+        .conversations()
+        .get(org.id, personal.id)
+        .expect("reads the personal conversation");
+    assert_eq!(personal_after, personal_before);
+    assert_eq!(personal_after.personal_owner_id.as_deref(), Some(ACTOR));
+    let personal_assignment = scenario.assignment(&org, &personal_after);
+    assert_eq!(personal_assignment.assignee_id.as_deref(), Some(ACTOR));
+    assert_eq!(personal_assignment.assigned_at, Some(1_700_000_000));
+    assert_eq!(
+        scenario
+            .store
+            .conversations()
+            .get(org.id, company.id)
+            .expect("reads the company conversation")
+            .status
+            .as_text(),
+        "open"
+    );
+    let company_assignment = scenario.assignment(
+        &org,
+        &scenario
+            .store
+            .conversations()
+            .get(org.id, company.id)
+            .expect("reads the company conversation"),
+    );
+    assert_eq!(company_assignment.assignee_id, None);
+
+    let old_token = scenario
+        .request(
+            Method::GET,
+            &format!("/admin/v1/orgs/{}/conversations/{}", org.id, personal.id),
+            &actor_token,
+            None,
+        )
+        .await;
+    assert_ne!(
+        old_token.0,
+        StatusCode::OK,
+        "the offboarded owner cannot read the personal conversation"
+    );
+    for (label, token) in [
+        ("manager", &manager_token),
+        ("org token", &org_token),
+        ("another operator", &other_token),
+    ] {
+        let hidden = scenario
+            .request(
+                Method::GET,
+                &format!("/admin/v1/orgs/{}/conversations/{}", org.id, personal.id),
+                token,
+                None,
+            )
+            .await;
+        assert_eq!(
+            hidden.0,
+            StatusCode::NOT_FOUND,
+            "{label} does not receive the personal conversation after offboarding"
+        );
+    }
 }
