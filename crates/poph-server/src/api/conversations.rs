@@ -884,6 +884,7 @@ fn query_filter(q: &ConversationsQuery, actor: &str) -> Result<FilterConversatio
         queue: q.queue.unwrap_or(false),
         visibility: None,
         viewer: None,
+        person: None,
         line,
     })
 }
@@ -950,6 +951,7 @@ pub async fn list(
     let mut filter = query_filter(&q, &ident.actor_id())?;
     filter.visibility = visibility.restriction();
     filter.viewer = Some(ident.actor_id());
+    filter.person = visibility.person.clone();
     let counted = counts_filter(&q, &filter);
     let order = query_order(&q)?;
     let (conversations, counts, page_cursor) = match order {
@@ -1027,10 +1029,12 @@ pub async fn department_counts(
     ident.require_org(org)?;
     let visibility = visibility_of(&e, org, &ident)?;
     let restriction = visibility.restriction();
-    let departments =
-        e.store
-            .conversations()
-            .department_counts(org, &ident.actor_id(), restriction.as_ref())?;
+    let departments = e.store.conversations().department_counts(
+        org,
+        &ident.actor_id(),
+        visibility.person.as_deref(),
+        restriction.as_ref(),
+    )?;
     let departments = departments
         .into_iter()
         .map(|count| DepartmentCountJson {
@@ -1057,6 +1061,7 @@ pub async fn operation(
     let snapshot = e.store.conversations().operation(
         org,
         &ident.actor_id(),
+        visibility.person.as_deref(),
         visibility.restriction().as_ref(),
     )?;
     Ok(Json(snapshot.into()))

@@ -404,11 +404,11 @@ fn migration_42_to_43_preserves_rows_and_marks_old_attachments_ready() {
         .expect("reads old attachment");
 
     let upgrade =
-        migrate(&old, "harness.db", &old_path, HARNESS_MIGRATIONS, 2).expect("migrates to 48");
+        migrate(&old, "harness.db", &old_path, HARNESS_MIGRATIONS, 2).expect("migrates to 49");
     assert_eq!(upgrade.version_before, 42);
-    assert_eq!(upgrade.version_after, 48);
-    assert_eq!(harness_target_version(), 48);
-    assert_eq!(upgrade.applied.len(), 6);
+    assert_eq!(upgrade.version_after, 49);
+    assert_eq!(harness_target_version(), 49);
+    assert_eq!(upgrade.applied.len(), 7);
     assert_eq!(upgrade.applied[0].version, 43);
     assert_eq!(upgrade.applied[0].name, "0043_media_processing");
     assert_eq!(upgrade.applied[1].version, 44);
@@ -421,7 +421,9 @@ fn migration_42_to_43_preserves_rows_and_marks_old_attachments_ready() {
     assert_eq!(upgrade.applied[4].name, "0047_document_templates");
     assert_eq!(upgrade.applied[5].version, 48);
     assert_eq!(upgrade.applied[5].name, "0048_active_contact");
-    assert_eq!(file_version(&old_path).expect("version"), Some(48));
+    assert_eq!(upgrade.applied[6].version, 49);
+    assert_eq!(upgrade.applied[6].name, "0049_push_subscription_person");
+    assert_eq!(file_version(&old_path).expect("version"), Some(49));
 
     let after_messages: i64 = old
         .query_row("SELECT COUNT(*) FROM messages", [], |row| row.get(0))

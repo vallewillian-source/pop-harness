@@ -45,3 +45,4 @@
 46|0046_message_replies
 47|0047_document_templates
 48|0048_active_contact
+49|0049_push_subscription_person

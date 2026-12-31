@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::PathBuf;
 use std::pin::Pin;
@@ -14,12 +14,15 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use futures::{Stream, StreamExt};
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use poph_server::ServerState;
+use poph_server::push_service::{PushService, PushSettings};
 use poph_store::{
-    Agent, Direction, FilterConversations, NewAgent, NewConversation, NewDepartment, NewMessage,
-    NewOrg, NewPushSubscription, Org, Origin, Page, Role, Store,
+    Agent, Direction, FilterConversations, IntegrationOwner, Message, NewAgent, NewConversation,
+    NewDepartment, NewMessage, NewOrg, NewOrgEvent, NewPushSubscription, Org, Origin, Page, Role,
+    Store,
 };
-use poph_types::config::{AuthLevel, AuthMode, ExternalAuthConfig};
-use poph_types::{ConversationId, DepartmentId, HarnessConfig, OrgId};
+use poph_types::Sensitive;
+use poph_types::config::{AuthLevel, AuthMode, ExternalAuthConfig, GlobalTokenConfig};
+use poph_types::{ConversationId, DepartmentId, HarnessConfig, IntegrationId, OrgId};
 use rand_core::OsRng;
 use reqwest::Client;
 use ring::signature::KeyPair as _;
@@ -32,6 +35,10 @@ const TENANT_A: &str = "tenant-a";
 const TENANT_B: &str = "tenant-b";
 const PHONE: &str = "5511900000000";
 const PERSONAL_SECRET: &str = "secret text only in Ana personal";
+const GLOBAL_TOKEN: &str = "pophg_global-secret";
+const VAPID_PRIVATE: &str = "IQ9Ur0ykXoHS9gzfYX0aBjy9lvdrjx_PFUXmie9YRcY";
+const VAPID_PUBLIC: &str =
+    "BMjQIp55pdbU8pfCBKyXcZjlmER_mXt5LqNrN1hrXbdBS5EnhIbMu3Au-RV53iIpztzNXkGI56BFB1udQ8Bq_H4";
 
 fn hash_argon2(value: &str) -> String {
     let salt = SaltString::generate(&mut OsRng);
@@ -74,17 +81,30 @@ impl Signer {
     }
 
     fn token(&self, subject: &str, tenant: &str, roles: &[&str]) -> String {
+        self.token_for(subject, Some(tenant), roles, &[])
+    }
+
+    fn platform_token(&self, subject: &str) -> String {
+        self.token_for(subject, None, &["admin"], &["poph:platform"])
+    }
+
+    fn token_for(
+        &self,
+        subject: &str,
+        tenant: Option<&str>,
+        roles: &[&str],
+        scopes: &[&str],
+    ) -> String {
         let issued_at = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .expect("clock")
             .as_secs() as i64;
-        let claims = json!({
+        let mut claims = json!({
             "iss": ISSUER,
             "aud": [AUDIENCE],
             "sub": subject,
-            "org_id": tenant,
             "roles": roles,
-            "scope": [],
+            "scope": scopes,
             "sid": "sid_01",
             "amr": ["pwd"],
             "jti": "jti_01",
@@ -92,6 +112,9 @@ impl Signer {
             "nbf": issued_at - 30,
             "exp": issued_at + 300,
         });
+        if let Some(tenant) = tenant {
+            claims["org_id"] = json!(tenant);
+        }
         let mut header = Header::new(Algorithm::EdDSA);
         header.kid = Some(self.kid.clone());
         encode(&header, &claims, &self.key).expect("token")
@@ -104,6 +127,7 @@ fn external_config(jwks_file: PathBuf) -> ExternalAuthConfig {
         audience: AUDIENCE.to_owned(),
         jwks_file: Some(jwks_file),
         clock_skew_seconds: 60,
+        platform_scopes: BTreeSet::from(["poph:platform".to_owned()]),
         levels: BTreeMap::from([
             ("viewer".to_owned(), AuthLevel::Read),
             ("operator".to_owned(), AuthLevel::Write),
@@ -136,6 +160,10 @@ impl Scenario {
         config.data.directory = dir.join("data");
         config.auth.mode = AuthMode::TokenAndExternal;
         config.auth.external = external_config(jwks);
+        config.admin.global_tokens = vec![GlobalTokenConfig {
+            label: "global".to_owned(),
+            hash: hash_argon2(GLOBAL_TOKEN),
+        }];
         config.validate().expect("valid configuration");
         let store = Store::open(&config).expect("opens the database");
         Self {
@@ -148,6 +176,20 @@ impl Scenario {
 
     fn state(&self) -> ServerState {
         ServerState::new(Arc::clone(&self.store), self.config.clone()).expect("server state")
+    }
+
+    fn push_state(&self) -> ServerState {
+        let mut state = self.state();
+        state.push = Some(Arc::new(
+            PushService::new(PushSettings {
+                private_key: Sensitive::new(VAPID_PRIVATE.to_owned()),
+                public_key: VAPID_PUBLIC.to_owned(),
+                subject: "mailto:push@example.test".to_owned(),
+                ttl_seconds: 60,
+            })
+            .expect("push service"),
+        ));
+        state
     }
 
     fn org(&self, slug: &str, tenant: &str) -> Org {
@@ -180,6 +222,10 @@ impl Scenario {
 
     fn external(&self, tenant: &str, subject: &str, roles: &[&str]) -> String {
         self.signer.token(subject, tenant, roles)
+    }
+
+    fn platform_token(&self, subject: &str) -> String {
+        self.signer.platform_token(subject)
     }
 
     fn agent(&self, org: &Org, slug: &str, name: &str) -> Agent {
@@ -259,7 +305,13 @@ impl Scenario {
         .expect("sets the personal owner");
     }
 
-    fn inbound(&self, org: &Org, conversation: ConversationId, text: &str, external_id: &str) {
+    fn inbound(
+        &self,
+        org: &Org,
+        conversation: ConversationId,
+        text: &str,
+        external_id: &str,
+    ) -> Message {
         self.store
             .messages()
             .write(
@@ -276,7 +328,7 @@ impl Scenario {
                     turn_id: None,
                 },
             )
-            .expect("writes the inbound message");
+            .expect("writes the inbound message")
     }
 
     fn assign(&self, org: &Org, conversation: ConversationId, actor: &str) {
@@ -539,6 +591,8 @@ async fn personal_conversation_is_protected_across_conversations_events_and_push
     let admin = c.external(TENANT_A, "admin", &["admin"]);
     let reader = c.external(TENANT_A, "reader", &["viewer"]);
     let (token, token_actor) = c.token(org.id, "console");
+    let platform = c.platform_token("ana");
+    let global_token = GLOBAL_TOKEN.to_owned();
     let carla = c.external(TENANT_B, "carla", &["operator"]);
 
     let personal_id = personal.to_string();
@@ -555,6 +609,8 @@ async fn personal_conversation_is_protected_across_conversations_events_and_push
         ("admin", &admin, org.id),
         ("reader", &reader, org.id),
         ("org token", &token, org.id),
+        ("platform ana", &platform, org.id),
+        ("global token", &global_token, org.id),
         ("carla", &carla, other_org.id),
     ];
     for (label, token, path_org) in hidden_actors {
@@ -593,6 +649,8 @@ async fn personal_conversation_is_protected_across_conversations_events_and_push
         ("gerente", &gerente),
         ("admin", &admin),
         ("org token", &token),
+        ("platform ana", &platform),
+        ("global token", &global_token),
     ] {
         let actions: Vec<(&str, Option<Value>, Option<&str>)> = vec![
             (
@@ -684,6 +742,8 @@ async fn personal_conversation_is_protected_across_conversations_events_and_push
         ("admin", &admin),
         ("reader", &reader),
         ("org token", &token),
+        ("platform ana", &platform),
+        ("global token", &global_token),
     ] {
         let listed = get(&base, &list_path(org.id, ""), token.as_str()).await;
         assert_eq!(listed.status, StatusCode::OK, "{}", listed.text);
@@ -780,6 +840,8 @@ async fn personal_conversation_is_protected_across_conversations_events_and_push
         ("admin", &admin),
         ("reader", &reader),
         ("org token", &token),
+        ("platform ana", &platform),
+        ("global token", &global_token),
     ] {
         let operation = get(
             &base,
@@ -885,8 +947,29 @@ async fn personal_conversation_is_protected_across_conversations_events_and_push
     )
     .await;
     assert_eq!(reopened.status, StatusCode::OK, "{}", reopened.text);
-    assert_eq!(reopened.json["status"], "open");
+    assert_eq!(reopened.json["status"], "transferred");
+    assert_eq!(reopened.json["assignee_id"], "user:ana");
     assert_eq!(reopened.json["personal"], true);
+    let reopened_version = reopened.json["version"].as_u64().expect("version");
+    let reopened_again = post(
+        &base,
+        &format!(
+            "/admin/v1/orgs/{}/conversations/{}/reopen",
+            org.id, personal
+        ),
+        &ana,
+        None,
+        Some(&reopened_version.to_string()),
+    )
+    .await;
+    assert_eq!(
+        reopened_again.status,
+        StatusCode::OK,
+        "{}",
+        reopened_again.text
+    );
+    assert_eq!(reopened_again.json["status"], "transferred");
+    assert_eq!(reopened_again.json["assignee_id"], "user:ana");
 
     let subscribed = [
         ("ana", "user:ana", &ana),
@@ -916,7 +999,12 @@ async fn personal_conversation_is_protected_across_conversations_events_and_push
         let target = c
             .store
             .push_subscriptions()
-            .target_for_actor(org.id, personal, actor)
+            .target_for_actor(
+                org.id,
+                personal,
+                actor,
+                (actor != token_actor.as_str()).then_some(actor),
+            )
             .expect("reads the notification target");
         assert_eq!(
             target.is_some(),
@@ -924,6 +1012,15 @@ async fn personal_conversation_is_protected_across_conversations_events_and_push
             "notification target for {label}"
         );
     }
+    let platform_target = c
+        .store
+        .push_subscriptions()
+        .target_for_actor(org.id, personal, "user:ana", None)
+        .expect("reads the platform notification target");
+    assert!(
+        platform_target.is_none(),
+        "a platform identity with the owner actor id is still not a person"
+    );
 
     let head = c.store.org_events().head(org.id).expect("reads the head");
     let mut ana_feed = connect(&base, &ana, org.id, Some(head), None).await;
@@ -931,6 +1028,8 @@ async fn personal_conversation_is_protected_across_conversations_events_and_push
     let mut gerente_feed = connect(&base, &gerente, org.id, Some(head), None).await;
     let mut reader_feed = connect(&base, &reader, org.id, Some(head), None).await;
     let mut token_feed = connect(&base, &token, org.id, Some(head), None).await;
+    let mut platform_feed = connect(&base, &platform, org.id, Some(head), None).await;
+    let mut global_feed = connect(&base, &global_token, org.id, Some(head), None).await;
 
     c.inbound(&org, personal, "second personal secret", "MSG-PERSONAL-2");
     let personal_event = c
@@ -952,6 +1051,8 @@ async fn personal_conversation_is_protected_across_conversations_events_and_push
         ("gerente", &mut gerente_feed),
         ("reader", &mut reader_feed),
         ("org token", &mut token_feed),
+        ("platform ana", &mut platform_feed),
+        ("global token", &mut global_feed),
     ] {
         assert!(
             feed.event_within(Duration::from_millis(700))
@@ -976,8 +1077,7 @@ async fn personal_conversation_is_protected_across_conversations_events_and_push
             .is_none(),
         "reconnecting does not deliver the personal event to another operator"
     );
-    let mut gerente_resumed =
-        connect(&base, &gerente, org.id, None, Some(personal_event.seq)).await;
+    let mut gerente_resumed = connect(&base, &gerente, org.id, None, Some(head)).await;
     assert!(
         gerente_resumed
             .event_within(Duration::from_millis(700))
@@ -1008,6 +1108,8 @@ async fn personal_conversation_is_protected_across_conversations_events_and_push
         ("admin", &admin),
         ("reader", &reader),
         ("org token", &token),
+        ("platform ana", &platform),
+        ("global token", &global_token),
     ] {
         let response = get(&base, &notification_path, token.as_str()).await;
         assert_eq!(response.status, StatusCode::OK, "{}", response.text);
@@ -1033,6 +1135,7 @@ fn store_visibility_rule_keeps_personal_conversations_with_their_owner() {
     let other = c.conversation(&other_org, &c.agent(&other_org, "bia", "Bia"), None);
     let filter = |actor: &str| FilterConversations {
         viewer: Some(actor.to_owned()),
+        person: (actor != "token:org").then(|| actor.to_owned()),
         ..FilterConversations::default()
     };
     let listed = |filter: &FilterConversations| -> Vec<ConversationId> {
@@ -1066,4 +1169,442 @@ fn store_visibility_rule_keeps_personal_conversations_with_their_owner() {
             .iter()
             .all(|conversation| conversation.personal_owner_id.is_none())
     );
+}
+
+#[test]
+fn personal_reopen_keeps_the_conversation_owner_on_a_reserved_agent_line() {
+    let c = Scenario::new("reopen-reserved");
+    let org = c.org("a", TENANT_A);
+    let channel = c
+        .store
+        .create_org_integration(
+            org.id,
+            IntegrationOwner::Member("user:bob".to_owned()),
+            "whatsapp".to_owned(),
+            "active".to_owned(),
+            json!({}),
+            None,
+        )
+        .expect("creates the member channel");
+    let integration: IntegrationId = channel.id.parse().expect("integration id");
+    let anchor = c
+        .store
+        .agents()
+        .no_assistant_anchor(org.id)
+        .expect("reads the anchor")
+        .expect("anchor exists");
+    let conversation = c
+        .store
+        .conversations()
+        .create(
+            org.id,
+            NewConversation {
+                agent_id: anchor,
+                integration_id: Some(integration),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some(PHONE.to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("creates the conversation");
+    c.set_personal_owner(conversation.id, "user:ana");
+    let current = c
+        .store
+        .conversations()
+        .get(org.id, conversation.id)
+        .expect("reads the conversation");
+    let closed = c
+        .store
+        .conversations()
+        .close_audited(
+            org.id,
+            conversation.id,
+            current.version,
+            "user:ana".to_owned(),
+        )
+        .expect("closes the conversation");
+    let reopened = c
+        .store
+        .conversations()
+        .reopen_audited(
+            org.id,
+            conversation.id,
+            closed.version,
+            "user:ana".to_owned(),
+        )
+        .expect("reopens the conversation");
+    assert_eq!(reopened.status.as_text(), "transferred");
+    let assignments = c
+        .store
+        .conversations()
+        .assignments(org.id, std::slice::from_ref(&conversation.id))
+        .expect("reads the assignment");
+    assert_eq!(
+        assignments
+            .get(&conversation.id)
+            .and_then(|assignment| assignment.assignee_id.as_deref()),
+        Some("user:ana"),
+        "a reserved-agent line reopens to the conversation owner, not the line owner"
+    );
+    assert_eq!(reopened.personal_owner_id.as_deref(), Some("user:ana"));
+}
+
+#[tokio::test]
+async fn platform_identity_and_push_subscriptions_use_explicit_person_eligibility() {
+    let c = Scenario::new("platform");
+    let org = c.org("a", TENANT_A);
+    let agent = c.agent(&org, "bia", "Bia Attendant");
+    let company = c.conversation(&org, &agent, None);
+    let personal = c.conversation(&org, &agent, None);
+    c.set_personal_owner(personal, "user:ana");
+    let inbound = c.inbound(&org, personal, PERSONAL_SECRET, "MSG-PLATFORM-SECRET");
+    let ana = c.external(TENANT_A, "ana", &["operator"]);
+    let platform = c.platform_token("ana");
+    let global_token = GLOBAL_TOKEN.to_owned();
+    let personal_id = personal.to_string();
+    let company_id = company.to_string();
+    let missing = ConversationId::generate();
+    let missing_id = missing.to_string();
+    let (base, disable) = serve(c.push_state()).await;
+
+    for (label, token) in [("platform", &platform), ("global", &global_token)] {
+        let hidden = get(&base, &conversation_path(org.id, personal), token.as_str()).await;
+        let absent = get(&base, &conversation_path(org.id, missing), token.as_str()).await;
+        assert_not_found_like(
+            &hidden,
+            &absent,
+            &personal_id,
+            &missing_id,
+            &format!("{label} detail"),
+        );
+        let listed = get(&base, &list_path(org.id, ""), token.as_str()).await;
+        assert_eq!(listed.status, StatusCode::OK, "{}", listed.text);
+        assert_eq!(item_ids(&listed), vec![company_id.clone()]);
+        assert_eq!(listed.json["counts"]["all"], 1);
+        let searched = get(
+            &base,
+            &list_path(org.id, "line=personal&line_owner=me"),
+            token.as_str(),
+        )
+        .await;
+        assert!(item_ids(&searched).is_empty());
+        let operation = get(
+            &base,
+            &format!("/admin/v1/orgs/{}/operation", org.id),
+            token.as_str(),
+        )
+        .await;
+        assert_eq!(operation.status, StatusCode::OK, "{}", operation.text);
+    }
+
+    for (label, token, actor_id) in [
+        ("platform", &platform, "user:ana"),
+        ("global", &global_token, "global:global"),
+    ] {
+        let response = post(
+            &base,
+            &format!("/admin/v1/orgs/{}/push/subscriptions", org.id),
+            token.as_str(),
+            Some(json!({
+                "endpoint": format!("https://push.example.test/{label}"),
+                "keys": {"p256dh": "p256dh", "auth": "auth"}
+            })),
+            None,
+        )
+        .await;
+        assert_eq!(
+            response.status,
+            StatusCode::CREATED,
+            "{label}: {}",
+            response.text
+        );
+        assert_eq!(response.json["actor_id"], actor_id);
+    }
+    let ana_subscription = post(
+        &base,
+        &format!("/admin/v1/orgs/{}/push/subscriptions", org.id),
+        &ana,
+        Some(json!({
+            "endpoint": "https://push.example.test/real-ana",
+            "keys": {"p256dh": "p256dh", "auth": "auth"}
+        })),
+        None,
+    )
+    .await;
+    assert_eq!(
+        ana_subscription.status,
+        StatusCode::CREATED,
+        "{}",
+        ana_subscription.text
+    );
+
+    let target_endpoints: Vec<String> = c
+        .store
+        .push_subscriptions()
+        .targets(org.id, personal)
+        .expect("reads the push targets")
+        .into_iter()
+        .map(|target| target.subscription.endpoint)
+        .collect();
+    assert_eq!(
+        target_endpoints,
+        vec!["https://push.example.test/real-ana".to_owned()],
+        "only the person eligible subscription receives the personal push"
+    );
+    assert!(
+        c.store
+            .push_subscriptions()
+            .target_for_actor(org.id, personal, "user:ana", None)
+            .expect("reads the platform notification target")
+            .is_none()
+    );
+    assert!(
+        c.store
+            .push_subscriptions()
+            .target_for_actor(org.id, personal, "user:ana", Some("user:ana"))
+            .expect("reads the person notification target")
+            .is_some()
+    );
+
+    let event = c
+        .store
+        .org_events()
+        .list_since(org.id, None, 100)
+        .expect("reads events")
+        .into_iter()
+        .find(|event| {
+            event.conversation_id == Some(personal)
+                && event.kind == "message.created"
+                && event.payload.contains(&inbound.id.to_string())
+        })
+        .expect("the personal message event");
+    let page = get(
+        &base,
+        &format!("/admin/v1/orgs/{}/events/page?after=0", org.id),
+        &platform,
+    )
+    .await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.text);
+    assert!(
+        page.json["events"].as_array().expect("events").is_empty(),
+        "the platform feed does not disclose the personal event: {}",
+        page.text
+    );
+    let page = get(
+        &base,
+        &format!("/admin/v1/orgs/{}/events/page?after=0", org.id),
+        &global_token,
+    )
+    .await;
+    assert!(
+        page.json["events"].as_array().expect("events").is_empty(),
+        "the global token feed does not disclose the personal event: {}",
+        page.text
+    );
+    for (label, token) in [("platform", &platform), ("global", &global_token)] {
+        let notification = get(
+            &base,
+            &format!(
+                "/admin/v1/orgs/{}/notifications/events/{}",
+                org.id, event.seq
+            ),
+            token.as_str(),
+        )
+        .await;
+        assert_eq!(notification.json, json!({"notify": false}), "{label}");
+    }
+    let ana_page = get(
+        &base,
+        &format!("/admin/v1/orgs/{}/events/page?after=0", org.id),
+        &ana,
+    )
+    .await;
+    assert!(
+        ana_page.json["events"]
+            .as_array()
+            .expect("events")
+            .iter()
+            .any(|item| item["seq"] == event.seq),
+        "the person owner sees her event: {}",
+        ana_page.text
+    );
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn retention_orphaned_conversation_events_are_hidden_from_replay_and_paging() {
+    let c = Scenario::new("retention");
+    let org = c.org("a", TENANT_A);
+    let agent = c.agent(&org, "bia", "Bia Attendant");
+    let personal = c.conversation(&org, &agent, None);
+    c.set_personal_owner(personal, "user:ana");
+    let inbound = c.inbound(&org, personal, PERSONAL_SECRET, "MSG-RETENTION");
+    let genuine = c
+        .store
+        .org_events()
+        .record(
+            org.id,
+            NewOrgEvent {
+                conversation_id: None,
+                kind: "integration.updated",
+                payload: json!({"integration_id": "line"}).to_string(),
+            },
+        )
+        .expect("records a genuine organization event");
+    let orphan = c
+        .store
+        .org_events()
+        .list_since(org.id, None, 100)
+        .expect("reads events")
+        .into_iter()
+        .find(|event| {
+            event.conversation_id == Some(personal)
+                && event.kind == "message.created"
+                && event.payload.contains(&inbound.id.to_string())
+        })
+        .expect("the personal message event");
+    let personal_id = personal.to_string();
+    let message_id = inbound.id.to_string();
+    let cutoff = c.store.now() + 1_000_000;
+    let scan = c
+        .store
+        .retention()
+        .scan_table(org.id, cutoff, false)
+        .expect("runs retention");
+    assert!(scan.conversations >= 1, "the empty conversation is deleted");
+    assert!(c.store.conversations().get(org.id, personal).is_err());
+    let raw = c
+        .store
+        .org_events()
+        .list_since(org.id, None, 100)
+        .expect("reads raw events")
+        .into_iter()
+        .find(|event| event.seq == orphan.seq)
+        .expect("the event row survives with its conversation cleared");
+    assert_eq!(raw.conversation_id, None);
+
+    for (label, viewer, actor, person) in [
+        ("manager", None, Some("user:manager"), Some("user:manager")),
+        (
+            "owner",
+            Some("user:ana"),
+            Some("user:ana"),
+            Some("user:ana"),
+        ),
+        ("token", None, Some("token:org"), None),
+        ("no person", None, None, None),
+    ] {
+        let visible = c
+            .store
+            .org_events()
+            .list_visible_since_as(org.id, viewer, actor, person, None, 100)
+            .expect("reads visible events");
+        let seqs: Vec<u64> = visible.iter().map(|event| event.seq).collect();
+        assert!(
+            !seqs.contains(&orphan.seq),
+            "the orphaned conversation event stays hidden for {label}"
+        );
+        assert!(
+            seqs.contains(&genuine.seq),
+            "the genuine organization event stays visible for {label}"
+        );
+    }
+
+    let manager = c.external(TENANT_A, "manager", &["manager"]);
+    let ana = c.external(TENANT_A, "ana", &["operator"]);
+    let platform = c.platform_token("ana");
+    let global_token = GLOBAL_TOKEN.to_owned();
+    let (base, disable) = serve(c.state()).await;
+    for (label, token) in [
+        ("manager", &manager),
+        ("owner", &ana),
+        ("platform", &platform),
+        ("global", &global_token),
+    ] {
+        let page = get(
+            &base,
+            &format!("/admin/v1/orgs/{}/events/page?after=0", org.id),
+            token.as_str(),
+        )
+        .await;
+        assert_eq!(page.status, StatusCode::OK, "{}", page.text);
+        assert!(
+            !page.text.contains(&personal_id),
+            "the paged replay for {label} hides the conversation id: {}",
+            page.text
+        );
+        assert!(
+            !page.text.contains(&message_id),
+            "the paged replay for {label} hides the message id: {}",
+            page.text
+        );
+        assert!(
+            page.json["events"]
+                .as_array()
+                .expect("events")
+                .iter()
+                .any(|event| event["seq"] == genuine.seq),
+            "the genuine organization event reaches {label}: {}",
+            page.text
+        );
+    }
+
+    for (label, token) in [
+        ("manager", &manager),
+        ("platform", &platform),
+        ("global", &global_token),
+    ] {
+        let mut feed = connect(&base, token, org.id, Some(0), None).await;
+        let event = feed
+            .event_within(Duration::from_secs(5))
+            .await
+            .expect("the genuine organization event is replayed");
+        assert_eq!(event["seq"], genuine.seq, "replay for {label}");
+        assert_eq!(event["kind"], "integration.updated");
+        assert!(
+            feed.event_within(Duration::from_millis(700))
+                .await
+                .is_none(),
+            "no orphaned event is replayed for {label}"
+        );
+    }
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn hidden_personal_assignment_does_not_admit_a_department_row() {
+    let c = Scenario::new("department-leak");
+    let org = c.org("a", TENANT_A);
+    let agent = c.agent(&org, "bia", "Bia Attendant");
+    let support = c.department(&org, "Support");
+    let personal = c.conversation(&org, &agent, Some(support));
+    c.set_personal_owner(personal, "user:ana");
+    let conn = rusqlite::Connection::open(c.store.harness_path()).expect("opens the database");
+    conn.execute_batch("PRAGMA busy_timeout = 5000;")
+        .expect("sets the busy timeout");
+    conn.execute(
+        "UPDATE conversations SET assignee_id = 'user:bob', assigned_at = 1 WHERE id = ?1",
+        rusqlite::params![personal.to_string()],
+    )
+    .expect("assigns the hidden personal conversation to a nonmember");
+    let bob = c.external(TENANT_A, "bob", &["operator"]);
+    let (base, disable) = serve(c.state()).await;
+    let response = get(
+        &base,
+        &format!("/admin/v1/orgs/{}/conversations/department-counts", org.id),
+        &bob,
+    )
+    .await;
+    assert_eq!(response.status, StatusCode::OK, "{}", response.text);
+    let departments = response.json["departments"]
+        .as_array()
+        .unwrap_or_else(|| panic!("departments: {}", response.text));
+    assert!(
+        !departments
+            .iter()
+            .any(|department| department["department_id"] == support.to_string()),
+        "a hidden personal assignment alone must not admit the department row: {}",
+        response.text
+    );
+    let _ = disable.send(());
 }

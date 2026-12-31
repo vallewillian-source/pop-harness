@@ -96,7 +96,7 @@ impl OrgEvents<'_> {
         after: Option<u64>,
         limit: u32,
     ) -> TransitionOutcome<Vec<OrgEvent>> {
-        self.list_visible_since_as(org, viewer, viewer, after, limit)
+        self.list_visible_since_as(org, viewer, viewer, viewer, after, limit)
     }
 
     pub fn list_visible_since_as(
@@ -104,6 +104,7 @@ impl OrgEvents<'_> {
         org: OrgId,
         viewer: Option<&str>,
         actor: Option<&str>,
+        person: Option<&str>,
         after: Option<u64>,
         limit: u32,
     ) -> TransitionOutcome<Vec<OrgEvent>> {
@@ -112,10 +113,7 @@ impl OrgEvents<'_> {
         let limit = i64::from(limit.clamp(1, LIMIT_EVENTS as u32));
         let viewer = viewer.map(str::to_owned);
         let actor = actor.map(str::to_owned);
-        let person = actor
-            .as_deref()
-            .filter(|id| id.starts_with("user:"))
-            .map(str::to_owned);
+        let person = person.map(str::to_owned);
         self.0.read(move |conn| {
             let member = member_line_sql("c", "?3");
             let role = format!(
@@ -157,7 +155,13 @@ impl OrgEvents<'_> {
                                           AND (ci.owner_actor_id IS NULL
                                                OR ci.owner_actor_id = ?5))))
                          OR (e.kind <> 'contacts.changed'
-                             AND (e.conversation_id IS NULL OR ({visible})))
+                             AND (
+                                 (e.conversation_id IS NULL
+                                  AND e.kind IN ('integration.updated', 'agent.avatar'))
+                                 OR (e.conversation_id IS NOT NULL
+                                     AND c.id IS NOT NULL
+                                     AND ({visible}))
+                             ))
                     )
                   ORDER BY e.seq LIMIT ?4"
             ))?;

@@ -149,6 +149,7 @@ pub struct FilterConversations {
     pub queue: bool,
     pub visibility: Option<ConversationVisibility>,
     pub viewer: Option<String>,
+    pub person: Option<String>,
     pub line: LineFilter,
 }
 
@@ -365,26 +366,10 @@ fn build_conditions(
     match &filter.line {
         LineFilter::All => {}
         LineFilter::Company => {
-            conditions.push(
-                "(personal_owner_id IS NULL AND (integration_id IS NULL OR NOT EXISTS (
-                    SELECT 1 FROM integrations li
-                     WHERE li.org_id = conversations.org_id
-                       AND li.id = conversations.integration_id
-                       AND li.owner_actor_id IS NOT NULL
-                )))"
-                .to_owned(),
-            );
+            conditions.push("personal_owner_id IS NULL".to_owned());
         }
         LineFilter::Personal { owner: None } => {
-            conditions.push(
-                "(personal_owner_id IS NOT NULL OR EXISTS (
-                    SELECT 1 FROM integrations li
-                     WHERE li.org_id = conversations.org_id
-                       AND li.id = conversations.integration_id
-                       AND li.owner_actor_id IS NOT NULL
-                ))"
-                .to_owned(),
-            );
+            conditions.push("personal_owner_id IS NOT NULL".to_owned());
         }
         LineFilter::Personal { owner: Some(actor) } => {
             values.push(ValueSql::Text(actor.clone()));
@@ -397,11 +382,11 @@ fn build_conditions(
         let position = values.len();
         conditions.push(unread_expression(position, "conversations"));
     }
-    if let Some(viewer) = &filter.viewer {
+    if filter.viewer.is_some() {
         let role = role_visibility_sql("conversations", filter.visibility.as_ref(), &mut values);
-        values.push(match viewer.starts_with("user:") {
-            true => ValueSql::Text(viewer.clone()),
-            false => ValueSql::Null,
+        values.push(match &filter.person {
+            Some(person) => ValueSql::Text(person.clone()),
+            None => ValueSql::Null,
         });
         let person = format!("?{}", values.len());
         conditions.push(personal_visibility_sql("conversations", &person, &role));
@@ -595,6 +580,7 @@ fn query_conn(
 }
 
 type ConversationTransferRow = (String, bool, Option<String>, Option<String>, Option<String>);
+type ConversationReopenRow = (i64, String, String, String, Option<String>, Option<String>);
 
 pub struct Conversations<'a>(pub(crate) &'a Store);
 
@@ -614,16 +600,27 @@ impl Conversations<'_> {
         let closed = ConversationStatus::Closed.as_text();
         let transferred = ConversationStatus::Transferred.as_text();
         self.0.write(move |conn| {
-            let current: Option<(i64, String, String, String)> = conn
+            let current: Option<ConversationReopenRow> = conn
                 .query_row(
-                    "SELECT version, status, channel, agent_id
+                    "SELECT version, status, channel, agent_id, assignee_id, personal_owner_id
                        FROM conversations WHERE org_id = ?1 AND id = ?2",
                     params![text_org, text_id],
-                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                    |row| {
+                        Ok((
+                            row.get(0)?,
+                            row.get(1)?,
+                            row.get(2)?,
+                            row.get(3)?,
+                            row.get(4)?,
+                            row.get(5)?,
+                        ))
+                    },
                 )
                 .optional()
                 .map_err(StoreError::from)?;
-            let Some((version_current, situation, channel, agent_id)) = current else {
+            let Some((version_current, situation, channel, agent_id, previous_assignee, personal_owner)) =
+                current
+            else {
                 return super::require::<()>(None, "conversation", &text_id);
             };
             if version_current != expected_i64 {
@@ -663,6 +660,39 @@ impl Conversations<'_> {
                         },
                     )),
                 };
+            }
+            if let Some(owner) = personal_owner {
+                let changed = conn.execute(
+                    "UPDATE conversations
+                        SET status = 'transferred', assignee_id = ?3, assigned_at = ?4,
+                            version = version + 1, updated_at = ?4
+                      WHERE org_id = ?1 AND id = ?2 AND version = ?5",
+                    params![text_org, text_id, owner, now, expected_i64],
+                )?;
+                if changed == 0 {
+                    return Err(conflict_or_missing(
+                        conn,
+                        "conversations",
+                        "conversation",
+                        &text_id,
+                        &text_org,
+                        expected,
+                    ));
+                }
+                let detail = serde_json::json!({
+                    "assignee_id": &owner,
+                    "previous_assignee_id": &previous_assignee,
+                })
+                .to_string();
+                conn.execute(
+                    "INSERT INTO audit_log
+                        (id, org_id, actor_kind, actor_id, action, entity, entity_id, detail_json,
+                         created_at)
+                     VALUES (?1, ?2, 'admin_token', ?3, 'reopen', 'conversation', ?4, ?5, ?6)",
+                    params![audit_id, text_org, actor, text_id, detail, now],
+                )?;
+                super::org_events::publish_conversation(conn, &text_org, &text_id, now)?;
+                return Ok(());
             }
             if agent_is_reserved(conn, &text_org, &agent_id)? {
                 return Err(StoreError::Domain(
@@ -1579,6 +1609,7 @@ impl Conversations<'_> {
         &self,
         org: OrgId,
         actor: &str,
+        person: Option<&str>,
         visibility: Option<&ConversationVisibility>,
     ) -> TransitionOutcome<Vec<DepartmentCount>> {
         let window_start = self.0.now() - ACTIVITY_WINDOW_MS;
@@ -1596,11 +1627,12 @@ impl Conversations<'_> {
         let internal_position = parameters.len();
         parameters.push(ValueSql::Integer(window_start));
         let window_position = parameters.len();
-        let person = if actor.starts_with("user:") {
-            format!("?{actor_position}")
-        } else {
-            "NULL".to_owned()
-        };
+        parameters.push(match person {
+            Some(person) => ValueSql::Text(person.to_owned()),
+            None => ValueSql::Null,
+        });
+        let person_position = parameters.len();
+        let person = format!("?{person_position}");
         let unread = unread_expression(actor_position, "c");
         let sql = if visibility.is_some() {
             let membership = if membership_marks.is_empty() {
@@ -1618,6 +1650,7 @@ impl Conversations<'_> {
                 &person,
                 &operator_visibility_sql("c", &actor, Some(&departments)),
             );
+            let assigned_visible = personal_visibility_sql("a", &person, "1");
             format!(
                 "SELECT d.id,
                         COALESCE(SUM(CASE WHEN {visible}
@@ -1646,6 +1679,7 @@ impl Conversations<'_> {
                            AND a.target_department_id = d.id
                            AND a.assignee_id = ?{actor_position}
                            AND a.channel <> ?{internal_position}
+                           AND {assigned_visible}
                     ))
                   GROUP BY d.id
                   ORDER BY d.id"
@@ -1706,11 +1740,13 @@ impl Conversations<'_> {
         &self,
         org: OrgId,
         actor: &str,
+        person: Option<&str>,
         visibility: Option<&ConversationVisibility>,
     ) -> TransitionOutcome<OperationSnapshot> {
         let filter = FilterConversations {
             visibility: visibility.cloned(),
             viewer: Some(actor.to_owned()),
+            person: person.map(str::to_owned),
             line: LineFilter::Company,
             ..FilterConversations::default()
         };
@@ -2193,6 +2229,7 @@ struct ReopenRow {
     updated_at: i64,
     agent_id: String,
     integration_id: Option<String>,
+    personal_owner_id: Option<String>,
 }
 
 pub(crate) fn reopen_conversation_conn(
@@ -2256,7 +2293,8 @@ pub(crate) fn reopen_conversation_conn(
     };
     let current: Option<ReopenRow> = conn
         .query_row(
-            "SELECT version, status, channel, assignee_id, updated_at, agent_id, integration_id
+            "SELECT version, status, channel, assignee_id, updated_at, agent_id, integration_id,
+                    personal_owner_id
                FROM conversations WHERE org_id = ?1 AND id = ?2",
             params![org, id],
             |row| {
@@ -2268,6 +2306,7 @@ pub(crate) fn reopen_conversation_conn(
                     updated_at: row.get(4)?,
                     agent_id: row.get(5)?,
                     integration_id: row.get(6)?,
+                    personal_owner_id: row.get(7)?,
                 })
             },
         )
@@ -2281,6 +2320,7 @@ pub(crate) fn reopen_conversation_conn(
         updated_at,
         agent_id,
         integration_id,
+        personal_owner_id,
     }) = current
     else {
         return match source {
@@ -2290,7 +2330,10 @@ pub(crate) fn reopen_conversation_conn(
             _ => Ok(ReopenOutcome::NotReopened),
         };
     };
-    if agent_is_reserved(conn, org, &agent_id)? {
+    if let Some(owner) = personal_owner_id {
+        final_status = ConversationStatus::Transferred;
+        final_assignee = Some(owner);
+    } else if agent_is_reserved(conn, org, &agent_id)? {
         final_status = ConversationStatus::Transferred;
         final_assignee = match &source {
             ReopenSource::Human { actor, .. } => Some((*actor).to_owned()),

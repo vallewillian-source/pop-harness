@@ -217,9 +217,9 @@ fn list_org(store: &Store, org: OrgId, access: &ContactAccess) -> poph_store::Co
 #[test]
 fn migration_44_to_45_creates_contact_tables_and_preserves_counts() {
     let last = HARNESS_MIGRATIONS.last().expect("last migration");
-    assert_eq!(last.name, "0048_active_contact");
-    assert_eq!(last.version, 48);
-    assert_eq!(harness_target_version(), 48);
+    assert_eq!(last.name, "0049_push_subscription_person");
+    assert_eq!(last.version, 49);
+    assert_eq!(harness_target_version(), 49);
 
     let folder =
         std::env::temp_dir().join(format!("poph-contacts-migration-{}", std::process::id()));
@@ -275,12 +275,13 @@ fn migration_44_to_45_creates_contact_tables_and_preserves_counts() {
         .expect("counts");
     let report = migrate(&conn, "harness.db", &path, HARNESS_MIGRATIONS, 2).expect("migrates");
     assert_eq!(report.version_before, 44);
-    assert_eq!(report.version_after, 48);
-    assert_eq!(report.applied.len(), 4);
+    assert_eq!(report.version_after, 49);
+    assert_eq!(report.applied.len(), 5);
     assert_eq!(report.applied[0].name, "0045_contacts");
     assert_eq!(report.applied[1].name, "0046_message_replies");
     assert_eq!(report.applied[2].name, "0047_document_templates");
     assert_eq!(report.applied[3].name, "0048_active_contact");
+    assert_eq!(report.applied[4].name, "0049_push_subscription_person");
     let counts_after: (i64, i64, i64, i64) = conn
         .query_row(
             "SELECT (SELECT COUNT(*) FROM orgs), (SELECT COUNT(*) FROM integrations),
@@ -308,10 +309,10 @@ fn migration_44_to_45_creates_contact_tables_and_preserves_counts() {
     }
     drop(conn);
     let store = Store::open_at(&folder.join("harness.db"), &folder.join("rag.db"))
-        .expect("database opens at 48");
+        .expect("database opens at 49");
     assert_eq!(
         poph_store::file_version(store.harness_path()).expect("version"),
-        Some(48)
+        Some(49)
     );
     let _ = fs::remove_dir_all(&folder);
 }
@@ -803,7 +804,7 @@ fn personal_line_is_invisible_to_manager_operator_and_reader_in_lists_and_events
     assert_eq!(visible_owner.len(), 1);
     let visible_manager_owner = store
         .org_events()
-        .list_visible_since_as(org, None, Some("user:alice"), None, 100)
+        .list_visible_since_as(org, None, Some("user:alice"), Some("user:alice"), None, 100)
         .expect("events for the manager who owns the line")
         .into_iter()
         .filter(|event| event.kind == poph_store::EVENT_CONTACTS_CHANGED)

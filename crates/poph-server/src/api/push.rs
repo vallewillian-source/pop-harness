@@ -14,6 +14,7 @@ use poph_types::{OrgId, PushSubscriptionId};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::members::person_of;
 use super::orgs::OrgPath;
 use crate::auth::Identity;
 use crate::error::{ApiError, id_from_url as parse_path_id};
@@ -152,9 +153,10 @@ pub async fn subscribe(
     let endpoint = validated_endpoint(&data.endpoint)?;
     let p256dh = trimmed("keys.p256dh", &data.keys.p256dh, LIMIT_KEY)?;
     let auth = trimmed("keys.auth", &data.keys.auth, LIMIT_KEY)?;
-    let stored = state.store.push_subscriptions().register(
+    let stored = state.store.push_subscriptions().register_person(
         org,
         &identity.actor_id(),
+        person_of(&identity).is_some(),
         poph_store::NewPushSubscription {
             endpoint,
             p256dh,

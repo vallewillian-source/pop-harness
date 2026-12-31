@@ -188,11 +188,15 @@
       {
         "nome": "0048_active_contact",
         "versao": 48
+      },
+      {
+        "nome": "0049_push_subscription_person",
+        "versao": 49
       }
     ],
     "banco": "harness.db",
     "caminho": "data/harness.db",
-    "version_after": 48,
+    "version_after": 49,
     "version_before": 0
   },
   "ja_estava_em_dia": false,

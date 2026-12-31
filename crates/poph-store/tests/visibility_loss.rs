@@ -930,7 +930,7 @@ fn personal_conversation_events_reach_only_the_owner_on_live_and_resumed_feed() 
         scenario
             .store
             .org_events()
-            .list_visible_since_as(scenario.org, viewer, actor, Some(cursor), 1000)
+            .list_visible_since_as(scenario.org, viewer, actor, actor, Some(cursor), 1000)
             .expect("reads the visible events")
             .into_iter()
             .map(|event| event.seq)

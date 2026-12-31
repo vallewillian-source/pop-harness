@@ -813,7 +813,6 @@ async fn line_filter_splits_list_and_counts_by_actor() {
     set_personal_owner(&c, personal_a2.id, "user:alice");
     set_personal_owner(&c, personal_b.id, "user:alice");
     set_personal_owner(&c, personal_b_carol.id, "user:carol");
-    set_personal_owner(&c, personal_b_queue.id, "user:bob");
 
     write_message(
         &c,
@@ -851,8 +850,20 @@ async fn line_filter_splits_list_and_counts_by_actor() {
     let list_url = list_path(org.id);
 
     let company = id_set(&[company_ai.id, company_none.id, company_without_line.id]);
+    let company_with_null_owner = id_set(&[
+        company_ai.id,
+        company_none.id,
+        company_without_line.id,
+        personal_b_queue.id,
+    ]);
 
-    for token in [&alice, &carol, &manager] {
+    let bob_company = id_set(&[company_ai.id, company_without_line.id, personal_b_queue.id]);
+    for (label, token, expected) in [
+        ("alice", &alice, company.clone()),
+        ("carol", &carol, company.clone()),
+        ("manager", &manager, company_with_null_owner.clone()),
+        ("bob", &bob, bob_company),
+    ] {
         let response = request(
             &base,
             Method::GET,
@@ -863,21 +874,31 @@ async fn line_filter_splits_list_and_counts_by_actor() {
         .await;
         assert_eq!(
             listed_ids(&response),
-            company,
-            "line=company for every actor: {}",
+            expected,
+            "line=company for {label}: {}",
             response.text
         );
+        if label == "manager" || label == "bob" {
+            let item = items_of(&response)
+                .into_iter()
+                .find(|item| item["id"] == personal_b_queue.id.to_string())
+                .expect("the null-owner row is classified as company");
+            assert_eq!(
+                item["personal"], false,
+                "a NULL personal owner is a company conversation"
+            );
+        }
     }
 
     let absent_manager = request(&base, Method::GET, &list_url, &manager, None).await;
     assert_eq!(
         listed_ids(&absent_manager),
-        company,
+        company_with_null_owner,
         "{}",
         absent_manager.text
     );
-    assert_eq!(count_of(&absent_manager, "all"), 3);
-    assert_eq!(count_of(&absent_manager, "queue"), 1);
+    assert_eq!(count_of(&absent_manager, "all"), 4);
+    assert_eq!(count_of(&absent_manager, "queue"), 2);
     assert_eq!(count_of(&absent_manager, "mine"), 1);
     assert_eq!(count_of(&absent_manager, "unread"), 1);
 
@@ -965,10 +986,9 @@ async fn line_filter_splits_list_and_counts_by_actor() {
         None,
     )
     .await;
-    assert_eq!(
-        listed_ids(&personal_bob),
-        id_set(&[personal_b_queue.id]),
-        "operator B personal line follows the conversation owner, not the line: {}",
+    assert!(
+        listed_ids(&personal_bob).is_empty(),
+        "the NULL-owner row on the line is company, not personal: {}",
         personal_bob.text
     );
 
@@ -1010,10 +1030,9 @@ async fn line_filter_splits_list_and_counts_by_actor() {
         None,
     )
     .await;
-    assert_eq!(
-        listed_ids(&mine_bob),
-        id_set(&[personal_b_queue.id]),
-        "operator B personal mine follows the conversation owner: {}",
+    assert!(
+        listed_ids(&mine_bob).is_empty(),
+        "line_owner=me excludes the NULL-owner company row: {}",
         mine_bob.text
     );
 
@@ -1042,8 +1061,8 @@ async fn line_filter_splits_list_and_counts_by_actor() {
         None,
     )
     .await;
-    assert_eq!(count_of(&company_manager, "all"), 3);
-    assert_eq!(count_of(&company_manager, "queue"), 1);
+    assert_eq!(count_of(&company_manager, "all"), 4);
+    assert_eq!(count_of(&company_manager, "queue"), 2);
     assert_eq!(count_of(&company_manager, "mine"), 1);
     assert_eq!(count_of(&company_manager, "unread"), 1);
 

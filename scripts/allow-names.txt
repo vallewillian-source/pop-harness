@@ -1262,6 +1262,7 @@ name	per_integration_per_day	published toml key: per_integration_per_day
 name	per_integration_per_minute	published toml key: per_integration_per_minute
 name	per_org_bytes	published toml key: per_org_bytes
 name	per_org_entries	published toml key: per_org_entries
+name	person_eligible	published column: person_eligible
 name	personal	published json field: personal
 name	personal_owner_id	published column: personal_owner_id
 name	phone	published column: phone

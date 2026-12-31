@@ -618,6 +618,7 @@ fn line_filter_splits_company_and_personal_in_list_and_counts() {
             owner: Some("user:alice".to_owned()),
         },
         viewer: Some("user:alice".to_owned()),
+        person: Some("user:alice".to_owned()),
         ..Default::default()
     };
     assert_eq!(
@@ -631,6 +632,7 @@ fn line_filter_splits_company_and_personal_in_list_and_counts() {
             owner: Some("user:bob".to_owned()),
         },
         viewer: Some("user:bob".to_owned()),
+        person: Some("user:bob".to_owned()),
         ..Default::default()
     };
     assert_eq!(
@@ -644,6 +646,7 @@ fn line_filter_splits_company_and_personal_in_list_and_counts() {
             owner: Some("user:carol".to_owned()),
         },
         viewer: Some("user:carol".to_owned()),
+        person: Some("user:carol".to_owned()),
         ..Default::default()
     };
     assert_eq!(
@@ -654,6 +657,7 @@ fn line_filter_splits_company_and_personal_in_list_and_counts() {
 
     let alice_all_lines = FilterConversations {
         viewer: Some("user:alice".to_owned()),
+        person: Some("user:alice".to_owned()),
         ..Default::default()
     };
     assert_eq!(
@@ -669,6 +673,7 @@ fn line_filter_splits_company_and_personal_in_list_and_counts() {
 
     let manager_all_lines = FilterConversations {
         viewer: Some("user:manager".to_owned()),
+        person: Some("user:manager".to_owned()),
         ..Default::default()
     };
     assert_eq!(
@@ -679,6 +684,7 @@ fn line_filter_splits_company_and_personal_in_list_and_counts() {
 
     let token_all_lines = FilterConversations {
         viewer: Some("token:org".to_owned()),
+        person: None,
         ..Default::default()
     };
     assert_eq!(
@@ -724,6 +730,7 @@ fn line_filter_splits_company_and_personal_in_list_and_counts() {
             owner: Some("user:carol".to_owned()),
         },
         viewer: Some("user:carol".to_owned()),
+        person: Some("user:carol".to_owned()),
         visibility: Some(ConversationVisibility {
             actor_id: "user:carol".to_owned(),
             departments: Vec::<DepartmentId>::new(),

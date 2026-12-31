@@ -324,6 +324,7 @@ fn personal_conversation_visibility_is_shared_by_list_counts_sse_and_push() {
                 departments: case.departments.clone(),
             }),
             viewer: Some(case.actor.to_owned()),
+            person: (case.actor != "token:org").then(|| case.actor.to_owned()),
             ..FilterConversations::default()
         };
         let listed: BTreeSet<String> = store

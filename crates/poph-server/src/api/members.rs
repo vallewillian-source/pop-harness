@@ -103,6 +103,13 @@ pub(crate) fn authority_of(state: &ServerState, identity: &Identity) -> Authorit
     }
 }
 
+pub(crate) fn person_of(identity: &Identity) -> Option<String> {
+    match identity {
+        Identity::External { platform, .. } if !platform => Some(identity.actor_id()),
+        _ => None,
+    }
+}
+
 pub(crate) fn visibility_of(
     state: &ServerState,
     org: OrgId,
@@ -110,10 +117,7 @@ pub(crate) fn visibility_of(
 ) -> Result<ActorVisibility, ApiError> {
     let authority = authority_of(state, identity);
     let actor_id = identity.actor_id();
-    let person = match identity {
-        Identity::External { platform, .. } if !platform => Some(actor_id.clone()),
-        _ => None,
-    };
+    let person = person_of(identity);
     let departments = if authority == Authority::Operator {
         state
             .store
