@@ -313,6 +313,7 @@ fn unassign_conversations(
         .prepare(
             "SELECT id, status FROM conversations
               WHERE org_id = ?1 AND assignee_id = ?2
+                AND personal_owner_id IS NULL
                 AND status IN ('open', 'transferred')
               ORDER BY id",
         )
@@ -335,6 +336,7 @@ fn unassign_conversations(
                     SET assignee_id = NULL, assigned_at = NULL,
                         version = version + 1, updated_at = ?3
                   WHERE org_id = ?1 AND id = ?2 AND assignee_id = ?4
+                    AND personal_owner_id IS NULL
                     AND status IN ('open', 'transferred')",
                 params![org, conversation_id, now, actor_id],
             )

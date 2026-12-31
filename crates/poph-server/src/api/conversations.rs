@@ -20,9 +20,11 @@ use poph_store::{
     AttachmentRecord, AvatarKey, AvatarVersions, ConversationAssignment, ConversationLastMessage,
     ConversationStatus, Direction, FilterConversations, HumanMessage, HumanMessageOutcome,
     LineFilter, MemberLineAccess, NewHumanMessage, OrderConversations, Origin, Page, Role,
+    StoreError,
 };
 use poph_types::{
-    AgentId, AttachmentId, ConversationId, DepartmentId, IntegrationId, MessageId, OrgId, Secret,
+    AgentId, AttachmentId, ConversationId, DepartmentId, DomainError, IntegrationId, MessageId,
+    OrgId, Secret,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -1254,6 +1256,9 @@ pub async fn close(
 pub struct BodyTransfer {
     department_id: Option<String>,
     reason: Option<String>,
+    #[schema(ignore = true)]
+    #[serde(default, alias = "version")]
+    expected_version: Option<u64>,
 }
 
 #[utoipa::path(post, path="/admin/v1/orgs/{org_id}/conversations/{conversation_id}/transfer", tag="conversations", operation_id="conversations_transfer", security(("bearer"=[])), params(("org_id"=String, Path), ("conversation_id"=String, Path)), request_body = BodyTransfer, responses((status=200, description="Conversation transferred to the department", body=Value), (status=400, description="Invalid body, empty reason or malformed department", body=crate::error::ErrorResponse), (status=404, description="Conversation or department outside the org", body=crate::error::ErrorResponse), (status=409, description="Conversation closed (`conversation_closed`): it does not transfer; nothing changes", body=crate::error::ErrorResponse)))]
@@ -1261,6 +1266,7 @@ pub async fn transfer(
     State(e): State<ServerState>,
     ident: Identity,
     Path(c): Path<ConversationPath>,
+    headers: axum::http::HeaderMap,
     body: Result<Json<BodyTransfer>, JsonRejection>,
 ) -> Result<Json<Value>, ApiError> {
     let org = parse_path_id::<OrgId>(&c.org_id)?;
@@ -1268,7 +1274,28 @@ pub async fn transfer(
     let id = parse_path_id::<ConversationId>(&c.conversation_id)?;
     let current = e.store.conversations().get(org, id)?;
     let visibility = visibility_of(&e, org, &ident)?;
-    require_visible(&e, org, &visibility, &current)?;
+    if visibility.authority == Authority::Viewer {
+        return Err(ApiError::forbidden("a viewer only reads"));
+    }
+    let member_line = match current.integration_id {
+        Some(_)
+            if current.personal_owner_id.is_none()
+                && visibility.authority == Authority::Operator =>
+        {
+            e.store.conversations().member_line_access(
+                org,
+                current.id,
+                visibility.actor_id.clone(),
+            )?
+        }
+        _ => MemberLineAccess::NotMemberLine,
+    };
+    if current.personal_owner_id.is_some()
+        || visibility.authority != Authority::Operator
+        || !matches!(member_line, MemberLineAccess::NotMemberLine)
+    {
+        require_visible(&e, org, &visibility, &current)?;
+    }
     let Json(data) = body.map_err(|_| {
         ApiError::invalid("invalid JSON body: use {\"department_id\": ..., \"reason\": ...}")
     })?;
@@ -1291,19 +1318,65 @@ pub async fn transfer(
         ),
         None => None,
     };
+    let header_version = match headers.get(axum::http::header::IF_MATCH) {
+        Some(_) => Some(super::if_match_version(&headers, "conversation")?),
+        None => None,
+    };
+    let expected_version = match (data.expected_version, header_version) {
+        (Some(body), Some(header)) if body != header => {
+            return Err(ApiError::validation(
+                "expected_version",
+                "the body expected_version and the If-Match header differ",
+            ));
+        }
+        (Some(body), _) => Some(body),
+        (None, Some(header)) => Some(header),
+        (None, None) => None,
+    };
     let detail = json!({
         "reason": reason,
         "actor": "administrador",
         "department_id": department.map(|destination| destination.to_string()),
     })
     .to_string();
-    let conversation = e.store.conversations().transfer_audited(
-        org,
-        id,
-        department,
-        Some(ident.actor_id()),
-        detail,
-    )?;
+    let transferred = match expected_version {
+        Some(expected) => e.store.conversations().transfer_audited_versioned(
+            org,
+            id,
+            department,
+            Some(ident.actor_id()),
+            detail,
+            expected,
+        ),
+        None => e.store.conversations().transfer_audited(
+            org,
+            id,
+            department,
+            Some(ident.actor_id()),
+            detail,
+        ),
+    };
+    let conversation = match transferred {
+        Ok(conversation) => conversation,
+        Err(StoreError::Domain(DomainError::VersionConflict {
+            expected, current, ..
+        })) => {
+            let existing = e.store.conversations().get(org, id)?;
+            let complements =
+                complements_of(&e, org, &ident.actor_id(), std::slice::from_ref(&existing))?;
+            return Err(ApiError::new(
+                StatusCode::CONFLICT,
+                "conversation_changed",
+                "the conversation changed since the read",
+            )
+            .with_details(json!({
+                "expected_version": expected,
+                "current_version": current,
+                "existing": conversation_json(&existing, &complements),
+            })));
+        }
+        Err(error) => return Err(error.into()),
+    };
     let complements = complements_of(
         &e,
         org,

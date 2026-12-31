@@ -9,9 +9,10 @@ use argon2::password_hash::{PasswordHasher, SaltString};
 use axum::http::StatusCode;
 use poph_server::ServerState;
 use poph_store::{
-    Agent, Conversation, NewAgent, NewConversation, NewDepartment, NewOrg, Org, Store,
+    Agent, Audience, Conversation, ConversationStatus, Direction, Level, NewAgent, NewConversation,
+    NewDepartment, NewMessage, NewOrg, Org, Origin, Page, Role, Store,
 };
-use poph_types::{AgentId, HarnessConfig, OrgId};
+use poph_types::{AgentId, ConversationId, HarnessConfig, OrgId};
 use rand_core::OsRng;
 use reqwest::{Client, Method};
 use serde_json::{Value, json};
@@ -104,6 +105,71 @@ impl Scenario {
             .expect("creates the department")
             .id
     }
+
+    fn token_with_level(&self, org: OrgId, label: &str, level: Level) -> String {
+        let secret = format!("secret-{label}");
+        let salt = SaltString::generate(&mut OsRng);
+        let hash = Argon2::default()
+            .hash_password(secret.as_bytes(), &salt)
+            .expect("hash argon2")
+            .to_string();
+        let created = self
+            .store
+            .tokens()
+            .create_with_access(Some(org), label, &hash, Some(level), Audience::Api)
+            .expect("creates the token");
+        format!("poph_{}_{secret}", created.id)
+    }
+
+    fn message(&self, org: OrgId, conversation: ConversationId, text: &str) {
+        self.store
+            .messages()
+            .write(
+                org,
+                NewMessage {
+                    conversation_id: conversation,
+                    direction: Direction::Inbound,
+                    role: Role::User,
+                    origin: Origin::Agent,
+                    author_name: None,
+                    text: text.to_owned(),
+                    attachments_json: "[]".to_owned(),
+                    external_id: None,
+                    turn_id: None,
+                },
+            )
+            .expect("writes the message");
+    }
+
+    fn message_texts(&self, org: OrgId, conversation: ConversationId) -> Vec<String> {
+        self.store
+            .messages()
+            .list(org, conversation, Page::with_limit(100))
+            .expect("lists the messages")
+            .into_iter()
+            .map(|message| message.text)
+            .collect()
+    }
+
+    fn audit_count(&self, org: OrgId, action: &str) -> usize {
+        self.store
+            .audit()
+            .list(org, Page::with_limit(100))
+            .expect("lists the audit")
+            .into_iter()
+            .filter(|entry| entry.action == action && entry.entity == "conversation")
+            .count()
+    }
+
+    fn event_count(&self, org: OrgId, conversation: ConversationId, kind: &str) -> usize {
+        self.store
+            .org_events()
+            .list_since(org, None, 1_000)
+            .expect("lists the events")
+            .into_iter()
+            .filter(|event| event.conversation_id == Some(conversation) && event.kind == kind)
+            .count()
+    }
 }
 
 impl Drop for Scenario {
@@ -135,11 +201,12 @@ struct Response {
     text: String,
 }
 
-async fn request(
+async fn request_with_headers(
     base: &str,
     method: Method,
     path: &str,
     token: &str,
+    headers: &[(&str, &str)],
     body: Option<Value>,
 ) -> Response {
     let client = Client::builder()
@@ -149,6 +216,9 @@ async fn request(
     let mut call = client
         .request(method, format!("{base}{path}"))
         .bearer_auth(token);
+    for (name, value) in headers {
+        call = call.header(*name, *value);
+    }
     if let Some(payload) = body {
         call = call.json(&payload);
     }
@@ -157,6 +227,16 @@ async fn request(
     let text = response.text().await.unwrap_or_default();
     let json = serde_json::from_str(&text).unwrap_or(Value::Null);
     Response { status, json, text }
+}
+
+async fn request(
+    base: &str,
+    method: Method,
+    path: &str,
+    token: &str,
+    body: Option<Value>,
+) -> Response {
+    request_with_headers(base, method, path, token, &[], body).await
 }
 
 fn conversation(c: &Scenario, org: &Org, agent: AgentId, peer: &str) -> Conversation {
@@ -401,6 +481,288 @@ async fn list_cuts_by_last_activity_and_refuses_invalid_value() {
         response.text
     );
     assert_eq!(response.json["code"], "invalid_request");
+
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn transfer_honors_the_expected_version_and_keeps_the_history() {
+    let c = Scenario::new("expected");
+    let org = c.org("expected");
+    let token = c.token(org.id, "admin");
+    let agent = c.agent(&org, "bia");
+    let support = c.department(&org, "Support");
+    let sales = c.department(&org, "Sales");
+    let target = conversation(&c, &org, agent.id, "5511");
+    let stored_before = c
+        .store
+        .conversations()
+        .get(org.id, target.id)
+        .expect("reads the conversation");
+    c.message(org.id, target.id, "first");
+    c.message(org.id, target.id, "second");
+    let (base, disable) = serve(c.state()).await;
+
+    let transferred = request(
+        &base,
+        Method::POST,
+        &path_for(org.id, target.id, "transfer"),
+        &token,
+        Some(json!({
+            "department_id": sales.to_string(),
+            "reason": "handoff",
+            "expected_version": stored_before.version,
+        })),
+    )
+    .await;
+    assert_eq!(transferred.status, StatusCode::OK, "{}", transferred.text);
+    assert_eq!(transferred.json["status"], "transferred");
+    assert_eq!(transferred.json["target_department_id"], sales.to_string());
+    assert_eq!(transferred.json["version"], stored_before.version + 1);
+    assert_eq!(
+        c.message_texts(org.id, target.id),
+        vec!["first", "second"],
+        "the history survives the transfer"
+    );
+    assert_eq!(c.audit_count(org.id, "transfer"), 1);
+    assert_eq!(c.event_count(org.id, target.id, "assignment.changed"), 1);
+
+    let stale = request(
+        &base,
+        Method::POST,
+        &path_for(org.id, target.id, "transfer"),
+        &token,
+        Some(json!({
+            "department_id": support.to_string(),
+            "reason": "stale",
+            "expected_version": stored_before.version,
+        })),
+    )
+    .await;
+    assert_eq!(stale.status, StatusCode::CONFLICT, "{}", stale.text);
+    assert_eq!(stale.json["code"], "conversation_changed");
+    assert_eq!(
+        stale.json["details"]["expected_version"],
+        stored_before.version
+    );
+    assert_eq!(
+        stale.json["details"]["current_version"],
+        stored_before.version + 1
+    );
+    assert_eq!(
+        stale.json["details"]["existing"]["id"],
+        target.id.to_string()
+    );
+    assert_eq!(
+        stale.json["details"]["existing"]["target_department_id"],
+        sales.to_string()
+    );
+    assert_eq!(
+        stale.json["details"]["existing"]["version"],
+        stored_before.version + 1
+    );
+
+    let stored_after = c
+        .store
+        .conversations()
+        .get(org.id, target.id)
+        .expect("reads the conversation");
+    assert_eq!(stored_after.status, ConversationStatus::Transferred);
+    assert_eq!(stored_after.target_department, Some(sales));
+    assert_eq!(stored_after.version, stored_before.version + 1);
+    assert_eq!(c.message_texts(org.id, target.id), vec!["first", "second"]);
+    assert_eq!(c.audit_count(org.id, "transfer"), 1);
+    assert_eq!(c.event_count(org.id, target.id, "assignment.changed"), 1);
+
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn transfer_accepts_if_match_and_refuses_a_stale_header() {
+    let c = Scenario::new("if-match");
+    let org = c.org("if-match");
+    let token = c.token(org.id, "admin");
+    let agent = c.agent(&org, "bia");
+    let support = c.department(&org, "Support");
+    let sales = c.department(&org, "Sales");
+    let target = conversation(&c, &org, agent.id, "5511");
+    let (base, disable) = serve(c.state()).await;
+
+    let transferred = request_with_headers(
+        &base,
+        Method::POST,
+        &path_for(org.id, target.id, "transfer"),
+        &token,
+        &[("if-match", &target.version.to_string())],
+        Some(json!({
+            "department_id": sales.to_string(),
+            "reason": "handoff",
+        })),
+    )
+    .await;
+    assert_eq!(transferred.status, StatusCode::OK, "{}", transferred.text);
+    assert_eq!(transferred.json["version"], target.version + 1);
+    assert_eq!(transferred.json["target_department_id"], sales.to_string());
+
+    let stale = request_with_headers(
+        &base,
+        Method::POST,
+        &path_for(org.id, target.id, "transfer"),
+        &token,
+        &[("if-match", &target.version.to_string())],
+        Some(json!({
+            "department_id": support.to_string(),
+            "reason": "stale",
+        })),
+    )
+    .await;
+    assert_eq!(stale.status, StatusCode::CONFLICT, "{}", stale.text);
+    assert_eq!(stale.json["code"], "conversation_changed");
+    assert_eq!(stale.json["details"]["current_version"], target.version + 1);
+
+    let stored = c
+        .store
+        .conversations()
+        .get(org.id, target.id)
+        .expect("reads the conversation");
+    assert_eq!(stored.target_department, Some(sales));
+    assert_eq!(stored.version, target.version + 1);
+    assert_eq!(c.audit_count(org.id, "transfer"), 1);
+
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn simultaneous_transfers_with_the_same_expected_version_let_one_win() {
+    let c = Scenario::new("concurrent");
+    let org = c.org("concurrent");
+    let token = c.token(org.id, "admin");
+    let agent = c.agent(&org, "bia");
+    let sales = c.department(&org, "Sales");
+    let billing = c.department(&org, "Billing");
+    let target = conversation(&c, &org, agent.id, "5511");
+    c.message(org.id, target.id, "keep");
+    let before = c
+        .store
+        .conversations()
+        .get(org.id, target.id)
+        .expect("reads the conversation");
+    let (base, disable) = serve(c.state()).await;
+    let path = path_for(org.id, target.id, "transfer");
+
+    let first = request(
+        &base,
+        Method::POST,
+        &path,
+        &token,
+        Some(json!({
+            "department_id": sales.to_string(),
+            "reason": "first",
+            "expected_version": before.version,
+        })),
+    );
+    let second = request(
+        &base,
+        Method::POST,
+        &path,
+        &token,
+        Some(json!({
+            "department_id": billing.to_string(),
+            "reason": "second",
+            "expected_version": before.version,
+        })),
+    );
+    let (first, second) = tokio::join!(first, second);
+    let accepted = [(&first, &sales), (&second, &billing)]
+        .into_iter()
+        .any(|(response, _)| response.status == StatusCode::OK);
+    assert!(
+        accepted,
+        "one transfer succeeds: {} / {}",
+        first.text, second.text
+    );
+    for (response, department) in [(&first, &sales), (&second, &billing)] {
+        if response.status == StatusCode::CONFLICT {
+            assert_eq!(response.json["code"], "conversation_changed");
+            assert_eq!(
+                response.json["details"]["current_version"],
+                before.version + 1
+            );
+        } else {
+            assert_eq!(response.status, StatusCode::OK, "{}", response.text);
+            assert_eq!(
+                response.json["target_department_id"],
+                department.to_string()
+            );
+        }
+    }
+    assert_eq!(
+        [first.status, second.status]
+            .into_iter()
+            .filter(|status| *status == StatusCode::OK)
+            .count(),
+        1,
+        "exactly one transfer wins"
+    );
+    assert_eq!(
+        [first.status, second.status]
+            .into_iter()
+            .filter(|status| *status == StatusCode::CONFLICT)
+            .count(),
+        1,
+        "the other transfer is refused"
+    );
+    let stored = c
+        .store
+        .conversations()
+        .get(org.id, target.id)
+        .expect("reads the conversation");
+    let winner = if first.status == StatusCode::OK {
+        sales
+    } else {
+        billing
+    };
+    assert_eq!(stored.status, ConversationStatus::Transferred);
+    assert_eq!(stored.target_department, Some(winner));
+    assert_eq!(stored.version, before.version + 1);
+    assert_eq!(c.message_texts(org.id, target.id), vec!["keep"]);
+    assert_eq!(c.audit_count(org.id, "transfer"), 1);
+    assert_eq!(c.event_count(org.id, target.id, "assignment.changed"), 1);
+
+    let _ = disable.send(());
+}
+
+#[tokio::test]
+async fn reader_cannot_transfer_a_company_conversation() {
+    let c = Scenario::new("reader");
+    let org = c.org("reader");
+    let reader = c.token_with_level(org.id, "reader", Level::Read);
+    let agent = c.agent(&org, "bia");
+    let support = c.department(&org, "Support");
+    let target = conversation(&c, &org, agent.id, "5511");
+    let (base, disable) = serve(c.state()).await;
+
+    let response = request(
+        &base,
+        Method::POST,
+        &path_for(org.id, target.id, "transfer"),
+        &reader,
+        Some(json!({
+            "department_id": support.to_string(),
+            "reason": "should fail",
+        })),
+    )
+    .await;
+    assert_eq!(response.status, StatusCode::FORBIDDEN, "{}", response.text);
+    let stored = c
+        .store
+        .conversations()
+        .get(org.id, target.id)
+        .expect("reads the conversation");
+    assert_eq!(stored.status, ConversationStatus::Open);
+    assert_eq!(stored.target_department, None);
+    assert_eq!(stored.version, target.version);
+    assert_eq!(c.audit_count(org.id, "transfer"), 0);
 
     let _ = disable.send(());
 }
