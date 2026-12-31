@@ -44,7 +44,7 @@ uuid = { version = "1.29", features = ["v7", "serde"] }
 starlark = "0.14.3"
 blake3 = { version = "1.8", features = ["pure"] }
 rusty-s3 = { version = "0.12", default-features = false, features = ["rustcrypto", "xml"] }
-rmcp = { version = "=3.16.0", default-features = false, features = ["server", "transport-streamable-http-server", "transport-io"] }
+rmcp = { version = "=3.17.0", default-features = false, features = ["server", "transport-streamable-http-server", "transport-io"] }
 schemars = "1"
 
 [workspace.lints.rust]
