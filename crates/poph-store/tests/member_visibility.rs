@@ -90,6 +90,18 @@ impl Scenario {
             .expect("registers the subscription");
     }
 
+    fn set_assignee(&self, conversation: ConversationId, owner: &str) {
+        let conn =
+            rusqlite::Connection::open(self.folder.join("harness.db")).expect("opens the database");
+        conn.execute_batch("PRAGMA busy_timeout = 5000;")
+            .expect("sets the busy timeout");
+        conn.execute(
+            "UPDATE conversations SET assignee_id = ?1, assigned_at = ?2 WHERE id = ?3",
+            rusqlite::params![owner, self.store().now(), conversation.to_string()],
+        )
+        .expect("sets the assignee");
+    }
+
     fn set_personal_owner(&self, conversation: ConversationId, owner: &str) {
         let conn =
             rusqlite::Connection::open(self.folder.join("harness.db")).expect("opens the database");
@@ -170,15 +182,7 @@ fn personal_conversation_visibility_is_shared_by_list_counts_sse_and_push() {
         .expect("receives the first message")
         .message
         .conversation_id;
-    store
-        .conversations()
-        .assign_audited(
-            org.id,
-            owned,
-            Some("user:alice".to_owned()),
-            "user:manager".to_owned(),
-        )
-        .expect("assigns the owner");
+    scenario.set_assignee(owned, "user:alice");
     scenario.set_personal_owner(owned, "user:alice");
 
     let reassigned = store
@@ -187,15 +191,7 @@ fn personal_conversation_visibility_is_shared_by_list_counts_sse_and_push() {
         .expect("receives the second message")
         .message
         .conversation_id;
-    store
-        .conversations()
-        .assign_audited(
-            org.id,
-            reassigned,
-            Some("user:bob".to_owned()),
-            "user:manager".to_owned(),
-        )
-        .expect("reassigns another operator");
+    scenario.set_assignee(reassigned, "user:bob");
     scenario.set_personal_owner(reassigned, "user:alice");
 
     let support = scenario.department(&org, "Support");

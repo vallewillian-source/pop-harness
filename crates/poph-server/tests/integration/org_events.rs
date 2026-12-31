@@ -1357,7 +1357,7 @@ async fn conversation_avatar_events_follow_visibility_and_carry_no_contact_data(
 }
 
 #[tokio::test]
-async fn member_line_events_reach_only_the_owner_assignee_and_managers() {
+async fn personal_member_line_events_reach_only_the_personal_owner() {
     let c = Scenario::new("member-visibility");
     let org = c.org("a", Some(TENANT_A));
     let channel = c
@@ -1390,15 +1390,14 @@ async fn member_line_events_reach_only_the_owner_assignee_and_managers() {
         )
         .expect("receives the inbound message");
     let conversation = received.message.conversation_id;
-    c.store
-        .conversations()
-        .assign_audited(
-            org,
-            conversation,
-            Some("user:bob".to_owned()),
-            "user:manager1".to_owned(),
-        )
-        .expect("reassigns to another operator");
+    let conn = rusqlite::Connection::open(c.store.harness_path()).expect("opens the database");
+    conn.execute_batch("PRAGMA busy_timeout = 5000;")
+        .expect("sets the busy timeout");
+    conn.execute(
+        "UPDATE conversations SET assignee_id = 'user:bob', assigned_at = 1 WHERE id = ?1",
+        rusqlite::params![conversation.to_string()],
+    )
+    .expect("reassigns to another operator");
     let (base, disable) = serve(c.state()).await;
     let alice = c.external(TENANT_A, "alice", &["operator"]);
     let bob = c.external(TENANT_A, "bob", &["operator"]);
@@ -1406,56 +1405,52 @@ async fn member_line_events_reach_only_the_owner_assignee_and_managers() {
     let admin = c.external(TENANT_A, "admin", &["admin"]);
     let manager = c.external(TENANT_A, "manager", &["manager"]);
     let org_token = c.token(org, "org");
-    let mut carol_feed = connect(&base, &carol, org, None, None).await;
-    for (token, expected_contacts) in [
-        (&alice, 1_usize),
-        (&bob, 0),
-        (&admin, 0),
-        (&manager, 0),
-        (&org_token, 0),
-    ] {
-        let mut feed = connect(&base, token.as_str(), org, None, None).await;
-        let mut events = Vec::new();
-        let mut contacts = 0;
-        while events.len() < 4 {
-            let event = feed.next_event().await;
-            if event["kind"] == poph_store::EVENT_CONTACTS_CHANGED {
-                contacts += 1;
-                continue;
-            }
-            events.push(event);
+    let mut alice_feed = connect(&base, &alice, org, None, None).await;
+    let mut events = Vec::new();
+    let mut contacts = 0;
+    while events.len() < 2 || contacts < 1 {
+        let event = alice_feed
+            .event_within(Duration::from_secs(5))
+            .await
+            .expect("the personal owner receives the member-line events");
+        if event["kind"] == poph_store::EVENT_CONTACTS_CHANGED {
+            contacts += 1;
+            continue;
         }
-        assert_eq!(
-            contacts, expected_contacts,
-            "contacts.changed of a member line reaches only the owner"
-        );
-        assert!(
-            events
-                .iter()
-                .all(|event| event["conversation_id"] == conversation.to_string()),
-            "member-line events of the conversation: {events:?}"
-        );
-        assert_eq!(
-            kinds(&events),
-            [
-                "message.created",
-                "conversation.updated",
-                "conversation.updated",
-                "assignment.changed"
-            ]
-        );
-        assert!(
-            feed.event_within(Duration::from_millis(700))
-                .await
-                .is_none()
-        );
+        events.push(event);
     }
+    assert_eq!(
+        contacts, 1,
+        "contacts.changed of a member line reaches only the owner"
+    );
     assert!(
-        carol_feed
+        events
+            .iter()
+            .all(|event| event["conversation_id"] == conversation.to_string()),
+        "member-line events of the conversation: {events:?}"
+    );
+    assert_eq!(kinds(&events), ["message.created", "conversation.updated"]);
+    assert!(
+        alice_feed
             .event_within(Duration::from_millis(700))
             .await
             .is_none()
     );
+    for (label, token) in [
+        ("bob", &bob),
+        ("carol", &carol),
+        ("admin", &admin),
+        ("manager", &manager),
+        ("org token", &org_token),
+    ] {
+        let mut feed = connect(&base, token.as_str(), org, None, None).await;
+        assert!(
+            feed.event_within(Duration::from_millis(700))
+                .await
+                .is_none(),
+            "the personal member-line events do not reach {label}"
+        );
+    }
     let _ = disable.send(());
 }
 

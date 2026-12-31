@@ -111,16 +111,16 @@ impl Scenario {
             .expect("the conversation has an assignment row")
     }
 
-    fn assign(&self, org: OrgId, id: ConversationId, assignee: &str) {
-        self.store()
-            .conversations()
-            .assign_audited(
-                org,
-                id,
-                Some(assignee.to_owned()),
-                "user:manager".to_owned(),
-            )
-            .expect("assigns the conversation");
+    fn assign(&self, _org: OrgId, id: ConversationId, assignee: &str) {
+        let conn =
+            rusqlite::Connection::open(self.folder.join("harness.db")).expect("opens the database");
+        conn.execute_batch("PRAGMA busy_timeout = 5000;")
+            .expect("sets the busy timeout");
+        conn.execute(
+            "UPDATE conversations SET assignee_id = ?1, assigned_at = ?2 WHERE id = ?3",
+            rusqlite::params![assignee, self.store().now(), id.to_string()],
+        )
+        .expect("assigns the conversation");
     }
 
     fn close(&self, org: OrgId, id: ConversationId) -> Conversation {

@@ -364,13 +364,11 @@ fn open_conversation_is_reused_and_keeps_a_prior_reassignment() {
     let conversation = first.message.conversation_id;
     scenario.advance();
     let assigned_at = scenario.advance();
-    store
-        .conversations()
-        .assign_audited(
-            org.id,
-            conversation,
-            Some("user:bob".to_owned()),
-            "user:manager".to_owned(),
+    scenario
+        .connection()
+        .execute(
+            "UPDATE conversations SET assignee_id = 'user:bob', assigned_at = ?1 WHERE id = ?2",
+            rusqlite::params![assigned_at, conversation.to_string()],
         )
         .expect("reassigns the conversation");
 
@@ -465,7 +463,7 @@ fn closed_personal_of_previous_owner_stays_closed_and_new_owner_gets_a_new_perso
 }
 
 #[test]
-fn manual_reopen_of_closed_member_conversation_assigns_the_current_owner() {
+fn manual_reopen_of_closed_member_conversation_assigns_the_conversation_owner() {
     let scenario = Scenario::new("manual-reopen");
     let store = scenario.store();
     let org = scenario.org("manual-reopen");
@@ -487,8 +485,13 @@ fn manual_reopen_of_closed_member_conversation_assigns_the_current_owner() {
     assert_eq!(reopened.status, ConversationStatus::Transferred);
     assert_eq!(reopened.agent_id, anchor);
     assert_eq!(reopened.target_department, None);
+    assert_eq!(
+        reopened.personal_owner_id.as_deref(),
+        Some("user:alice"),
+        "the previous owner keeps the conversation"
+    );
     let assignment = scenario.assignment(org.id, conversation);
-    assert_eq!(assignment.assignee_id.as_deref(), Some("user:bob"));
+    assert_eq!(assignment.assignee_id.as_deref(), Some("user:alice"));
     assert_eq!(assignment.assigned_at, Some(reopened_at));
     assert_eq!(
         scenario.case(org.id, conversation).status,
