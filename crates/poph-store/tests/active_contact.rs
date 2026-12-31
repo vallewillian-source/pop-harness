@@ -379,7 +379,7 @@ fn phone_target(phone: &str) -> ActiveContactTarget {
 }
 
 #[test]
-fn matrix_row_1_department_reuses_active_company_conversation_from_any_department() {
+fn active_contact_matrix_row_1_department_reuses_active_company_conversation_from_any_department() {
     let scenario = Scenario::new("row-1-active");
     let org = scenario.org("row-1-active");
     let sales = scenario.department(&org, "Sales");
@@ -446,7 +446,7 @@ fn matrix_row_1_department_reuses_active_company_conversation_from_any_departmen
 }
 
 #[test]
-fn matrix_row_1_department_reopens_closed_company_conversation_with_history() {
+fn active_contact_matrix_row_1_department_reopens_closed_company_conversation_with_history() {
     let scenario = Scenario::new("row-1-closed");
     let org = scenario.org("row-1-closed");
     let sales = scenario.department(&org, "Sales");
@@ -520,7 +520,7 @@ fn matrix_row_1_department_reopens_closed_company_conversation_with_history() {
 }
 
 #[test]
-fn matrix_row_2_department_with_only_my_personal_creates_company_conversation() {
+fn active_contact_matrix_row_2_department_with_only_my_personal_creates_company_conversation() {
     let scenario = Scenario::new("row-2");
     let org = scenario.org("row-2");
     let support = scenario.department(&org, "Support");
@@ -583,7 +583,7 @@ fn matrix_row_2_department_with_only_my_personal_creates_company_conversation() 
 }
 
 #[test]
-fn matrix_row_3_department_with_only_another_personal_creates_company_without_trace() {
+fn active_contact_matrix_row_3_department_with_only_another_personal_creates_company_without_trace() {
     let scenario = Scenario::new("row-3");
     let org = scenario.org("row-3");
     let support = scenario.department(&org, "Support");
@@ -644,7 +644,7 @@ fn matrix_row_3_department_with_only_another_personal_creates_company_without_tr
 }
 
 #[test]
-fn matrix_row_4_personal_reopens_my_own_personal_conversation() {
+fn active_contact_matrix_row_4_personal_reopens_my_own_personal_conversation() {
     let scenario = Scenario::new("row-4");
     let org = scenario.org("row-4");
     let agent = scenario.agent(&org, "bot", None);
@@ -736,7 +736,7 @@ fn matrix_row_4_personal_reopens_my_own_personal_conversation() {
 }
 
 #[test]
-fn matrix_row_5_personal_with_only_another_personal_creates_my_personal_without_trace() {
+fn active_contact_matrix_row_5_personal_with_only_another_personal_creates_my_personal_without_trace() {
     let scenario = Scenario::new("row-5");
     let org = scenario.org("row-5");
     let agent = scenario.agent(&org, "bot", None);
@@ -806,7 +806,7 @@ fn matrix_row_5_personal_with_only_another_personal_creates_my_personal_without_
 }
 
 #[test]
-fn matrix_row_6_personal_with_company_conversation_offers_reopen_or_separate() {
+fn active_contact_matrix_row_6_personal_with_company_conversation_offers_reopen_or_separate() {
     let scenario = Scenario::new("row-6");
     let org = scenario.org("row-6");
     let support = scenario.department(&org, "Support");
@@ -922,7 +922,7 @@ fn matrix_row_6_personal_with_company_conversation_offers_reopen_or_separate() {
 }
 
 #[test]
-fn matrix_row_7_nothing_creates_department_conversation_assigned_and_unsent() {
+fn active_contact_matrix_row_7_nothing_creates_department_conversation_assigned_and_unsent() {
     let scenario = Scenario::new("row-7-department");
     let org = scenario.org("row-7-department");
     let support = scenario.department(&org, "Support");
@@ -988,7 +988,7 @@ fn matrix_row_7_nothing_creates_department_conversation_assigned_and_unsent() {
 }
 
 #[test]
-fn matrix_row_7_nothing_creates_personal_conversation() {
+fn active_contact_matrix_row_7_nothing_creates_personal_conversation() {
     let scenario = Scenario::new("row-7-personal");
     let org = scenario.org("row-7-personal");
     let agent = scenario.agent(&org, "bot", None);
@@ -1037,7 +1037,7 @@ fn matrix_row_7_nothing_creates_personal_conversation() {
 }
 
 #[test]
-fn my_whatsapp_creates_personal_conversation_without_company_contact() {
+fn active_contact_my_whatsapp_creates_personal_conversation_without_company_contact() {
     let scenario = Scenario::new("my-whatsapp");
     let org = scenario.org("my-whatsapp");
     let line = scenario.personal_line(&org, "user:ana");
@@ -1127,7 +1127,7 @@ fn my_whatsapp_creates_personal_conversation_without_company_contact() {
 }
 
 #[test]
-fn another_members_line_is_hidden_from_the_actor() {
+fn active_contact_another_members_line_is_hidden_from_the_actor() {
     let scenario = Scenario::new("other-line");
     let org = scenario.org("other-line");
     let line = scenario.personal_line(&org, "user:bruno");
@@ -1161,7 +1161,7 @@ fn another_members_line_is_hidden_from_the_actor() {
 }
 
 #[test]
-fn personal_contact_has_no_author_or_conversation_date_or_link() {
+fn active_contact_personal_contact_has_no_author_or_conversation_date_or_link() {
     let scenario = Scenario::new("personal-contact");
     let org = scenario.org("personal-contact");
     let agent = scenario.agent(&org, "bot", None);
@@ -1293,7 +1293,7 @@ fn personal_contact_has_no_author_or_conversation_date_or_link() {
 }
 
 #[test]
-fn twenty_parallel_opens_create_one_conversation() {
+fn active_contact_twenty_parallel_opens_create_one_conversation() {
     let scenario = Scenario::new("twenty-parallel");
     let org = scenario.org("twenty-parallel");
     let support = scenario.department(&org, "Support");
@@ -1368,7 +1368,7 @@ fn twenty_parallel_opens_create_one_conversation() {
 }
 
 #[test]
-fn received_message_during_creation_keeps_one_company_conversation() {
+fn active_contact_received_message_during_creation_keeps_one_company_conversation() {
     let scenario = Scenario::new("inbound-race");
     let org = scenario.org("inbound-race");
     let support = scenario.department(&org, "Support");
@@ -1443,7 +1443,7 @@ fn received_message_during_creation_keeps_one_company_conversation() {
 }
 
 #[test]
-fn stale_version_conflicts_without_writing() {
+fn active_contact_stale_version_conflicts_without_writing() {
     let scenario = Scenario::new("stale-version");
     let org = scenario.org("stale-version");
     let sales = scenario.department(&org, "Sales");
@@ -1545,7 +1545,7 @@ fn stale_version_conflicts_without_writing() {
 }
 
 #[test]
-fn failure_in_any_step_writes_nothing() {
+fn active_contact_failure_in_any_step_writes_nothing() {
     let scenario = Scenario::new("atomic-failure");
     let org = scenario.org("atomic-failure");
     let support = scenario.department(&org, "Support");
@@ -1616,7 +1616,7 @@ fn failure_in_any_step_writes_nothing() {
 }
 
 #[test]
-fn preview_selects_lines_following_the_contract() {
+fn active_contact_preview_selects_lines_following_the_contract() {
     let scenario = Scenario::new("selection");
     let org = scenario.org("selection");
     let support = scenario.department(&org, "Support");
@@ -1703,7 +1703,7 @@ fn preview_selects_lines_following_the_contract() {
 }
 
 #[test]
-fn preview_and_open_resolve_contact_and_channel_contact_targets() {
+fn active_contact_preview_and_open_resolve_contact_and_channel_contact_targets() {
     let scenario = Scenario::new("targets");
     let org = scenario.org("targets");
     let agent = scenario.agent(&org, "bot", None);
@@ -1807,7 +1807,7 @@ fn preview_and_open_resolve_contact_and_channel_contact_targets() {
 }
 
 #[test]
-fn assistant_is_optional_only_for_a_department_with_an_active_assistant() {
+fn active_contact_assistant_is_optional_only_for_a_department_with_an_active_assistant() {
     let scenario = Scenario::new("assistant");
     let org = scenario.org("assistant");
     let supported = scenario.department(&org, "Supported");
@@ -1908,7 +1908,7 @@ fn assistant_is_optional_only_for_a_department_with_an_active_assistant() {
 }
 
 #[test]
-fn old_contacts_flow_uses_company_ownership_and_creates_company_contact() {
+fn active_contact_old_contacts_flow_uses_company_ownership_and_creates_company_contact() {
     let scenario = Scenario::new("old-flow");
     let org = scenario.org("old-flow");
     let agent = scenario.agent(&org, "bot", None);

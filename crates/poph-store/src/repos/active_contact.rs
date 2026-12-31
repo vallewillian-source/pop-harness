@@ -1135,6 +1135,7 @@ fn existing_anchor_id(conn: &Connection, org: &str) -> TransitionOutcome<Option<
     .map_err(StoreError::from)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn select_open_target(
     conn: &Connection,
     org: &str,
