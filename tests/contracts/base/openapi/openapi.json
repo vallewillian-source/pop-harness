@@ -7016,7 +7016,7 @@
       "name": "AGPL-3.0-or-later"
     },
     "title": "POP Harness — API administrativa",
-    "version": "0.5.0"
+    "version": "0.5.1"
   },
   "openapi": "3.1.0",
   "paths": {

@@ -2,7 +2,7 @@
   "status": 200,
   "body": {
     "status": "ok",
-    "version": "0.5.0",
+    "version": "0.5.1",
     "uptime_seconds": 0,
     "databases": {
       "harness": 48,
