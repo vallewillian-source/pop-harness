@@ -402,10 +402,10 @@ fn open_conversation_is_reused_and_keeps_a_prior_reassignment() {
 }
 
 #[test]
-fn closed_member_conversation_reopens_to_the_current_owner_on_customer_message() {
-    let scenario = Scenario::new("customer-reopen");
+fn closed_personal_of_previous_owner_stays_closed_and_new_owner_gets_a_new_personal() {
+    let scenario = Scenario::new("customer-owner-change");
     let store = scenario.store();
-    let org = scenario.org("customer-reopen");
+    let org = scenario.org("customer-owner-change");
     let channel = scenario.member(&org, "user:alice");
     let anchor = channel.agent_id;
     let integration = id_of(&channel);
@@ -414,54 +414,54 @@ fn closed_member_conversation_reopens_to_the_current_owner_on_customer_message()
         .inbox()
         .receive_from_channel(org.id, entry(integration, peer, "MSG-1"))
         .expect("receives the first message");
-    let conversation = first.message.conversation_id;
-    scenario.close(org.id, conversation);
+    let previous = first.message.conversation_id;
     assert_eq!(
-        scenario.case(org.id, conversation).status,
-        RecordStatus::Closed
+        scenario
+            .conversation(org.id, previous)
+            .personal_owner_id
+            .as_deref(),
+        Some("user:alice")
     );
+    scenario.close(org.id, previous);
+    assert_eq!(scenario.case(org.id, previous).status, RecordStatus::Closed);
     let audits_before = reopen_audit_count(&scenario);
 
     scenario.set_owner(org.id, integration, "user:bob");
-    let reopened_at = scenario.advance();
+    let received_at = scenario.advance();
     let second = store
         .inbox()
         .receive_from_channel(org.id, entry(integration, peer, "MSG-2"))
-        .expect("reopens the conversation");
+        .expect("creates the new owner personal");
     assert_eq!(second.situation, Received::New);
-    assert_eq!(second.item.processed_at, Some(reopened_at));
-    assert_eq!(second.message.conversation_id, conversation);
+    assert_eq!(second.item.processed_at, Some(received_at));
+    let current = second.message.conversation_id;
+    assert_ne!(current, previous);
 
-    let reopened = scenario.conversation(org.id, conversation);
-    assert_eq!(reopened.status, ConversationStatus::Transferred);
-    assert_eq!(reopened.agent_id, anchor);
-    assert_eq!(reopened.target_department, None);
-    let assignment = scenario.assignment(org.id, conversation);
+    let previous_after = scenario.conversation(org.id, previous);
+    assert_eq!(previous_after.status, ConversationStatus::Closed);
+    assert_eq!(
+        previous_after.personal_owner_id.as_deref(),
+        Some("user:alice")
+    );
+    assert_eq!(scenario.case(org.id, previous).status, RecordStatus::Closed);
+    assert_eq!(store.messages().count_rows(org.id, previous).unwrap(), 1);
+
+    let created = scenario.conversation(org.id, current);
+    assert_eq!(created.status, ConversationStatus::Transferred);
+    assert_eq!(created.agent_id, anchor);
+    assert_eq!(created.personal_owner_id.as_deref(), Some("user:bob"));
+    assert_eq!(created.target_department, None);
+    let assignment = scenario.assignment(org.id, current);
     assert_eq!(assignment.assignee_id.as_deref(), Some("user:bob"));
-    assert_eq!(assignment.assigned_at, Some(reopened_at));
-    let case = scenario.case(org.id, conversation);
+    assert_eq!(assignment.assigned_at, Some(received_at));
+    let case = scenario.case(org.id, current);
     assert_eq!(case.status, RecordStatus::Open);
     assert_eq!(case.agent_id, anchor);
-    assert_eq!(reopen_audit_count(&scenario), audits_before + 1);
-    let audit = store
-        .audit()
-        .list(org.id, Page::with_limit(100))
-        .expect("lists the audit");
-    let reopen = audit
-        .iter()
-        .find(|entry| entry.action == "reopen")
-        .expect("reopen audit");
-    assert_eq!(reopen.actor_kind, "system");
-    assert_eq!(reopen.actor_id.as_deref(), Some("auto_reopen"));
-    let detail: Value = serde_json::from_str(&reopen.detail_json).expect("audit detail");
-    assert_eq!(detail["trigger"], "customer");
-    assert_eq!(scenario.turns_of(org.id, conversation), 0);
+    assert_eq!(reopen_audit_count(&scenario), audits_before);
+    assert_eq!(scenario.turns_of(org.id, current), 0);
     assert_eq!(scenario.count("SELECT COUNT(*) FROM outbox"), 0);
     assert_eq!(store.inbox().count_pending(org.id).unwrap(), 0);
-    assert_eq!(
-        store.messages().count_rows(org.id, conversation).unwrap(),
-        2
-    );
+    assert_eq!(store.messages().count_rows(org.id, current).unwrap(), 1);
 }
 
 #[test]
@@ -589,19 +589,20 @@ fn owner_offboarded_before_inbound_lands_unassigned_and_succeeds() {
 }
 
 #[test]
-fn released_owner_reopens_closed_conversation_as_unassigned() {
+fn offboarded_owner_personal_stays_closed_and_customer_message_creates_company_conversation() {
     let scenario = Scenario::new("released-reopen");
     let store = scenario.store();
     let org = scenario.org("released-reopen");
     let channel = scenario.member(&org, "user:alice");
+    let anchor = channel.agent_id;
     let integration = id_of(&channel);
     let peer = "5511999990107";
     let first = store
         .inbox()
         .receive_from_channel(org.id, entry(integration, peer, "MSG-1"))
         .expect("receives the first message");
-    let conversation = first.message.conversation_id;
-    scenario.close(org.id, conversation);
+    let previous = first.message.conversation_id;
+    scenario.close(org.id, previous);
     scenario
         .store()
         .actor_offboarding()
@@ -612,24 +613,33 @@ fn released_owner_reopens_closed_conversation_as_unassigned() {
     let second = store
         .inbox()
         .receive_from_channel(org.id, entry(integration, peer, "MSG-2"))
-        .expect("reopens the conversation");
-    assert_eq!(second.message.conversation_id, conversation);
-    let reopened = scenario.conversation(org.id, conversation);
+        .expect("creates the company conversation");
+    let current = second.message.conversation_id;
+    assert_ne!(current, previous);
+    let previous_after = scenario.conversation(org.id, previous);
+    assert_eq!(previous_after.status, ConversationStatus::Closed);
+    assert_eq!(
+        previous_after.personal_owner_id.as_deref(),
+        Some("user:alice")
+    );
+    let reopened = scenario.conversation(org.id, current);
     assert_eq!(reopened.status, ConversationStatus::Transferred);
+    assert_eq!(reopened.agent_id, anchor);
+    assert_eq!(reopened.personal_owner_id, None);
     assert_eq!(reopened.target_department, None);
-    let assignment = scenario.assignment(org.id, conversation);
+    let assignment = scenario.assignment(org.id, current);
     assert_eq!(assignment.assignee_id, None);
     assert_eq!(assignment.assigned_at, None);
-    assert_eq!(scenario.turns_of(org.id, conversation), 0);
+    assert_eq!(scenario.turns_of(org.id, current), 0);
 
-    let closed = scenario.close(org.id, conversation);
+    let closed = scenario.close(org.id, current);
     let manual = store
         .conversations()
-        .reopen_audited(org.id, conversation, closed.version, "token".to_owned())
+        .reopen_audited(org.id, current, closed.version, "token".to_owned())
         .expect("manual reopen still succeeds");
     assert_eq!(manual.status, ConversationStatus::Transferred);
-    assert_eq!(scenario.assignment(org.id, conversation).assignee_id, None);
-    assert_eq!(scenario.turns_of(org.id, conversation), 0);
+    assert_eq!(scenario.assignment(org.id, current).assignee_id, None);
+    assert_eq!(scenario.turns_of(org.id, current), 0);
 }
 
 #[test]

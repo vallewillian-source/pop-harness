@@ -487,7 +487,7 @@ async fn webhook_text_reply_is_stored_with_received_summary_and_duplicate_does_n
     assert_eq!(stored.author_id.as_deref(), Some(PHONE));
     assert_eq!(stored.author_name.as_deref(), Some("Fixture Customer"));
     assert_eq!(stored.kind, "text");
-    assert_eq!(stored.text, "Is Tuesday morning fine for the visit?");
+    assert_eq!(stored.text, "");
     assert_eq!(stored.delivery, None);
     assert_eq!(h.count("SELECT COUNT(*) FROM conversations"), 1);
     assert_eq!(h.count("SELECT COUNT(*) FROM messages"), 1);
@@ -555,7 +555,7 @@ async fn webhook_reply_before_original_links_late_and_publishes_once() {
         .expect("pending reply row");
     assert_eq!(pending.quoted_message_id, None);
     assert_eq!(pending.scope, "conversation");
-    assert_eq!(pending.text, "Early snippet");
+    assert_eq!(pending.text, "");
     assert_eq!(
         pending.quoted_external_id.as_deref(),
         Some("EXT-RPL-LATE-1")
@@ -605,6 +605,55 @@ async fn webhook_reply_before_original_links_late_and_publishes_once() {
 #[tokio::test(flavor = "multi_thread")]
 async fn webhook_reply_with_other_remote_jid_is_elsewhere() {
     let h = Harness::build("elsewhere", Vec::new()).await;
+    let other_conversation = h
+        .store
+        .conversations()
+        .create(
+            h.org,
+            NewConversation {
+                agent_id: h.agent,
+                integration_id: Some(h.integration),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some(OTHER_PHONE.to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("creates the other number conversation");
+    let other_message = h
+        .store
+        .messages()
+        .write(
+            h.org,
+            NewMessage {
+                conversation_id: other_conversation.id,
+                direction: Direction::Outbound,
+                role: Role::Assistant,
+                origin: Origin::Agent,
+                author_name: None,
+                text: "Other number message".to_owned(),
+                attachments_json: "[]".to_owned(),
+                external_id: None,
+                turn_id: None,
+            },
+        )
+        .expect("writes the other number message");
+    h.connection()
+        .execute(
+            "INSERT INTO message_channel_refs
+                (org_id, integration_id, chat_key, external_id, conversation_id, message_id,
+                 from_me, part_seq, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, 0, ?7)",
+            rusqlite::params![
+                h.org.to_string(),
+                h.integration.to_string(),
+                OTHER_PHONE,
+                "EXT-RPL-ELSEWHERE-1",
+                other_conversation.id.to_string(),
+                other_message.id.to_string(),
+                TS_SECS,
+            ],
+        )
+        .expect("registers the other number reference");
     let quote = json!({
         "stanzaId": "EXT-RPL-ELSEWHERE-1",
         "participant": JID,
@@ -632,10 +681,22 @@ async fn webhook_reply_with_other_remote_jid_is_elsewhere() {
     );
     assert_eq!(stored.author_kind, "contact");
     assert_eq!(stored.text, "Status snippet");
+    assert_ne!(
+        stored.conversation_id,
+        other_conversation.id.to_string(),
+        "the event from A must not land in the conversation of number B"
+    );
+    assert_eq!(
+        h.store
+            .messages()
+            .count_rows(h.org, other_conversation.id)
+            .expect("counts other number messages"),
+        1
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn webhook_reply_in_another_conversation_of_same_contact_is_chat_scope() {
+async fn webhook_reply_quoting_old_conversation_reopens_its_owner_and_links_local_text() {
     let h = Harness::build("chat-scope", Vec::new()).await;
     let original = h
         .deliver(text_event(
@@ -683,19 +744,51 @@ async fn webhook_reply_in_another_conversation_of_same_contact_is_chat_scope() {
         ))
         .await;
     assert_eq!(received["situation"], "new", "{received}");
-    let stored = h
-        .stored_reply("MSG-RPL-CHAT-1")
-        .expect("chat scope reply row");
-    assert_eq!(stored.conversation_id, current.id.to_string());
-    assert_eq!(stored.scope, "chat");
-    assert_eq!(stored.quoted_message_id, None);
+    let reopened = h
+        .store
+        .conversations()
+        .get(h.org, old_conversation.id)
+        .expect("reads the reopened conversation");
+    assert_eq!(reopened.status, ConversationStatus::Open);
+    let current_after = h
+        .store
+        .conversations()
+        .get(h.org, current.id)
+        .expect("reads the displaced conversation");
+    assert_eq!(current_after.status, ConversationStatus::Closed);
+    let active_company: i64 = h
+        .connection()
+        .query_row(
+            "SELECT COUNT(*) FROM conversations
+              WHERE org_id = ?1 AND integration_id = ?2 AND external_peer = ?3
+                AND personal_owner_id IS NULL AND status IN ('open', 'transferred')",
+            rusqlite::params![h.org.to_string(), h.integration.to_string(), PHONE,],
+            |row| row.get(0),
+        )
+        .expect("counts active company conversations");
+    assert_eq!(active_company, 1);
+    assert_eq!(
+        h.store
+            .messages()
+            .count_rows(h.org, current.id)
+            .expect("counts current messages"),
+        0
+    );
+    let old_message_id = h.message_id("MSG-RPL-OLD-CONV-1");
+    let stored = h.stored_reply("MSG-RPL-CHAT-1").expect("linked reply row");
+    assert_eq!(stored.conversation_id, old_conversation.id.to_string());
+    assert_eq!(stored.scope, "conversation");
+    assert_eq!(
+        stored.quoted_message_id.as_deref(),
+        Some(old_message_id.as_str())
+    );
     assert_eq!(stored.chat_key.as_deref(), Some(PHONE));
     assert_eq!(
         stored.quoted_external_id.as_deref(),
         Some("MSG-RPL-OLD-CONV-1")
     );
     assert_eq!(stored.author_kind, "contact");
-    assert_eq!(stored.text, "Forged snippet");
+    assert_eq!(stored.text, "Earlier conversation message");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -771,7 +864,7 @@ async fn webhook_reply_on_no_assistant_channel_is_stored() {
     );
     assert_eq!(stored.scope, "conversation");
     assert_eq!(stored.author_kind, "contact");
-    assert_eq!(stored.text, "No assistant quoted text");
+    assert_eq!(stored.text, "");
     let conversation = h
         .store
         .conversations()
@@ -810,7 +903,7 @@ async fn webhook_reply_on_personal_line_is_stored() {
     );
     assert_eq!(stored.scope, "conversation");
     assert_eq!(stored.author_kind, "contact");
-    assert_eq!(stored.text, "Personal line quoted text");
+    assert_eq!(stored.text, "");
     let conversation_id: ConversationId = stored.conversation_id.parse().expect("conversation id");
     assert_eq!(
         h.count("SELECT COUNT(*) FROM turns"),
@@ -860,7 +953,7 @@ async fn webhook_group_reply_uses_participant_author() {
     assert_eq!(stored.author_id.as_deref(), Some("5511999990002"));
     assert_eq!(stored.author_name, None);
     assert_eq!(stored.kind, "text");
-    assert_eq!(stored.text, "Group original");
+    assert_eq!(stored.text, "");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -891,16 +984,11 @@ async fn webhook_image_reply_stores_fields_and_thumbnail() {
     assert_eq!(received["situation"], "new", "{received}");
     let stored = h.stored_reply("MSG-RPL-IMAGE-1").expect("image reply row");
     assert_eq!(stored.kind, "image");
-    assert_eq!(stored.text, "This is the gate");
+    assert_eq!(stored.text, "");
     assert_eq!(stored.file_name.as_deref(), Some("gate.jpg"));
     assert_eq!(stored.mime.as_deref(), Some("image/jpeg"));
-    assert_eq!(stored.thumb_mime.as_deref(), Some("image/jpeg"));
-    assert!(
-        stored
-            .thumb_data
-            .as_deref()
-            .is_some_and(|data| !data.is_empty())
-    );
+    assert_eq!(stored.thumb_mime, None);
+    assert_eq!(stored.thumb_data, None);
     assert!(!stored.protected);
 }
 
@@ -965,7 +1053,7 @@ async fn webhook_invalid_reply_still_records_message_and_triggers_ai() {
     let stored = h
         .stored_reply("MSG-RPL-VALID-1")
         .expect("reply stored after the failure is gone");
-    assert_eq!(stored.text, "Later quoted text");
+    assert_eq!(stored.text, "");
     assert_eq!(h.count("SELECT COUNT(*) FROM message_replies"), 1);
 }
 
@@ -1019,7 +1107,7 @@ async fn plugin_inbound_event_with_reply_stores_citation() {
     assert_eq!(stored.author_id.as_deref(), Some("5511999990777"));
     assert_eq!(stored.author_name.as_deref(), Some("Plugin Contact"));
     assert_eq!(stored.kind, "text");
-    assert_eq!(stored.text, "Quoted through the plugin");
+    assert_eq!(stored.text, "");
     assert_eq!(
         stored.quoted_external_id.as_deref(),
         Some("EXT-RPL-PLUGIN-1")
@@ -1051,7 +1139,7 @@ async fn webhook_device_reply_is_stored_and_duplicate_does_not_duplicate_citatio
     );
     assert_eq!(stored.author_kind, "contact");
     assert_eq!(stored.kind, "text");
-    assert_eq!(stored.text, "Quoted customer text");
+    assert_eq!(stored.text, "");
     assert_eq!(h.count("SELECT COUNT(*) FROM messages"), 1);
     assert_eq!(h.count("SELECT COUNT(*) FROM message_replies"), 1);
 

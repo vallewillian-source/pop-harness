@@ -1104,6 +1104,10 @@ fn i6_other_conversation_of_the_same_contact_is_chat_scope_including_late_link()
         .expect("pending reply exists");
     assert_eq!(pending.scope, ReplyScope::Conversation);
     assert_eq!(pending.quoted_message_id, None);
+    assert_eq!(pending.summary.text, "");
+    let before_link = load_reply(store, ready.org, late_reply_chat.id, late_reply_message.id);
+    assert_eq!(before_link.summary.text, "");
+    assert_eq!(before_link.summary.thumbnail, None);
     store
         .replies()
         .link_pending(
@@ -1118,7 +1122,7 @@ fn i6_other_conversation_of_the_same_contact_is_chat_scope_including_late_link()
     let after = load_reply(store, ready.org, late_reply_chat.id, late_reply_message.id);
     assert_eq!(after.scope, ReplyScope::Chat);
     assert_eq!(after.quoted_message_id, None);
-    assert_eq!(after.summary.text, "late received snippet");
+    assert_eq!(after.summary.text, "");
 }
 
 #[test]
@@ -1748,6 +1752,8 @@ fn i13_limits_truncate_text_and_discard_invalid_thumbnails() {
     let store = scenario.store();
     let ready = prepare(store, "i13");
     let chat = conversation(store, &ready, PEER);
+    let source_chat = conversation(store, &ready, PEER);
+    let source_message = message(store, ready.org, source_chat.id, "limits source");
 
     let long_text = "😀好".repeat(400);
     let long_message = message(store, ready.org, chat.id, "long text message");
@@ -1759,6 +1765,19 @@ fn i13_limits_truncate_text_and_discard_invalid_thumbnails() {
             bytes
         }),
     };
+    insert_ref(
+        store,
+        ready.org,
+        ready.integration,
+        PEER,
+        "EXT-LONG",
+        source_chat.id,
+        source_message.id,
+        None,
+        true,
+        None,
+        1_000,
+    );
     let stored = store
         .replies()
         .insert_inbound(
@@ -1780,6 +1799,19 @@ fn i13_limits_truncate_text_and_discard_invalid_thumbnails() {
         mime: "image/jpeg".to_owned(),
         data: encode(b"GIF89a-not-allowed"),
     };
+    insert_ref(
+        store,
+        ready.org,
+        ready.integration,
+        PEER,
+        "EXT-BAD-THUMB",
+        source_chat.id,
+        source_message.id,
+        None,
+        true,
+        None,
+        1_000,
+    );
     let bad_stored = store
         .replies()
         .insert_inbound(
@@ -1801,6 +1833,19 @@ fn i13_limits_truncate_text_and_discard_invalid_thumbnails() {
 
     let good_thumb_bytes = png_bytes(64);
     let good_thumb_message = message(store, ready.org, chat.id, "good thumb message");
+    insert_ref(
+        store,
+        ready.org,
+        ready.integration,
+        PEER,
+        "EXT-GOOD-THUMB",
+        source_chat.id,
+        source_message.id,
+        None,
+        true,
+        None,
+        1_000,
+    );
     let good_stored = store
         .replies()
         .insert_inbound(
@@ -2043,6 +2088,8 @@ fn load_for_messages_limits_thumbnails_to_one_mebibyte_from_newest_to_oldest() {
     let store = scenario.store();
     let ready = prepare(store, "page-thumbnails");
     let chat = conversation(store, &ready, PEER);
+    let source_chat = conversation(store, &ready, PEER);
+    let source_message = message(store, ready.org, source_chat.id, "source target");
     let thumbnail = jpeg_thumbnail(LIMIT_REPLY_THUMBNAIL_BYTES);
     let encoded_size = thumbnail.data.len();
     let fitting = LIMIT_REPLY_PAGE_THUMBNAIL_BYTES / encoded_size;
@@ -2050,6 +2097,20 @@ fn load_for_messages_limits_thumbnails_to_one_mebibyte_from_newest_to_oldest() {
     let mut ids = Vec::with_capacity(total_messages);
     for index in 0..total_messages {
         scenario.set_now(100_000 + index as i64);
+        let external = format!("EXT-PAGE-{index}");
+        insert_ref(
+            store,
+            ready.org,
+            ready.integration,
+            PEER,
+            &external,
+            source_chat.id,
+            source_message.id,
+            None,
+            true,
+            None,
+            100_000 + index as i64,
+        );
         let message_id = message(store, ready.org, chat.id, "reply message").id;
         store
             .replies()
@@ -2058,7 +2119,7 @@ fn load_for_messages_limits_thumbnails_to_one_mebibyte_from_newest_to_oldest() {
                 chat.id,
                 message_id,
                 inbound(
-                    &format!("EXT-PAGE-{index}"),
+                    &external,
                     "quoted text",
                     ReplyKind::Image,
                     Some(thumbnail.clone()),
@@ -2558,10 +2619,9 @@ fn i5_linked_summary_applies_local_effective_kind_protection_and_preview_rules()
             "late protection {}",
             case.suffix
         );
-        assert_eq!(
-            linked.summary.thumbnail.is_some(),
-            case.thumbnail,
-            "late thumbnail {}",
+        assert!(
+            linked.summary.thumbnail.is_none(),
+            "late thumbnail withheld {}",
             case.suffix
         );
         assert_eq!(linked.quoted_message_id, Some(late_original.id));
@@ -3413,4 +3473,169 @@ fn round3_backup_moved_message_without_reply_row_rolls_back_and_old_backup_impor
         count(legacy.store(), "SELECT count(*) FROM messages", &[]),
         2
     );
+}
+
+#[test]
+fn i15_personal_quote_in_another_conversation_omits_text_including_late_link() {
+    let scenario = Scenario::new("i15", 1_000);
+    let store = scenario.store();
+    let ready = prepare(store, "i15");
+    let personal_chat = conversation(store, &ready, PEER);
+    connection(store)
+        .execute(
+            "UPDATE conversations SET personal_owner_id = 'user:ana'
+              WHERE org_id = ?1 AND id = ?2",
+            params![ready.org.to_string(), personal_chat.id.to_string()],
+        )
+        .expect("marks the conversation as personal");
+    let company_chat = conversation(store, &ready, PEER);
+    let original = message(store, ready.org, personal_chat.id, "personal secret");
+    insert_ref(
+        store,
+        ready.org,
+        ready.integration,
+        PEER,
+        "EXT-PERSONAL-LINKED",
+        personal_chat.id,
+        original.id,
+        None,
+        true,
+        None,
+        1_000,
+    );
+    let same_chat_message = message(store, ready.org, personal_chat.id, "reply in personal");
+    let same_chat = store
+        .replies()
+        .insert_inbound(
+            ready.org,
+            personal_chat.id,
+            same_chat_message.id,
+            inbound("EXT-PERSONAL-LINKED", "wire snippet", ReplyKind::Text, None),
+        )
+        .expect("inserts the same conversation reply")
+        .expect("same conversation reply exists");
+    assert_eq!(same_chat.summary.text, "personal secret");
+    assert_eq!(same_chat.scope, ReplyScope::Conversation);
+
+    let reply_message = message(store, ready.org, company_chat.id, "reply in company");
+    let stored = store
+        .replies()
+        .insert_inbound(
+            ready.org,
+            company_chat.id,
+            reply_message.id,
+            inbound(
+                "EXT-PERSONAL-LINKED",
+                "wire snippet from personal",
+                ReplyKind::Text,
+                None,
+            ),
+        )
+        .expect("inserts the cross conversation reply")
+        .expect("cross conversation reply exists");
+    assert_eq!(stored.scope, ReplyScope::Chat);
+    assert_eq!(stored.quoted_message_id, None);
+    assert_eq!(stored.summary.text, "");
+
+    let late_original = message(store, ready.org, personal_chat.id, "late personal secret");
+    let late_reply_message = message(store, ready.org, company_chat.id, "late reply");
+    let pending = store
+        .replies()
+        .insert_inbound(
+            ready.org,
+            company_chat.id,
+            late_reply_message.id,
+            inbound(
+                "EXT-PERSONAL-LATE",
+                "late wire snippet",
+                ReplyKind::Text,
+                Some(jpeg_thumbnail(64)),
+            ),
+        )
+        .expect("inserts the pending reply")
+        .expect("pending reply exists");
+    assert_eq!(pending.summary.text, "");
+    assert_eq!(pending.summary.thumbnail, None);
+    let before_link = load_reply(store, ready.org, company_chat.id, late_reply_message.id);
+    assert_eq!(before_link.summary.text, "");
+    assert_eq!(before_link.summary.thumbnail, None);
+    store
+        .replies()
+        .link_pending(
+            ready.org,
+            ready.integration,
+            PEER,
+            "EXT-PERSONAL-LATE",
+            personal_chat.id,
+            late_original.id,
+        )
+        .expect("links the pending reply");
+    let after = load_reply(store, ready.org, company_chat.id, late_reply_message.id);
+    assert_eq!(after.scope, ReplyScope::Chat);
+    assert_eq!(after.quoted_message_id, None);
+    assert_eq!(after.summary.text, "");
+    assert_eq!(after.summary.thumbnail, None);
+}
+
+#[test]
+fn i16_elsewhere_reply_clears_preview_when_target_turns_personal() {
+    let scenario = Scenario::new("i16", 1_000);
+    let store = scenario.store();
+    let ready = prepare(store, "i16");
+    let company_chat = conversation(store, &ready, PEER);
+    let other_chat = conversation(store, &ready, OTHER_PEER);
+    connection(store)
+        .execute(
+            "UPDATE conversations SET personal_owner_id = 'user:ana'
+              WHERE org_id = ?1 AND id = ?2",
+            params![ready.org.to_string(), other_chat.id.to_string()],
+        )
+        .expect("marks the other chat as personal");
+    let reply_message = message(store, ready.org, company_chat.id, "reply elsewhere");
+    let mut received = inbound(
+        "EXT-ELSEWHERE-PERSONAL",
+        "other chat snippet",
+        ReplyKind::Text,
+        Some(jpeg_thumbnail(64)),
+    );
+    received.peer = Some(OTHER_PEER.to_owned());
+    let stored = store
+        .replies()
+        .insert_inbound(ready.org, company_chat.id, reply_message.id, received)
+        .expect("inserts elsewhere reply")
+        .expect("elsewhere reply exists");
+    assert_eq!(stored.scope, ReplyScope::Elsewhere);
+    assert_eq!(stored.summary.text, "other chat snippet");
+    assert!(stored.summary.thumbnail.is_some());
+
+    let original = message(store, ready.org, other_chat.id, "personal original");
+    insert_ref(
+        store,
+        ready.org,
+        ready.integration,
+        OTHER_PEER,
+        "EXT-ELSEWHERE-PERSONAL",
+        other_chat.id,
+        original.id,
+        None,
+        false,
+        None,
+        1_000,
+    );
+    store
+        .replies()
+        .link_pending(
+            ready.org,
+            ready.integration,
+            OTHER_PEER,
+            "EXT-ELSEWHERE-PERSONAL",
+            other_chat.id,
+            original.id,
+        )
+        .expect("runs elsewhere cleanup");
+    let after = load_reply(store, ready.org, company_chat.id, reply_message.id);
+    assert_eq!(after.scope, ReplyScope::Elsewhere);
+    assert_eq!(after.quoted_message_id, None);
+    assert_eq!(after.summary.text, "");
+    assert_eq!(after.summary.thumbnail, None);
 }

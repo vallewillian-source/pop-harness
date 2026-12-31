@@ -20,6 +20,7 @@ mod categories;
 mod contact_admin;
 mod contact_read;
 mod contacts;
+mod conversation_route;
 mod conversation_start;
 mod conversations;
 mod department_invites;
