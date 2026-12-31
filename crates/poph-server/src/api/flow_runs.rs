@@ -281,7 +281,7 @@ pub async fn list(
         })?),
     };
     let visibility = visibility_of(&state, org, &identity)?;
-    let restriction = visibility.restriction();
+    let scope = visibility.viewer_scope();
     let runs = state.store.executions().list_by_flow_visible(
         org,
         flow,
@@ -290,7 +290,7 @@ pub async fn list(
             after: after.map(|id| id.as_uuid()),
             limit,
         },
-        restriction.as_ref(),
+        Some(&scope),
     )?;
     let next_cursor = next_cursor(&runs, limit, |run| run.execution.id.to_string());
     let items: Vec<RunSummaryJson> = runs

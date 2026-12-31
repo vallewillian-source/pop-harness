@@ -160,6 +160,13 @@ pub struct ConversationVisibility {
     pub departments: Vec<DepartmentId>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ViewerScope {
+    pub actor_id: String,
+    pub person: Option<String>,
+    pub departments: Option<Vec<DepartmentId>>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MemberLineAccess {
     NotMemberLine,
@@ -218,10 +225,44 @@ pub(crate) fn personal_visibility_sql(
     format!(
         "(CASE
             WHEN {conversation}.personal_owner_id IS NOT NULL
-                THEN ({conversation}.personal_owner_id = {person})
+                THEN COALESCE({conversation}.personal_owner_id = {person}, 0)
             ELSE ({role_visible})
         END)"
     )
+}
+
+pub(crate) fn scoped_visibility_sql(
+    conversation: &str,
+    scope: Option<&ViewerScope>,
+    values: &mut Vec<rusqlite::types::Value>,
+) -> String {
+    let Some(scope) = scope else {
+        return "1".to_owned();
+    };
+    let role = match &scope.departments {
+        None => "1".to_owned(),
+        Some(departments) => {
+            values.push(rusqlite::types::Value::Text(scope.actor_id.clone()));
+            let actor = format!("?{}", values.len());
+            let departments_sql = if departments.is_empty() {
+                None
+            } else {
+                let mut marks = Vec::with_capacity(departments.len());
+                for department in departments {
+                    values.push(rusqlite::types::Value::Text(department.to_string()));
+                    marks.push(format!("?{}", values.len()));
+                }
+                Some(marks.join(", "))
+            };
+            operator_visibility_sql(conversation, &actor, departments_sql.as_deref())
+        }
+    };
+    values.push(match &scope.person {
+        Some(person) => rusqlite::types::Value::Text(person.clone()),
+        None => rusqlite::types::Value::Null,
+    });
+    let person = format!("?{}", values.len());
+    personal_visibility_sql(conversation, &person, &role)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

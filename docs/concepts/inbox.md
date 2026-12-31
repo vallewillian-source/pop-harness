@@ -56,13 +56,24 @@ department, does not see it anywhere. Channels without an owner keep the rules a
 | Manager, admin or org token | visible | `200` | visible | existing target rules |
 
 The same rule gates the `all` and `mine` counters, the department counters, the operation snapshot, the single
-read (`404` outside it), attachments, files, reactions, avatars and the SSE feed. It also gates every
+read (`404` outside it), attachments, files, media, reactions, avatars, replies and the SSE feed. It also gates every
 conversation mutation (`transfer`, `close`, `reopen`, `assign`, `read`, `takeover`, `handback` and the human
-message) and the Cases linked to conversations: a second operator gets `404` before any state change, response,
-conversation load, event or audit row, and the Case list filters those private Cases before pagination. A
-standalone Case (no linked conversation) stays visible. For channels without a member owner, Cases whose
-conversation was transferred to a department remain visible to its department members and to its assignee as the
-existing department rule says; a member-line conversation stays private to its channel owner and current assignee.
+message) and the Cases and flow executions linked to conversations: a second operator gets `404` before any state
+change, response, conversation load, event or audit row, and the Case and flow-run lists filter those private
+Cases before pagination. A standalone Case (no linked conversation) stays visible. For channels without a member
+owner, Cases whose conversation was transferred to a department remain visible to its department members and to its
+assignee as the existing department rule says; a member-line conversation stays private to its channel owner and
+current assignee.
+
+**Personal conversations come before the role rule.** A conversation whose `personal_owner_id` is set is visible
+only to the person that owns it, identified by the external identity without platform scope; manager, admin, org
+token and platform identities do not see it, and a conversation without `personal_owner_id` stays a company
+conversation under the rules above. The rule is applied inside each query before pagination and before the role
+check in the conversation list, search, counters, single read, messages, attachments, files, media, reactions,
+avatars, replies, contact detail recent conversations (up to five visible conversations), the Case list, the
+flow-run list and the SSE and Web Push targets. Another person sees neither the conversation nor its Case, flow
+run, attachment, file, avatar or reaction and receives `404` with the exact address in hand. A flow execution of a
+Case without a conversation stays visible.
 
 `transfer` is the exception to the department visibility of a mutation: any identity with write authority moves
 a company conversation (`personal_owner_id` null) outside a member-owned channel to any department of the
