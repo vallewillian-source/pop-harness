@@ -1446,15 +1446,16 @@ pub(crate) fn ensure_active_contact(
     if channel.owner_actor_id.is_some() {
         return Ok(None);
     }
-    let key = external_key.trim();
-    let phone = phone.and_then(normalize_phone);
-    if key.is_empty() && phone.is_none() {
+    let Some(phone) = phone.and_then(normalize_phone) else {
         return Ok(None);
-    }
-    let identity = match phone.as_deref() {
-        Some(digits) => format!("phone:{digits}"),
-        None => format!("channel:{integration}:{key}"),
     };
+    let trimmed_key = external_key.trim();
+    let key = if trimmed_key.is_empty() {
+        phone.as_str()
+    } else {
+        trimmed_key
+    };
+    let identity = format!("phone:{phone}");
     let existing: Option<(String, Option<String>)> = conn
         .query_row(
             "SELECT id, phone FROM org_contacts WHERE org_id = ?1 AND identity = ?2",
@@ -1466,14 +1467,12 @@ pub(crate) fn ensure_active_contact(
     let mut changed = false;
     let contact_id = match existing {
         Some((id, stored_phone)) => {
-            if let Some(digits) = phone.as_deref()
-                && stored_phone.as_deref() != Some(digits)
-            {
+            if stored_phone.as_deref() != Some(phone.as_str()) {
                 conn.execute(
                     "UPDATE org_contacts
                         SET phone = ?3, updated_at = MAX(updated_at, ?4)
                       WHERE org_id = ?1 AND id = ?2",
-                    rusqlite::params![org, id, digits, now],
+                    rusqlite::params![org, id, phone, now],
                 )
                 .map_err(|error| StoreError::from_write("org_contacts", error))?;
                 changed = true;
@@ -1482,11 +1481,7 @@ pub(crate) fn ensure_active_contact(
         }
         None => {
             let id = uuid::Uuid::now_v7().to_string();
-            let name = phone
-                .as_deref()
-                .map(contact_names::format_phone)
-                .or_else(|| (!key.is_empty()).then(|| key.to_owned()))
-                .unwrap_or_else(|| "contact".to_owned());
+            let name = contact_names::format_phone(&phone);
             let sort_key = sort_key_for(&name);
             let letter = letter_for(&sort_key);
             conn.execute(
