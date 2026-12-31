@@ -2782,7 +2782,7 @@ checksum = "60f6ce597ecdcc9a098e7fddacb1065093a3d66446fa16c675e7e71d1b5c28e6"
 
 [[package]]
 name = "poph"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "argon2",
  "async-trait",
@@ -2819,7 +2819,7 @@ dependencies = [
 
 [[package]]
 name = "poph-agent"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "futures",
  "moka",
@@ -2842,7 +2842,7 @@ dependencies = [
 
 [[package]]
 name = "poph-core"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "futures",
  "poph-types",
@@ -2858,7 +2858,7 @@ dependencies = [
 
 [[package]]
 name = "poph-evolution"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -2878,7 +2878,7 @@ dependencies = [
 
 [[package]]
 name = "poph-files"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "calamine",
  "image",
@@ -2902,7 +2902,7 @@ dependencies = [
 
 [[package]]
 name = "poph-flows"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "blake3",
  "poph-types",
@@ -2914,7 +2914,7 @@ dependencies = [
 
 [[package]]
 name = "poph-jev"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "futures",
  "poph-types",
@@ -2929,7 +2929,7 @@ dependencies = [
 
 [[package]]
 name = "poph-matrix"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "axum",
  "futures",
@@ -2946,7 +2946,7 @@ dependencies = [
 
 [[package]]
 name = "poph-mcp"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "async-trait",
  "axum",
@@ -2967,7 +2967,7 @@ dependencies = [
 
 [[package]]
 name = "poph-media"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "futures",
  "jiff",
@@ -2984,7 +2984,7 @@ dependencies = [
 
 [[package]]
 name = "poph-plugin-eco"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "poph-agent",
  "poph-plugins",
@@ -2996,7 +2996,7 @@ dependencies = [
 
 [[package]]
 name = "poph-plugins"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "poph-types",
  "serde",
@@ -3009,7 +3009,7 @@ dependencies = [
 
 [[package]]
 name = "poph-rag"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "ort",
  "poph-types",
@@ -3026,7 +3026,7 @@ dependencies = [
 
 [[package]]
 name = "poph-retention"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "poph-store",
  "poph-types",
@@ -3039,7 +3039,7 @@ dependencies = [
 
 [[package]]
 name = "poph-server"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "argon2",
  "async-trait",
@@ -3083,7 +3083,7 @@ dependencies = [
 
 [[package]]
 name = "poph-store"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "poph-files",
  "poph-retention",
@@ -3099,7 +3099,7 @@ dependencies = [
 
 [[package]]
 name = "poph-types"
-version = "0.5.0"
+version = "0.5.1"
 dependencies = [
  "regex",
  "serde",

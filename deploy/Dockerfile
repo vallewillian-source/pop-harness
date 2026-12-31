@@ -38,7 +38,7 @@ RUN /out/poph model install \
     && test -f /opt/poph/models/tokenizer.json
 
 FROM ${RUNTIME_IMAGE}
-ARG VERSION=0.5.0
+ARG VERSION=0.5.1
 ARG REVISION=unknown
 LABEL org.opencontainers.image.title="POP Harness" \
       org.opencontainers.image.description="POP Harness: multi-tenant agent engine" \
