@@ -66,6 +66,7 @@ pub(crate) enum ReopenOutcome {
 }
 
 pub const REASON_CLOSING_ADMIN: &str = "closed by the administrator";
+pub const REASON_CLOSING_SUPERSEDED: &str = "superseded by the routed conversation";
 
 pub const REASON_CLOSING_SITUATION: &str = "conversation closed by a status change";
 
@@ -2116,6 +2117,9 @@ pub(crate) enum CloseSource<'a> {
         inactivity_minutes: u32,
         last_customer_at: i64,
     },
+    Superseded {
+        preferred: &'a str,
+    },
 }
 
 struct ReopenRow {
@@ -2699,6 +2703,28 @@ pub(crate) fn close_conversation_conn(
                 super::auto_close::REASON_CLOSING_INACTIVITY.to_owned(),
                 "system",
                 "auto_close".to_owned(),
+                detail,
+                None,
+            )
+        }
+        CloseSource::Superseded { preferred } => {
+            let changed = conn.execute(
+                "UPDATE conversations SET status = 'closed', version = version + 1, updated_at = ?3 WHERE org_id = ?1 AND id = ?2 AND status IN ('open', 'transferred')",
+                params![org, id, now],
+            )?;
+            if changed == 0 {
+                return Ok(false);
+            }
+            let detail = serde_json::json!({
+                "reason": "superseded",
+                "preferred_conversation_id": preferred,
+            })
+            .to_string();
+            (
+                poph_types::ClosedBy::System,
+                REASON_CLOSING_SUPERSEDED.to_owned(),
+                "system",
+                "conversation_route".to_owned(),
                 detail,
                 None,
             )

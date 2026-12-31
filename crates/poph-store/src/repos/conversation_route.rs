@@ -9,7 +9,8 @@ use crate::repos::boxes::{
 };
 use crate::repos::cases::create_case_for_conversation;
 use crate::repos::conversations::{
-    AUTO_REOPEN_CHANNELS, ReopenOutcome, ReopenSource, reopen_conversation_conn,
+    AUTO_REOPEN_CHANNELS, CloseSource, ReopenOutcome, ReopenSource, close_conversation_conn,
+    reopen_conversation_conn,
 };
 use crate::repos::replies::InboundReply;
 
@@ -36,6 +37,13 @@ pub(crate) struct ConversationRoute {
 struct Selected {
     id: String,
     personal_owner: Option<String>,
+    status: String,
+    agent_id: String,
+    reserved: bool,
+}
+
+fn is_reserved_slug(slug: Option<&str>) -> bool {
+    slug.is_some_and(|slug| RESERVED_AGENT_SLUGS.contains(&slug))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -95,7 +103,8 @@ pub(crate) fn conversation_route(
     let mut created = false;
     let mut reopened = false;
     let mut stale = false;
-    let conversation_id = match selected {
+    let mut cleanup = false;
+    let (conversation_id, personal_owner, agent_id, has_assistant) = match selected {
         Some(selected) => {
             stale = match source {
                 RouteSource::Device { occurred_at, .. } => {
@@ -103,55 +112,65 @@ pub(crate) fn conversation_route(
                 }
                 RouteSource::Customer { .. } => false,
             };
+            let has_assistant = selected.personal_owner.is_none() && !selected.reserved;
             if stale {
-                selected.id
-            } else {
-                let status: Option<String> = conn
-                    .query_row(
-                        "SELECT status FROM conversations WHERE org_id = ?1 AND id = ?2",
-                        params![org, &selected.id],
-                        |row| row.get(0),
-                    )
-                    .optional()
-                    .map_err(StoreError::from)?;
-                if status.as_deref() == Some("closed") {
-                    let reopen = match &source {
-                        RouteSource::Customer { message_id } => ReopenSource::Customer {
-                            message_id: Some(message_id),
-                        },
-                        RouteSource::Device { message_id, .. } => ReopenSource::Device {
-                            message_id: Some(message_id),
-                        },
-                    };
-                    match reopen_conversation_conn(conn, org, &selected.id, reopen, now, false)? {
-                        ReopenOutcome::Reopened { .. } => {
-                            reopened = true;
-                            selected.id
-                        }
-                        ReopenOutcome::NotReopened => {
-                            created = true;
-                            create_conversation(
-                                conn,
-                                org,
-                                integration,
-                                integration_id,
-                                channel,
-                                peer,
-                                now,
-                                creation_owner,
-                                &company_agent,
-                                device,
-                            )?
-                        }
+                (
+                    selected.id,
+                    selected.personal_owner,
+                    selected.agent_id,
+                    has_assistant,
+                )
+            } else if selected.status == "closed" {
+                let reopen = match &source {
+                    RouteSource::Customer { message_id } => ReopenSource::Customer {
+                        message_id: Some(message_id),
+                    },
+                    RouteSource::Device { message_id, .. } => ReopenSource::Device {
+                        message_id: Some(message_id),
+                    },
+                };
+                match reopen_conversation_conn(conn, org, &selected.id, reopen, now, false)? {
+                    ReopenOutcome::Reopened { .. } => {
+                        reopened = true;
+                        cleanup = true;
+                        (
+                            selected.id,
+                            selected.personal_owner,
+                            selected.agent_id,
+                            has_assistant,
+                        )
                     }
-                } else {
-                    selected.id
+                    ReopenOutcome::NotReopened => {
+                        created = true;
+                        cleanup = true;
+                        let (id, personal_owner, agent_id, has_assistant) = create_conversation(
+                            conn,
+                            org,
+                            integration,
+                            integration_id,
+                            channel,
+                            peer,
+                            now,
+                            creation_owner,
+                            &company_agent,
+                            device,
+                        )?;
+                        (id, personal_owner, agent_id, has_assistant)
+                    }
                 }
+            } else {
+                (
+                    selected.id,
+                    selected.personal_owner,
+                    selected.agent_id,
+                    has_assistant,
+                )
             }
         }
         None => {
             created = true;
-            create_conversation(
+            cleanup = true;
+            let (id, personal_owner, agent_id, has_assistant) = create_conversation(
                 conn,
                 org,
                 integration,
@@ -162,11 +181,21 @@ pub(crate) fn conversation_route(
                 creation_owner,
                 &company_agent,
                 device,
-            )?
+            )?;
+            (id, personal_owner, agent_id, has_assistant)
         }
     };
-    let (personal_owner, agent_id) = conversation_identity(conn, org, &conversation_id)?;
-    let has_assistant = personal_owner.is_none() && !agent_reserved(conn, org, &agent_id)?;
+    if cleanup {
+        close_competing_conversations(
+            conn,
+            org,
+            integration_id,
+            peer,
+            &conversation_id,
+            personal_owner.as_deref(),
+            now,
+        )?;
+    }
     Ok(ConversationRoute {
         conversation_id,
         created,
@@ -192,26 +221,68 @@ fn quoted_conversation(
     if external_id.is_empty() {
         return Ok(None);
     }
-    let chat_key = reply
-        .peer
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .unwrap_or(peer);
-    let found: Option<(String, Option<String>)> = conn
+    let found = conn
         .query_row(
-            "SELECT r.conversation_id, c.personal_owner_id
+            "SELECT r.conversation_id, c.personal_owner_id, c.status, c.agent_id,
+                    (SELECT a.slug FROM agents a
+                      WHERE a.org_id = c.org_id AND a.id = c.agent_id)
                FROM message_channel_refs r
                JOIN conversations c ON c.org_id = r.org_id AND c.id = r.conversation_id
-              WHERE r.org_id = ?1 AND r.integration_id = ?2 AND r.chat_key = ?3
-                AND r.external_id = ?4
+              WHERE r.org_id = ?1 AND r.integration_id = ?2 AND r.external_id = ?3
+                AND c.integration_id = ?2 AND c.external_peer = ?4
               LIMIT 1",
-            params![org, integration_id, chat_key, external_id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            params![org, integration_id, external_id, peer],
+            |row| {
+                let slug: Option<String> = row.get(4)?;
+                Ok(Selected {
+                    id: row.get(0)?,
+                    personal_owner: row.get(1)?,
+                    status: row.get(2)?,
+                    agent_id: row.get(3)?,
+                    reserved: is_reserved_slug(slug.as_deref()),
+                })
+            },
         )
         .optional()
         .map_err(StoreError::from)?;
-    Ok(found.map(|(id, personal_owner)| Selected { id, personal_owner }))
+    Ok(found)
+}
+
+fn close_competing_conversations(
+    conn: &Connection,
+    org: &str,
+    integration_id: &str,
+    peer: &str,
+    keep: &str,
+    personal_owner: Option<&str>,
+    now: i64,
+) -> TransitionOutcome<()> {
+    let competing: Vec<String> = {
+        let mut statement = conn.prepare(
+            "SELECT id FROM conversations
+              WHERE org_id = ?1 AND integration_id = ?2 AND external_peer = ?3
+                AND ((?5 IS NULL AND personal_owner_id IS NULL)
+                     OR (?5 IS NOT NULL AND personal_owner_id = ?5))
+                AND status IN ('open', 'transferred') AND id <> ?4
+              ORDER BY updated_at DESC, id DESC",
+        )?;
+        let rows = statement.query_map(
+            params![org, integration_id, peer, keep, personal_owner],
+            |row| row.get::<_, String>(0),
+        )?;
+        rows.collect::<rusqlite::Result<Vec<_>>>()?
+    };
+    for conversation in competing {
+        close_conversation_conn(
+            conn,
+            org,
+            &conversation,
+            CloseSource::Superseded { preferred: keep },
+            now,
+            None,
+        )?;
+    }
+    Ok(())
 }
 
 fn last_writer(
@@ -220,20 +291,31 @@ fn last_writer(
     integration_id: &str,
     peer: &str,
 ) -> TransitionOutcome<Option<Selected>> {
-    let found: Option<(String, Option<String>)> = conn
+    let found = conn
         .query_row(
-            "SELECT id, personal_owner_id
+            "SELECT id, personal_owner_id, status, agent_id,
+                    (SELECT a.slug FROM agents a
+                      WHERE a.org_id = conversations.org_id AND a.id = conversations.agent_id)
                FROM conversations
               WHERE org_id = ?1 AND integration_id = ?2 AND external_peer = ?3
                 AND last_outbound_at IS NOT NULL
               ORDER BY last_outbound_at DESC, updated_at DESC, id DESC
               LIMIT 1",
             params![org, integration_id, peer],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| {
+                let slug: Option<String> = row.get(4)?;
+                Ok(Selected {
+                    id: row.get(0)?,
+                    personal_owner: row.get(1)?,
+                    status: row.get(2)?,
+                    agent_id: row.get(3)?,
+                    reserved: is_reserved_slug(slug.as_deref()),
+                })
+            },
         )
         .optional()
         .map_err(StoreError::from)?;
-    Ok(found.map(|(id, personal_owner)| Selected { id, personal_owner }))
+    Ok(found)
 }
 
 fn personal_owner_inactive(
@@ -264,77 +346,120 @@ fn default_target(
     company_agent: &str,
 ) -> TransitionOutcome<Option<Selected>> {
     if let Some(owner) = owner {
-        let active: Option<(String, Option<String>)> = conn
+        let active = conn
             .query_row(
-                "SELECT id, personal_owner_id
+                "SELECT id, personal_owner_id, status, agent_id,
+                        (SELECT a.slug FROM agents a
+                          WHERE a.org_id = conversations.org_id
+                            AND a.id = conversations.agent_id)
                    FROM conversations
                   WHERE org_id = ?1 AND integration_id = ?2 AND external_peer = ?3
                     AND personal_owner_id = ?4 AND status IN ('open', 'transferred')
                   ORDER BY updated_at DESC, id DESC
                   LIMIT 1",
                 params![org, integration_id, peer, owner],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                |row| {
+                    let slug: Option<String> = row.get(4)?;
+                    Ok(Selected {
+                        id: row.get(0)?,
+                        personal_owner: row.get(1)?,
+                        status: row.get(2)?,
+                        agent_id: row.get(3)?,
+                        reserved: is_reserved_slug(slug.as_deref()),
+                    })
+                },
             )
             .optional()
             .map_err(StoreError::from)?;
-        if let Some((id, personal_owner)) = active {
-            return Ok(Some(Selected { id, personal_owner }));
+        if let Some(active) = active {
+            return Ok(Some(active));
         }
-        let closed: Option<(String, Option<String>)> = conn
+        let closed = conn
             .query_row(
-                "SELECT id, personal_owner_id
+                "SELECT id, personal_owner_id, status, agent_id,
+                        (SELECT a.slug FROM agents a
+                          WHERE a.org_id = conversations.org_id
+                            AND a.id = conversations.agent_id)
                    FROM conversations
                   WHERE org_id = ?1 AND integration_id = ?2 AND external_peer = ?3
                     AND personal_owner_id = ?4 AND status = 'closed'
                   ORDER BY updated_at DESC, id DESC
                   LIMIT 1",
                 params![org, integration_id, peer, owner],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                |row| {
+                    let slug: Option<String> = row.get(4)?;
+                    Ok(Selected {
+                        id: row.get(0)?,
+                        personal_owner: row.get(1)?,
+                        status: row.get(2)?,
+                        agent_id: row.get(3)?,
+                        reserved: is_reserved_slug(slug.as_deref()),
+                    })
+                },
             )
             .optional()
             .map_err(StoreError::from)?;
-        return Ok(closed.map(|(id, personal_owner)| Selected { id, personal_owner }));
+        return Ok(closed);
     }
-    let active: Option<String> = conn
+    let active = conn
         .query_row(
-            "SELECT id
+            "SELECT id, personal_owner_id, status, agent_id,
+                    (SELECT a.slug FROM agents a
+                      WHERE a.org_id = conversations.org_id AND a.id = conversations.agent_id)
                FROM conversations
               WHERE org_id = ?1 AND integration_id = ?2 AND external_peer = ?3
                 AND personal_owner_id IS NULL AND status IN ('open', 'transferred')
               ORDER BY updated_at DESC, id DESC
               LIMIT 1",
             params![org, integration_id, peer],
-            |row| row.get(0),
+            |row| {
+                let slug: Option<String> = row.get(4)?;
+                Ok(Selected {
+                    id: row.get(0)?,
+                    personal_owner: row.get(1)?,
+                    status: row.get(2)?,
+                    agent_id: row.get(3)?,
+                    reserved: is_reserved_slug(slug.as_deref()),
+                })
+            },
         )
         .optional()
         .map_err(StoreError::from)?;
-    if let Some(id) = active {
-        return Ok(Some(Selected {
-            id,
-            personal_owner: None,
-        }));
+    if let Some(active) = active {
+        return Ok(Some(active));
     }
-    let closed: Option<(String, String, String)> = conn
+    let closed = conn
         .query_row(
-            "SELECT id, agent_id, channel
+            "SELECT id, personal_owner_id, status, agent_id, channel,
+                    (SELECT a.slug FROM agents a
+                      WHERE a.org_id = conversations.org_id AND a.id = conversations.agent_id)
                FROM conversations
               WHERE org_id = ?1 AND integration_id = ?2 AND external_peer = ?3
                 AND personal_owner_id IS NULL AND status = 'closed'
               ORDER BY updated_at DESC, id DESC
               LIMIT 1",
             params![org, integration_id, peer],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            |row| {
+                let slug: Option<String> = row.get(5)?;
+                Ok((
+                    Selected {
+                        id: row.get(0)?,
+                        personal_owner: row.get(1)?,
+                        status: row.get(2)?,
+                        agent_id: row.get(3)?,
+                        reserved: is_reserved_slug(slug.as_deref()),
+                    },
+                    row.get::<_, String>(4)?,
+                ))
+            },
         )
         .optional()
         .map_err(StoreError::from)?;
-    if let Some((id, agent_id, channel)) = closed
-        && agent_id == company_agent
+    if let Some((selected, channel)) = closed
+        && selected.agent_id == company_agent
         && AUTO_REOPEN_CHANNELS.contains(&channel.as_str())
     {
-        return Ok(Some(Selected {
-            id,
-            personal_owner: None,
-        }));
+        return Ok(Some(selected));
     }
     Ok(None)
 }
@@ -351,7 +476,7 @@ fn create_conversation(
     personal_owner: Option<&str>,
     company_agent: &str,
     device: bool,
-) -> TransitionOutcome<String> {
+) -> TransitionOutcome<(String, Option<String>, String, bool)> {
     let id = ConversationId::generate().to_string();
     let (agent, status, assignee, assigned_at, department, personal) =
         if let Some(owner) = personal_owner {
@@ -416,7 +541,8 @@ fn create_conversation(
     )
     .map_err(StoreError::from)?;
     create_case_for_conversation(conn, org, &id, &agent, channel, Some(peer), now)?;
-    Ok(id)
+    let has_assistant = personal.is_none() && integration.has_assistant;
+    Ok((id, personal, agent, has_assistant))
 }
 
 fn customer_agent_department(
@@ -433,33 +559,4 @@ fn customer_agent_department(
         .optional()
         .map_err(StoreError::from)?;
     Ok(row.flatten())
-}
-
-fn conversation_identity(
-    conn: &Connection,
-    org: &str,
-    conversation: &str,
-) -> TransitionOutcome<(Option<String>, String)> {
-    let row: Option<(Option<String>, String)> = conn
-        .query_row(
-            "SELECT personal_owner_id, agent_id FROM conversations
-              WHERE org_id = ?1 AND id = ?2",
-            params![org, conversation],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()
-        .map_err(StoreError::from)?;
-    row.ok_or_else(|| StoreError::Internal("routed conversation does not exist".to_owned()))
-}
-
-fn agent_reserved(conn: &Connection, org: &str, agent: &str) -> TransitionOutcome<bool> {
-    conn.query_row(
-        "SELECT EXISTS(
-            SELECT 1 FROM agents
-             WHERE org_id = ?1 AND id = ?2 AND slug IN (?3, ?4)
-         )",
-        params![org, agent, RESERVED_AGENT_SLUGS[0], RESERVED_AGENT_SLUGS[1]],
-        |row| row.get(0),
-    )
-    .map_err(StoreError::from)
 }

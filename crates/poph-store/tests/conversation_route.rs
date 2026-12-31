@@ -5,11 +5,11 @@ use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::thread;
 
 use poph_store::{
-    Agent, ConversationStatus, Direction, InboundReply, IntegrationOwner, Message, NewAgent,
-    NewChannelAttachment, NewChannelInboxItem, NewConversation, NewDeviceMessage, NewMessage,
-    NewOrg, NewOutboxItem, NewReaction, Org, Origin, PendingMediaMetadata, ReactionApplyOutcome,
-    ReactionSource, ReactorKind, Received, ReceivedFromDevice, ReceivedWithMessage, ReplyScope,
-    Role, Store, TimestampPrecision,
+    Agent, ConversationStatus, DeviceMedia, Direction, InboundReply, IntegrationOwner, Message,
+    NewAgent, NewChannelAttachment, NewChannelInboxItem, NewConversation, NewDeviceMessage,
+    NewMessage, NewOrg, NewOutboxItem, NewReaction, Org, Origin, PendingMediaMetadata,
+    ReactionApplyOutcome, ReactionSource, ReactorKind, Received, ReceivedFromDevice,
+    ReceivedWithMessage, ReplyKind, ReplyScope, Role, Store, TimestampPrecision,
 };
 use poph_types::{AgentId, ConversationId, IntegrationId, MessageId, OrgId, RecordStatus};
 use rusqlite::Connection;
@@ -63,6 +63,10 @@ impl Scenario {
 
     fn advance(&self) -> i64 {
         self.now.fetch_add(1_000, Ordering::SeqCst) + 1_000
+    }
+
+    fn set_now(&self, value: i64) {
+        self.now.store(value, Ordering::SeqCst);
     }
 
     fn org(&self, slug: &str) -> Org {
@@ -896,7 +900,21 @@ fn last_outbound_tracks_accepted_uncertain_and_device_but_not_draft_or_final_fai
     assert_eq!(last_outbound(), Some(uncertain_at));
 
     let device_at = scenario.advance();
-    let recorded = device(store, org.id, line, PEER, "MSG-OUT-DEV", "phone text");
+    let recorded = store
+        .inbox()
+        .receive_from_device(
+            org.id,
+            NewDeviceMessage {
+                integration_id: line,
+                channel: "whatsapp".to_owned(),
+                peer: PEER.to_owned(),
+                external_id: "MSG-OUT-DEV".to_owned(),
+                text: "phone text".to_owned(),
+                media: None,
+                occurred_at: device_at,
+            },
+        )
+        .expect("records the device message");
     assert_eq!(recorded.conversation, conversation);
     assert_eq!(last_outbound(), Some(device_at));
 }
@@ -1151,4 +1169,415 @@ fn device_message_uses_the_same_routing_rules() {
     assert_eq!(created.personal_owner_id, None);
     assert_eq!(created.agent_id, agent.id);
     assert_eq!(created.status, ConversationStatus::Transferred);
+}
+
+#[test]
+fn quote_from_another_number_does_not_move_the_message_to_that_number() {
+    let scenario = Scenario::new("cross-number");
+    let store = scenario.store();
+    let org = scenario.org("cross-number");
+    let agent = scenario.agent(&org, "sales");
+    let line = scenario.company_line(&org, &agent);
+    let sender = "5511000000200";
+    let other = "5511000000201";
+    let sender_conversation = scenario.conversation(
+        org.id,
+        line,
+        agent.id,
+        sender,
+        "transferred",
+        None,
+        Some(NOW + 1_000),
+        None,
+    );
+    let other_conversation = scenario.conversation(
+        org.id,
+        line,
+        agent.id,
+        other,
+        "transferred",
+        None,
+        Some(NOW + 2_000),
+        None,
+    );
+    scenario.known_message(
+        org.id,
+        line,
+        other_conversation,
+        other,
+        "OTHER-NUMBER-QUOTED-1",
+        "other number secret",
+    );
+
+    let received = receive(
+        store,
+        org.id,
+        line,
+        sender,
+        "MSG-CROSS-1",
+        Some(("OTHER-NUMBER-QUOTED-1", Some(other))),
+    );
+    assert_eq!(received.message.conversation_id, sender_conversation);
+    assert_ne!(received.message.conversation_id, other_conversation);
+    assert_eq!(message_count(store, org.id, other_conversation), 1);
+    let stored_reply = store
+        .replies()
+        .load_for_messages(org.id, sender_conversation, &[received.message.id])
+        .expect("loads the reply")
+        .remove(&received.message.id)
+        .expect("reply exists");
+    assert_eq!(stored_reply.scope, ReplyScope::Elsewhere);
+    assert_eq!(stored_reply.quoted_message_id, None);
+
+    let reply = InboundReply {
+        external_id: "OTHER-NUMBER-QUOTED-1".to_owned(),
+        peer: Some(other.to_owned()),
+        from_account: false,
+        author_address: Some(sender.to_owned()),
+        author_name: Some("Contact".to_owned()),
+        kind: ReplyKind::Text,
+        text: "wire snippet".to_owned(),
+        duration_ms: None,
+        file_name: None,
+        mime: None,
+        thumbnail: None,
+        protected: false,
+    };
+    let typed = store
+        .inbox()
+        .receive_from_device_with_media_and_reply(
+            org.id,
+            NewDeviceMessage {
+                integration_id: line,
+                channel: "whatsapp".to_owned(),
+                peer: sender.to_owned(),
+                external_id: "DEV-CROSS-1".to_owned(),
+                text: "typed reply".to_owned(),
+                media: None,
+                occurred_at: NOW + 3_000,
+            },
+            None,
+            Some(reply),
+        )
+        .expect("records the device message");
+    assert_eq!(typed.conversation, sender_conversation);
+    assert_eq!(message_count(store, org.id, other_conversation), 1);
+}
+
+#[test]
+fn reopening_a_company_conversation_closes_the_other_active_company_conversation() {
+    let scenario = Scenario::new("single-company");
+    let store = scenario.store();
+    let org = scenario.org("single-company");
+    let agent = scenario.agent(&org, "sales");
+    let line = scenario.company_line(&org, &agent);
+    let anchor = scenario.anchor(&org);
+    let old = scenario.conversation(
+        org.id,
+        line,
+        agent.id,
+        PEER,
+        "closed",
+        None,
+        Some(NOW + 1_000),
+        None,
+    );
+    let active = scenario.conversation(
+        org.id,
+        line,
+        agent.id,
+        PEER,
+        "open",
+        None,
+        Some(NOW + 2_000),
+        None,
+    );
+    let personal = scenario.conversation(
+        org.id,
+        line,
+        anchor,
+        PEER,
+        "transferred",
+        Some("user:ana"),
+        Some(NOW + 3_000),
+        Some("user:ana"),
+    );
+    scenario.known_message(org.id, line, old, PEER, "OLD-COMPANY-1", "old company text");
+
+    let received = receive(
+        store,
+        org.id,
+        line,
+        PEER,
+        "MSG-COMPANY-Q1",
+        Some(("OLD-COMPANY-1", None)),
+    );
+    assert_eq!(received.message.conversation_id, old);
+    assert_eq!(
+        store
+            .conversations()
+            .get(org.id, old)
+            .expect("reads old")
+            .status,
+        ConversationStatus::Open
+    );
+    assert_eq!(
+        store
+            .conversations()
+            .get(org.id, active)
+            .expect("reads active")
+            .status,
+        ConversationStatus::Closed
+    );
+    assert_eq!(
+        store
+            .conversations()
+            .get(org.id, personal)
+            .expect("reads personal")
+            .status,
+        ConversationStatus::Transferred
+    );
+    assert_eq!(active_company_count(&scenario, org.id, line, PEER), 1);
+
+    let second_peer = "5511000000202";
+    let last_writer_closed = scenario.conversation(
+        org.id,
+        line,
+        agent.id,
+        second_peer,
+        "closed",
+        None,
+        Some(NOW + 5_000),
+        None,
+    );
+    let second_active = scenario.conversation(
+        org.id,
+        line,
+        agent.id,
+        second_peer,
+        "transferred",
+        None,
+        Some(NOW + 4_000),
+        None,
+    );
+    let routed = receive(store, org.id, line, second_peer, "MSG-COMPANY-Q2", None);
+    assert_eq!(routed.message.conversation_id, last_writer_closed);
+    assert_eq!(
+        store
+            .conversations()
+            .get(org.id, last_writer_closed)
+            .expect("reads last writer")
+            .status,
+        ConversationStatus::Open
+    );
+    assert_eq!(
+        store
+            .conversations()
+            .get(org.id, second_active)
+            .expect("reads second active")
+            .status,
+        ConversationStatus::Closed
+    );
+    assert_eq!(
+        active_company_count(&scenario, org.id, line, second_peer),
+        1
+    );
+}
+
+fn active_company_count(
+    scenario: &Scenario,
+    org: OrgId,
+    integration: IntegrationId,
+    peer: &str,
+) -> i64 {
+    scenario
+        .connection()
+        .query_row(
+            "SELECT COUNT(*) FROM conversations
+              WHERE org_id = ?1 AND integration_id = ?2 AND external_peer = ?3
+                AND personal_owner_id IS NULL AND status IN ('open', 'transferred')",
+            rusqlite::params![org.to_string(), integration.to_string(), peer],
+            |row| row.get(0),
+        )
+        .expect("counts active company conversations")
+}
+
+#[test]
+fn delayed_device_confirmation_does_not_move_the_last_writer_forward() {
+    let scenario = Scenario::new("delayed-confirm");
+    let store = scenario.store();
+    let org = scenario.org("delayed-confirm");
+    let agent = scenario.agent(&org, "sales");
+    let line = scenario.company_line(&org, &agent);
+    let anchor = scenario.anchor(&org);
+    let personal = scenario.conversation(
+        org.id,
+        line,
+        anchor,
+        PEER,
+        "transferred",
+        Some("user:ana"),
+        None,
+        Some("user:ana"),
+    );
+    let sales = scenario.conversation(org.id, line, agent.id, PEER, "open", None, None, None);
+    let personal_turn = store
+        .turns()
+        .start(org.id, personal, Some(anchor))
+        .expect("starts the personal turn")
+        .id;
+    let sales_turn = store
+        .turns()
+        .start(org.id, sales, Some(agent.id))
+        .expect("starts the sales turn")
+        .id;
+
+    scenario.set_now(NOW + 10_000);
+    let personal_outbox = store
+        .outbox()
+        .enqueue(
+            org.id,
+            NewOutboxItem {
+                conversation_id: personal,
+                turn_id: personal_turn,
+                seq: 0,
+                kind: "file".to_owned(),
+                content_json: json!({
+                    "blob_ref": "org/photo.png",
+                    "name": "photo.png",
+                    "mime": "image/png",
+                    "size_bytes": 1234,
+                    "caption": "hello"
+                })
+                .to_string(),
+            },
+        )
+        .expect("enqueues the personal file")
+        .1;
+    store
+        .outbox()
+        .start_send(org.id, personal_outbox.id)
+        .expect("starts the personal send");
+    store
+        .outbox()
+        .mark_awaiting_confirmation(org.id, personal_outbox.id, NOW + 70_000)
+        .expect("marks the personal send uncertain");
+
+    scenario.set_now(NOW + 20_000);
+    let sales_outbox = store
+        .outbox()
+        .enqueue(
+            org.id,
+            NewOutboxItem {
+                conversation_id: sales,
+                turn_id: sales_turn,
+                seq: 0,
+                kind: "text".to_owned(),
+                content_json: json!({ "text": "sales replied" }).to_string(),
+            },
+        )
+        .expect("enqueues the sales text")
+        .1;
+    store
+        .outbox()
+        .start_send(org.id, sales_outbox.id)
+        .expect("starts the sales send");
+    store
+        .outbox()
+        .confirm_send_with_id(org.id, sales_outbox.id, Some("EXT-SALES-1"))
+        .expect("confirms the sales send");
+
+    scenario.set_now(NOW + 30_000);
+    let echo = store
+        .inbox()
+        .receive_from_device(
+            org.id,
+            NewDeviceMessage {
+                integration_id: line,
+                channel: "whatsapp".to_owned(),
+                peer: PEER.to_owned(),
+                external_id: "DEV-DELAYED-1".to_owned(),
+                text: "hello".to_owned(),
+                media: Some(DeviceMedia {
+                    mime: "image/jpeg".to_owned(),
+                    caption: Some("hello".to_owned()),
+                    name: None,
+                    declared_size: Some(999),
+                }),
+                occurred_at: NOW + 30_000,
+            },
+        )
+        .expect("reconciles the delayed echo");
+    assert!(echo.echo);
+    assert_eq!(
+        store
+            .conversations()
+            .get(org.id, personal)
+            .expect("reads personal")
+            .last_outbound_at,
+        Some(NOW + 10_000)
+    );
+    assert_eq!(
+        store
+            .conversations()
+            .get(org.id, sales)
+            .expect("reads sales")
+            .last_outbound_at,
+        Some(NOW + 20_000)
+    );
+
+    let routed = receive(store, org.id, line, PEER, "MSG-AFTER-DELAY", None);
+    assert_eq!(routed.message.conversation_id, sales);
+}
+
+#[test]
+fn stale_device_message_keeps_send_chronology() {
+    let scenario = Scenario::new("stale-chronology");
+    let store = scenario.store();
+    let org = scenario.org("stale-chronology");
+    let agent = scenario.agent(&org, "sales");
+    let line = scenario.company_line(&org, &agent);
+    let conversation = scenario.conversation(
+        org.id,
+        line,
+        agent.id,
+        PEER,
+        "open",
+        None,
+        Some(NOW + 20_000),
+        None,
+    );
+    scenario.set_now(NOW + 30_000);
+    let current = store
+        .conversations()
+        .get(org.id, conversation)
+        .expect("reads the conversation");
+    store
+        .conversations()
+        .close_audited(org.id, conversation, current.version, "token".to_owned())
+        .expect("closes the conversation");
+    scenario.set_now(NOW + 40_000);
+    let stale = store
+        .inbox()
+        .receive_from_device(
+            org.id,
+            NewDeviceMessage {
+                integration_id: line,
+                channel: "whatsapp".to_owned(),
+                peer: PEER.to_owned(),
+                external_id: "DEV-STALE-2".to_owned(),
+                text: "typed long ago".to_owned(),
+                media: None,
+                occurred_at: NOW + 10_000,
+            },
+        )
+        .expect("records the stale device message");
+    assert!(stale.stale);
+    assert_eq!(stale.conversation, conversation);
+    let after = store
+        .conversations()
+        .get(org.id, conversation)
+        .expect("reads the closed conversation");
+    assert_eq!(after.status, ConversationStatus::Closed);
+    assert_eq!(after.last_outbound_at, Some(NOW + 20_000));
 }

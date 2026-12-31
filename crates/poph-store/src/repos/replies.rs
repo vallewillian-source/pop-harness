@@ -362,6 +362,7 @@ struct ChannelRefRow {
 struct PendingReplyRow {
     message_id: String,
     conversation_id: String,
+    scope: String,
     text: String,
     thumb_mime: Option<String>,
     thumb_data: Option<String>,
@@ -779,6 +780,7 @@ fn insert_inbound_inner(
                     chat_key = Some(external_peer);
                     stored_external_id = Some(external_id.to_owned());
                     summary = received_summary(reply, group);
+                    omit_personal_quote(&mut summary);
                 }
             }
         }
@@ -875,11 +877,11 @@ fn link_pending_inner(
 ) -> TransitionOutcome<Vec<MessageId>> {
     let pending: Vec<PendingReplyRow> = {
         let mut statement = conn.prepare(
-            "SELECT message_id, conversation_id, text, thumb_mime, thumb_data
+            "SELECT message_id, conversation_id, scope, text, thumb_mime, thumb_data
                FROM message_replies
               WHERE org_id = ?1 AND integration_id = ?2 AND chat_key = ?3
                 AND quoted_external_id = ?4 AND quoted_message_id IS NULL
-                AND scope = 'conversation'
+                AND scope IN ('conversation', 'elsewhere')
               ORDER BY created_at, message_id",
         )?;
         let rows = statement.query_map(
@@ -888,9 +890,10 @@ fn link_pending_inner(
                 Ok(PendingReplyRow {
                     message_id: row.get(0)?,
                     conversation_id: row.get(1)?,
-                    text: row.get(2)?,
-                    thumb_mime: row.get(3)?,
-                    thumb_data: row.get(4)?,
+                    scope: row.get(2)?,
+                    text: row.get(3)?,
+                    thumb_mime: row.get(4)?,
+                    thumb_data: row.get(5)?,
                 })
             },
         )?;
@@ -905,7 +908,22 @@ fn link_pending_inner(
         let reply_message = pending.message_id;
         let reply_conversation = pending.conversation_id;
         let received_text = pending.text;
-        let updated = if reply_conversation == conversation_id {
+        let elsewhere = pending.scope == ReplyScope::Elsewhere.as_text();
+        let updated = if elsewhere {
+            if local.personal {
+                conn.execute(
+                    "UPDATE message_replies
+                        SET text = '', thumb_mime = NULL, thumb_data = NULL
+                      WHERE org_id = ?1 AND message_id = ?2
+                        AND quoted_message_id IS NULL AND scope = 'elsewhere'
+                        AND (text <> '' OR thumb_mime IS NOT NULL OR thumb_data IS NOT NULL)",
+                    params![org, reply_message],
+                )
+                .map_err(StoreError::from)?
+            } else {
+                0
+            }
+        } else if reply_conversation == conversation_id {
             let existing_thumbnail = match (pending.thumb_mime, pending.thumb_data) {
                 (Some(mime), Some(data)) => Some(ReplyThumbnail { mime, data }),
                 _ => None,
@@ -972,7 +990,9 @@ fn link_pending_inner(
             if publishes_org_events(conn, org, &reply_conversation)? {
                 publish_message_updated(conn, org, &reply_conversation, &reply_message, now)?;
             }
-            linked.push(parse_id::<MessageId>(&reply_message, "message")?);
+            if !elsewhere {
+                linked.push(parse_id::<MessageId>(&reply_message, "message")?);
+            }
         }
     }
     Ok(linked)

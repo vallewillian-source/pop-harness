@@ -979,7 +979,6 @@ fn confirm_awaiting_outbox_in(
     if changed == 0 {
         return Ok(false);
     }
-    mark_outbox_last_outbound(conn, org, id, now)?;
     link_confirmed_outbox(conn, org, id, Some(external_id), now)?;
     Ok(true)
 }
@@ -1567,12 +1566,16 @@ impl Inbox<'_> {
                     now,
                 );
                 conn.execute(
-                    "UPDATE conversations SET last_message_at = ?3, updated_at = ?3
+                    "UPDATE conversations
+                        SET last_message_at = ?3, updated_at = ?3,
+                            last_outbound_at = CASE
+                                WHEN last_outbound_at IS NULL OR last_outbound_at < ?4 THEN ?4
+                                ELSE last_outbound_at
+                            END
                       WHERE org_id = ?1 AND id = ?2",
-                    params![&text_org, &conversation, now],
+                    params![&text_org, &conversation, now, occurred_at],
                 )
                 .map_err(StoreError::from)?;
-                mark_last_outbound(conn, &text_org, &conversation, now)?;
                 insert_audit(
                     conn,
                     &text_org,
@@ -1647,12 +1650,16 @@ impl Inbox<'_> {
                     )?;
                 }
                 conn.execute(
-                    "UPDATE conversations SET last_message_at = ?3, updated_at = ?3
+                    "UPDATE conversations
+                        SET last_message_at = ?3, updated_at = ?3,
+                            last_outbound_at = CASE
+                                WHEN last_outbound_at IS NULL OR last_outbound_at < ?4 THEN ?4
+                                ELSE last_outbound_at
+                            END
                       WHERE org_id = ?1 AND id = ?2",
-                    params![&text_org, &conversation, now],
+                    params![&text_org, &conversation, now, occurred_at],
                 )
                 .map_err(StoreError::from)?;
-                mark_last_outbound(conn, &text_org, &conversation, now)?;
             } else if route.reopened {
                 just_transferred = true;
                 let assignee: Option<String> = conn
@@ -1704,12 +1711,16 @@ impl Inbox<'_> {
                     )?;
                 }
                 conn.execute(
-                    "UPDATE conversations SET last_message_at = ?3, updated_at = ?3
+                    "UPDATE conversations
+                        SET last_message_at = ?3, updated_at = ?3,
+                            last_outbound_at = CASE
+                                WHEN last_outbound_at IS NULL OR last_outbound_at < ?4 THEN ?4
+                                ELSE last_outbound_at
+                            END
                       WHERE org_id = ?1 AND id = ?2",
-                    params![&text_org, &conversation, now],
+                    params![&text_org, &conversation, now, occurred_at],
                 )
                 .map_err(StoreError::from)?;
-                mark_last_outbound(conn, &text_org, &conversation, now)?;
             } else {
                 let current: Option<RoutedState> = conn
                     .query_row(
@@ -1801,7 +1812,11 @@ impl Inbox<'_> {
                     "UPDATE conversations
                         SET status = ?3, assignee_id = ?4, assigned_at = ?5,
                             target_department_id = ?6, version = version + ?7,
-                            last_message_at = ?8, updated_at = ?8
+                            last_message_at = ?8, updated_at = ?8,
+                            last_outbound_at = CASE
+                                WHEN last_outbound_at IS NULL OR last_outbound_at < ?9 THEN ?9
+                                ELSE last_outbound_at
+                            END
                       WHERE org_id = ?1 AND id = ?2",
                     params![
                         &text_org,
@@ -1812,10 +1827,10 @@ impl Inbox<'_> {
                         final_department.as_deref(),
                         version_increment,
                         now,
+                        occurred_at,
                     ],
                 )
                 .map_err(StoreError::from)?;
-                mark_last_outbound(conn, &text_org, &conversation, now)?;
             }
 
             store_inbound_reply(
@@ -2328,6 +2343,7 @@ fn unresolved_send_guard(
                     org,
                     integration,
                     Some(conversation),
+                    None,
                     text,
                     media,
                     occurred_at,
@@ -2341,38 +2357,22 @@ fn unresolved_send_guard(
             }
         }
     }
-    let mut deferred: Option<String> = None;
-    if lid {
-        let (echo, maybe_deferred) =
-            scan_outbox_for_echo(conn, org, integration, None, text, media, occurred_at)?;
-        if let Some(echo) = echo {
-            return Ok(PendingGuard::Echo {
-                conversation: echo.conversation,
-                confirmed: echo.confirmed,
-            });
-        }
-        deferred = maybe_deferred;
-    } else {
-        for (conversation, _) in &conversations {
-            let (echo, maybe_deferred) = scan_outbox_for_echo(
-                conn,
-                org,
-                integration,
-                Some(conversation),
-                text,
-                media,
-                occurred_at,
-            )?;
-            if let Some(echo) = echo {
-                return Ok(PendingGuard::Echo {
-                    conversation: echo.conversation,
-                    confirmed: echo.confirmed,
-                });
-            }
-            if deferred.is_none() {
-                deferred = maybe_deferred;
-            }
-        }
+    let scope = if lid { None } else { Some(peer) };
+    let (echo, deferred) = scan_outbox_for_echo(
+        conn,
+        org,
+        integration,
+        None,
+        scope,
+        text,
+        media,
+        occurred_at,
+    )?;
+    if let Some(echo) = echo {
+        return Ok(PendingGuard::Echo {
+            conversation: echo.conversation,
+            confirmed: echo.confirmed,
+        });
     }
     if media.is_none()
         && let Some(conversation) = notify_whatsapp_echo(
@@ -2408,11 +2408,13 @@ struct RoutedState {
     agent_id: String,
 }
 
+#[allow(clippy::too_many_arguments)]
 fn scan_outbox_for_echo(
     conn: &rusqlite::Connection,
     org: &str,
     integration: &str,
     conversation: Option<&str>,
+    peer: Option<&str>,
     text: &str,
     media: Option<&DeviceMedia>,
     occurred_at: i64,
@@ -2424,11 +2426,13 @@ fn scan_outbox_for_echo(
                FROM outbox o
                JOIN conversations c ON c.org_id = o.org_id AND c.id = o.conversation_id
               WHERE o.org_id = ?1 AND c.integration_id = ?2
-                AND (?3 IS NULL OR o.conversation_id = ?3)",
+                AND (?3 IS NULL OR o.conversation_id = ?3)
+                AND (?4 IS NULL OR c.external_peer = ?4)
+              ORDER BY c.updated_at DESC, c.id DESC, o.created_at, o.id",
         )
         .map_err(StoreError::from)?;
     let rows = statement
-        .query_map(params![org, integration, conversation], |row| {
+        .query_map(params![org, integration, conversation, peer], |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
