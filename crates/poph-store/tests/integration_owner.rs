@@ -950,3 +950,186 @@ fn member_channel_refuses_department_key_in_the_raw_agent_change_overlay() {
         assert_eq!(count_org("org_events"), before_events);
     }
 }
+
+#[test]
+fn owner_change_keeps_personal_conversations_with_the_previous_owner() {
+    let scenario = Scenario::new("personal-owner-change");
+    let org = scenario.org("personal-owner-change");
+    let channel = scenario.member(org.id, "user:alice", json!({}));
+    let integration = id_of(&channel);
+    let anchor = channel.agent_id;
+    let company = scenario
+        .store()
+        .conversations()
+        .create(
+            org.id,
+            NewConversation {
+                agent_id: anchor,
+                integration_id: Some(integration),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some("5511999990001".to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("creates the company conversation");
+    let personal = scenario
+        .store()
+        .conversations()
+        .create(
+            org.id,
+            NewConversation {
+                agent_id: anchor,
+                integration_id: Some(integration),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some("5511999990002".to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("creates the personal conversation");
+    let personal_unassigned = scenario
+        .store()
+        .conversations()
+        .create(
+            org.id,
+            NewConversation {
+                agent_id: anchor,
+                integration_id: Some(integration),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some("5511999990003".to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("creates the unassigned personal conversation");
+    let connection = scenario.connection();
+    connection
+        .execute(
+            "UPDATE conversations
+                SET personal_owner_id = 'user:alice', status = 'transferred',
+                    assignee_id = 'user:alice', assigned_at = 1700000000
+              WHERE id = ?1",
+            [personal.id.to_string()],
+        )
+        .expect("sets the personal conversation");
+    connection
+        .execute(
+            "UPDATE conversations
+                SET personal_owner_id = 'user:alice'
+              WHERE id = ?1",
+            [personal_unassigned.id.to_string()],
+        )
+        .expect("sets the unassigned personal conversation");
+    drop(connection);
+
+    let personal_before = scenario
+        .store()
+        .conversations()
+        .get(org.id, personal.id)
+        .expect("reads the personal conversation");
+    let unassigned_before = scenario
+        .store()
+        .conversations()
+        .get(org.id, personal_unassigned.id)
+        .expect("reads the unassigned personal conversation");
+    let company_before = scenario
+        .store()
+        .conversations()
+        .get(org.id, company.id)
+        .expect("reads the company conversation");
+    assert_eq!(
+        personal_before.personal_owner_id.as_deref(),
+        Some("user:alice")
+    );
+    assert_eq!(
+        unassigned_before.personal_owner_id.as_deref(),
+        Some("user:alice")
+    );
+
+    let changed = scenario
+        .store()
+        .change_integration_agent(
+            org.id,
+            integration,
+            IntegrationAgentChange {
+                target: None,
+                owner_target: Some(IntegrationOwner::Member("user:bob".to_owned())),
+                department: None,
+                expected_version: channel.version,
+                require_disconnected: false,
+                status: None,
+                configuration: None,
+                secrets: None,
+                actor_kind: "admin_token",
+                actor_id: "token-1",
+            },
+        )
+        .expect("changes the line owner");
+    assert_eq!(changed.owner_actor_id.as_deref(), Some("user:bob"));
+
+    let company_after = scenario
+        .store()
+        .conversations()
+        .get(org.id, company.id)
+        .expect("reads the company conversation");
+    assert_eq!(company_after.version, company_before.version + 1);
+    let company_assignment = scenario
+        .store()
+        .conversations()
+        .assignments(org.id, std::slice::from_ref(&company.id))
+        .expect("reads the company assignment")
+        .remove(&company.id)
+        .expect("company assignment");
+    assert_eq!(company_assignment.assignee_id.as_deref(), Some("user:bob"));
+
+    assert_eq!(
+        scenario
+            .store()
+            .conversations()
+            .get(org.id, personal.id)
+            .expect("reads the personal conversation"),
+        personal_before
+    );
+    assert_eq!(
+        scenario
+            .store()
+            .conversations()
+            .get(org.id, personal_unassigned.id)
+            .expect("reads the unassigned personal conversation"),
+        unassigned_before
+    );
+
+    scenario
+        .store()
+        .change_integration_agent(
+            org.id,
+            integration,
+            IntegrationAgentChange {
+                target: None,
+                owner_target: Some(IntegrationOwner::None),
+                department: None,
+                expected_version: changed.version,
+                require_disconnected: false,
+                status: None,
+                configuration: None,
+                secrets: None,
+                actor_kind: "admin_token",
+                actor_id: "token-1",
+            },
+        )
+        .expect("releases the line owner");
+    assert_eq!(
+        scenario
+            .store()
+            .conversations()
+            .get(org.id, personal.id)
+            .expect("reads the personal conversation"),
+        personal_before
+    );
+    assert_eq!(
+        scenario
+            .store()
+            .conversations()
+            .get(org.id, personal_unassigned.id)
+            .expect("reads the unassigned personal conversation"),
+        unassigned_before
+    );
+}

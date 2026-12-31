@@ -75,6 +75,12 @@ flow-run list and the SSE and Web Push targets. Another person sees neither the 
 run, attachment, file, avatar or reaction and receives `404` with the exact address in hand. A flow execution of a
 Case without a conversation stays visible.
 
+`transfer` is the exception to the department visibility of a mutation: any identity with write authority moves
+a company conversation (`personal_owner_id` null) outside a member-owned channel to any department of the
+organization, even a department the caller does not belong to, while lists and detail stay filtered as above. A
+personal conversation or a conversation of a member-owned channel keeps its privacy rule: another actor receives
+`404` and the owner of a personal conversation receives `409`.
+
 The queue is a filter, not a table: `queue=true` selects `status = 'transferred'`,
 `assignee_id IS NULL` and a `target_department_id` that is not null. `GET /conversations` also accepts
 `assignee` (an actor id or `me`), `unassigned`, `department`, `channel`, `status`, `external_peer`,
@@ -284,8 +290,12 @@ the inbound path, the download authorization and the reconciler are in §6.
 | `POST …/conversations/{id}/takeover` | `open` → `transferred`, `assignee_id` = actor, version + 1, audit `takeover` |
 | `POST …/conversations/{id}/handback` | `transferred` → `open`, `assignee_id` cleared, version + 1, audit `handback`; refused with `409 conversation_without_assistant` on a conversation without an assistant |
 | `POST …/conversations/{id}/assign` | body `{actor_id}` or `{actor_id: null}`; writes `assignee_id` and `assigned_at`, version + 1, audit `assign` |
+| `POST …/conversations/{id}/transfer` | body `{department_id?, reason, expected_version?}`; status `transferred`, target department swapped, assignee cleared, version + 1, audit `transfer`; a stale `expected_version` answers `409 conversation_changed` with the current conversation and writes nothing |
 
-`takeover` and `handback` require the actor to see the conversation. `assign` follows the authority:
+`takeover` and `handback` require the actor to see the conversation. `transfer` requires write authority and a
+company conversation, accepts any department of the organization, and may receive the expected version in the
+body (`expected_version`) or in `If-Match`; two concurrent transfers with the same expected version let one win
+and refuse the other with `409` without a partial write. `assign` follows the authority:
 
 - a manager assigns anyone, including an actor of another department, or releases the conversation
   with `null`;
@@ -313,7 +323,9 @@ receiving the next customer or device message, or reopening it manually, returns
 the channel's current active owner; an internal user's reply reopens it assigned to the sender. When the owner
 was released (`owner_actor_id = NULL`) or is inactive, reopening leaves it unassigned as on an ownerless channel
 without an assistant; `handback` still answers `409 conversation_without_assistant`. See
-[`input-and-output.md`](input-and-output.md) §15.
+[`input-and-output.md`](input-and-output.md) §15. Offboarding the owner releases the channel the same way and
+leaves the personal conversations with that owner, inaccessible through the application; a new customer message
+goes to a company conversation.
 
 ### Changing the owner of a channel
 
@@ -324,7 +336,9 @@ and the full contract are in
 [`api.md`](../reference/api.md#org-level-integrations-and-channels-without-an-assistant)). Changing a channel to a
 member owner, or changing the owner or assistant of a member-owned channel, requires the manager authority; a
 `PATCH` that changes the owner or assistant refuses `config_json.evolution_instance_name` (`422 validation_error`),
-so the instance binding cannot change in the same request.
+so the instance binding cannot change in the same request. Personal conversations (`personal_owner_id` set) are
+never re-pointed by an owner or assistant change: they stay with the previous owner, with state, assignee and
+department unchanged.
 
 - **A→B:** non-closed conversations of the integration and their open Cases move to B; state, assignee and
   `target_department_id` stay; each altered conversation gets `version + 1` and one `conversation.updated`.

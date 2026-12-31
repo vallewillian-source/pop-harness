@@ -1,9 +1,11 @@
 use std::path::PathBuf;
+use std::sync::{Arc, Barrier};
 
 use poph_store::{
-    ConversationStatus, NewAgent, NewConversation, NewDepartment, NewOrg, Page, Store, StoreError,
+    ConversationStatus, Direction, NewAgent, NewConversation, NewDepartment, NewMessage, NewOrg,
+    Origin, Page, Role, Store, StoreError,
 };
-use poph_types::{AgentId, ConversationId, DomainError, OrgId};
+use poph_types::{AgentId, ConversationId, DepartmentId, DomainError, OrgId};
 
 struct Scenario {
     folder: PathBuf,
@@ -50,6 +52,20 @@ impl Scenario {
                 },
             )
             .expect("opens the conversation")
+            .id
+    }
+
+    fn department(&self, name: &str) -> DepartmentId {
+        self.store
+            .departments()
+            .create(
+                self.org,
+                NewDepartment {
+                    name: name.to_owned(),
+                    description: String::new(),
+                },
+            )
+            .expect("creates the department")
             .id
     }
 }
@@ -320,4 +336,267 @@ fn administrative_transfer_marks_transferred_and_audits_reason() {
         .expect("the transfer is audited");
     assert_eq!(registration.actor_id.as_deref(), Some("admin"));
     assert_eq!(registration.detail_json, r#"{"reason":"routine"}"#);
+}
+
+#[test]
+fn transfer_with_expected_version_refuses_a_stale_version_without_writing() {
+    let scenario = Scenario::new();
+    let conversation = scenario.conversation();
+    let first = scenario.department("Support");
+    let second = scenario.department("Sales");
+    let before = scenario
+        .store
+        .conversations()
+        .get(scenario.org, conversation)
+        .expect("reads the conversation");
+
+    let transferred = scenario
+        .store
+        .conversations()
+        .transfer_audited_versioned(
+            scenario.org,
+            conversation,
+            Some(first),
+            Some("user:ana".to_owned()),
+            r#"{"reason":"first"}"#.to_owned(),
+            before.version,
+        )
+        .expect("transfers with the current version");
+    assert_eq!(transferred.status, ConversationStatus::Transferred);
+    assert_eq!(transferred.target_department, Some(first));
+    assert_eq!(transferred.version, before.version + 1);
+
+    let audits_before = scenario
+        .store
+        .audit()
+        .list(scenario.org, Page::with_limit(50))
+        .expect("reads the audit")
+        .len();
+    let events_before = scenario
+        .store
+        .org_events()
+        .list_since(scenario.org, None, 1_000)
+        .expect("reads the events")
+        .len();
+
+    let error = scenario
+        .store
+        .conversations()
+        .transfer_audited_versioned(
+            scenario.org,
+            conversation,
+            Some(second),
+            Some("user:bruno".to_owned()),
+            r#"{"reason":"stale"}"#.to_owned(),
+            before.version,
+        )
+        .expect_err("a stale expected version is refused");
+    match error {
+        StoreError::Domain(DomainError::VersionConflict {
+            entity,
+            expected,
+            current,
+            ..
+        }) => {
+            assert_eq!(entity, "conversation");
+            assert_eq!(expected, before.version);
+            assert_eq!(current, before.version + 1);
+        }
+        other => panic!("expected a version conflict, got {other:?}"),
+    }
+
+    let after = scenario
+        .store
+        .conversations()
+        .get(scenario.org, conversation)
+        .expect("reads the conversation");
+    assert_eq!(after.target_department, Some(first));
+    assert_eq!(after.version, before.version + 1);
+    assert_eq!(after.status, ConversationStatus::Transferred);
+    assert_eq!(
+        scenario
+            .store
+            .audit()
+            .list(scenario.org, Page::with_limit(50))
+            .expect("reads the audit")
+            .len(),
+        audits_before
+    );
+    assert_eq!(
+        scenario
+            .store
+            .org_events()
+            .list_since(scenario.org, None, 1_000)
+            .expect("reads the events")
+            .len(),
+        events_before
+    );
+}
+
+#[test]
+fn simultaneous_transfers_with_the_same_expected_version_let_one_win() {
+    let scenario = Scenario::new();
+    let conversation = scenario.conversation();
+    let support = scenario.department("Support");
+    let sales = scenario.department("Sales");
+    let before = scenario
+        .store
+        .conversations()
+        .get(scenario.org, conversation)
+        .expect("reads the conversation");
+    let expected = before.version;
+    let barrier = Arc::new(Barrier::new(2));
+    let store = &scenario.store;
+    let org = scenario.org;
+
+    let (first, second) = std::thread::scope(|scope| {
+        let first_barrier = Arc::clone(&barrier);
+        let first = scope.spawn(move || {
+            first_barrier.wait();
+            store.conversations().transfer_versioned(
+                org,
+                conversation,
+                Some(support),
+                Some("user:ana".to_owned()),
+                "{}".to_owned(),
+                expected,
+            )
+        });
+        let second_barrier = Arc::clone(&barrier);
+        let second = scope.spawn(move || {
+            second_barrier.wait();
+            store.conversations().transfer_versioned(
+                org,
+                conversation,
+                Some(sales),
+                Some("user:bruno".to_owned()),
+                "{}".to_owned(),
+                expected,
+            )
+        });
+        (
+            first.join().expect("first transfer thread"),
+            second.join().expect("second transfer thread"),
+        )
+    });
+
+    let (winner_department, loser) = match (first, second) {
+        (Ok(_), Err(error)) => (support, error),
+        (Err(error), Ok(_)) => (sales, error),
+        (Ok(_), Ok(_)) => panic!("two transfers accepted the same expected version"),
+        (Err(first), Err(second)) => panic!("no transfer won: {first:?}, {second:?}"),
+    };
+    assert!(
+        matches!(
+            loser,
+            StoreError::Domain(DomainError::VersionConflict { .. })
+        ),
+        "the losing transfer is a version conflict: {loser:?}"
+    );
+
+    let after = scenario
+        .store
+        .conversations()
+        .get(scenario.org, conversation)
+        .expect("reads the conversation");
+    assert_eq!(after.status, ConversationStatus::Transferred);
+    assert_eq!(after.target_department, Some(winner_department));
+    assert_eq!(after.version, before.version + 1);
+    let audits = scenario
+        .store
+        .audit()
+        .list(scenario.org, Page::with_limit(50))
+        .expect("reads the audit");
+    assert_eq!(
+        audits
+            .iter()
+            .filter(|entry| entry.action == "transfer")
+            .count(),
+        1
+    );
+    let events = scenario
+        .store
+        .org_events()
+        .list_since(scenario.org, None, 1_000)
+        .expect("reads the events");
+    assert_eq!(
+        events
+            .iter()
+            .filter(|event| event.kind == "assignment.changed")
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn transfer_keeps_the_message_history_intact() {
+    let scenario = Scenario::new();
+    let conversation = scenario.conversation();
+    let department = scenario.department("Support");
+    let messages = ["first", "second", "third"];
+    for text in messages {
+        scenario
+            .store
+            .messages()
+            .write(
+                scenario.org,
+                NewMessage {
+                    conversation_id: conversation,
+                    direction: Direction::Inbound,
+                    role: Role::User,
+                    origin: Origin::Agent,
+                    author_name: None,
+                    text: text.to_owned(),
+                    attachments_json: "[]".to_owned(),
+                    external_id: None,
+                    turn_id: None,
+                },
+            )
+            .expect("writes the message");
+    }
+    let before: Vec<String> = scenario
+        .store
+        .messages()
+        .list(scenario.org, conversation, Page::with_limit(50))
+        .expect("lists the messages")
+        .into_iter()
+        .map(|message| message.text)
+        .collect();
+    assert_eq!(before, messages);
+
+    let before_conversation = scenario
+        .store
+        .conversations()
+        .get(scenario.org, conversation)
+        .expect("reads the conversation");
+    scenario
+        .store
+        .conversations()
+        .transfer_audited_versioned(
+            scenario.org,
+            conversation,
+            Some(department),
+            Some("user:ana".to_owned()),
+            r#"{"reason":"handoff"}"#.to_owned(),
+            before_conversation.version,
+        )
+        .expect("transfers the conversation");
+
+    let after: Vec<String> = scenario
+        .store
+        .messages()
+        .list(scenario.org, conversation, Page::with_limit(50))
+        .expect("lists the messages")
+        .into_iter()
+        .map(|message| message.text)
+        .collect();
+    assert_eq!(after, before);
+    assert_eq!(
+        scenario
+            .store
+            .messages()
+            .count_rows(scenario.org, conversation)
+            .expect("counts the messages"),
+        3
+    );
 }

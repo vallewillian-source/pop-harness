@@ -621,7 +621,14 @@ fn query_conn(
     Ok(conversations)
 }
 
-type ConversationTransferRow = (String, bool, Option<String>, Option<String>, Option<String>);
+type ConversationTransferRow = (
+    String,
+    bool,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    i64,
+);
 type ConversationReopenRow = (i64, String, String, String, Option<String>, Option<String>);
 
 pub struct Conversations<'a>(pub(crate) &'a Store);
@@ -1290,7 +1297,35 @@ impl Conversations<'_> {
         actor_id: Option<String>,
         detail_json: String,
     ) -> TransitionOutcome<Conversation> {
-        self.transfer_internal(org, id, department_target, actor_id, detail_json, false)
+        self.transfer_internal(
+            org,
+            id,
+            department_target,
+            actor_id,
+            detail_json,
+            false,
+            None,
+        )
+    }
+
+    pub fn transfer_versioned(
+        &self,
+        org: OrgId,
+        id: ConversationId,
+        department_target: Option<DepartmentId>,
+        actor_id: Option<String>,
+        detail_json: String,
+        expected_version: u64,
+    ) -> TransitionOutcome<Conversation> {
+        self.transfer_internal(
+            org,
+            id,
+            department_target,
+            actor_id,
+            detail_json,
+            false,
+            Some(expected_version),
+        )
     }
 
     pub fn transfer_audited(
@@ -1301,9 +1336,38 @@ impl Conversations<'_> {
         actor_id: Option<String>,
         detail_json: String,
     ) -> TransitionOutcome<Conversation> {
-        self.transfer_internal(org, id, department_target, actor_id, detail_json, true)
+        self.transfer_internal(
+            org,
+            id,
+            department_target,
+            actor_id,
+            detail_json,
+            true,
+            None,
+        )
     }
 
+    pub fn transfer_audited_versioned(
+        &self,
+        org: OrgId,
+        id: ConversationId,
+        department_target: Option<DepartmentId>,
+        actor_id: Option<String>,
+        detail_json: String,
+        expected_version: u64,
+    ) -> TransitionOutcome<Conversation> {
+        self.transfer_internal(
+            org,
+            id,
+            department_target,
+            actor_id,
+            detail_json,
+            true,
+            Some(expected_version),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn transfer_internal(
         &self,
         org: OrgId,
@@ -1312,6 +1376,7 @@ impl Conversations<'_> {
         actor_id: Option<String>,
         detail_json: String,
         refuse_closed: bool,
+        expected_version: Option<u64>,
     ) -> TransitionOutcome<Conversation> {
         let now = self.0.now();
         let text_org = org.to_string();
@@ -1330,13 +1395,28 @@ impl Conversations<'_> {
             }
             let situation: Option<ConversationTransferRow> = conn
                 .query_row(
-                    "SELECT status, channel = 'site', assignee_id, target_department_id, personal_owner_id FROM conversations WHERE org_id = ?1 AND id = ?2",
+                    "SELECT status, channel = 'site', assignee_id, target_department_id, personal_owner_id, version FROM conversations WHERE org_id = ?1 AND id = ?2",
                     params![text_org, text_id],
-                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+                    |row| {
+                        Ok((
+                            row.get(0)?,
+                            row.get(1)?,
+                            row.get(2)?,
+                            row.get(3)?,
+                            row.get(4)?,
+                            row.get(5)?,
+                        ))
+                    },
                 )
                 .optional()?;
-            let Some((situation, is_site, previous_assignee, previous_department, personal_owner)) =
-                situation
+            let Some((
+                situation,
+                is_site,
+                previous_assignee,
+                previous_department,
+                personal_owner,
+                current_version,
+            )) = situation
             else {
                 return super::require::<()>(None, "conversation", &text_id);
             };
@@ -1363,6 +1443,17 @@ impl Conversations<'_> {
                     },
                 ));
             }
+            let version = current_version.max(0) as u64;
+            if let Some(expected) = expected_version
+                && expected != version
+            {
+                return Err(StoreError::Domain(poph_types::DomainError::VersionConflict {
+                    entity: "conversation",
+                    id: text_id.clone(),
+                    expected,
+                    current: version,
+                }));
+            }
             let changed = conn.execute(
                 "UPDATE conversations
                     SET status = 'transferred',
@@ -1371,16 +1462,24 @@ impl Conversations<'_> {
                         assigned_at = NULL,
                         version = version + 1,
                         updated_at = ?4
-                  WHERE org_id = ?1 AND id = ?2",
+                  WHERE org_id = ?1 AND id = ?2 AND version = ?5",
                 params![
                     text_org,
                     text_id,
                     department_target.map(|dep| dep.to_string()),
-                    now
+                    now,
+                    current_version
                 ],
             )?;
             if changed == 0 {
-                return super::require::<()>(None, "conversation", &text_id);
+                return Err(conflict_or_missing(
+                    conn,
+                    "conversations",
+                    "conversation",
+                    &text_id,
+                    &text_org,
+                    expected_version.unwrap_or(version),
+                ));
             }
             let target_department = department_target
                 .map(|department| department.to_string())
@@ -2508,6 +2607,7 @@ pub(crate) fn repoint_conversations_for_integration_agent(
         "SELECT id, status, agent_id, assignee_id, assigned_at, target_department_id
            FROM conversations
           WHERE org_id = ?1 AND integration_id = ?2 AND status <> 'closed'
+                AND personal_owner_id IS NULL
           ORDER BY id",
     )?;
     let rows = statement.query_map(params![org, integration], |row| {
