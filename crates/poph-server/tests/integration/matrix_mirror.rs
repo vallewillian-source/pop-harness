@@ -1136,3 +1136,42 @@ async fn device_outside_room_defers_message_without_losing_it() {
     assert_eq!(of_device.len(), 1);
     assert_eq!(of_device[0].txn, txn_for(&message.to_string()));
 }
+
+#[tokio::test]
+async fn personal_conversations_are_never_mirrored() {
+    let scenario = Scenario::new("personal");
+    let store = scenario.store();
+    let org = create_org(&store, "a");
+    let agent = create_agent(&store, org);
+    let company = create_conversation(&store, org, agent, "+5511111");
+    let personal = create_conversation(&store, org, agent, "+5522222");
+    store.matrix().enable(org).expect("enables the mirror");
+    scenario
+        .connection()
+        .execute(
+            "UPDATE conversations SET personal_owner_id = 'user:ana' WHERE id = ?1",
+            rusqlite::params![personal.to_string()],
+        )
+        .expect("sets the personal owner");
+
+    let personal_txn = txn_for(&client_message(&store, org, personal, "ANA-PRIVATE-TEXT"));
+    let company_txn = txn_for(&client_message(&store, org, company, "COMPANY-TEXT"));
+
+    let destination = Fake::new(Mode::Normal);
+    let report = mirror(Arc::clone(&store), Arc::clone(&destination))
+        .cycle()
+        .await
+        .expect("cycle");
+
+    assert_eq!(report.sent, 1, "{report:?}");
+    assert_eq!(destination.room_calls.load(Ordering::SeqCst), 1);
+    let events = destination.created_events();
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert_eq!(events[0].room, room_for(company));
+    assert_eq!(events[0].txn, company_txn);
+    assert_eq!(events[0].body, "COMPANY-TEXT");
+    assert!(!events.iter().any(|event| event.txn == personal_txn));
+    assert!(destination.room_txns(&room_for(personal)).is_empty());
+    let failures = store.matrix().list_failures(org, 10).expect("failures");
+    assert!(failures.is_empty(), "{failures:?}");
+}

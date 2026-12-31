@@ -376,7 +376,7 @@ fn render(
         Resource::Products => products(store, org, filter, limit)?,
         Resource::Departments => departments(store, org, filter, limit)?,
         Resource::Members => members(store, org, filter, limit)?,
-        Resource::Cases => cases(store, org, filter, limit)?,
+        Resource::Cases => cases(store, org, caller, filter, limit)?,
         Resource::Usage => usage(store, org, filter, limit)?,
     };
     if rows.is_empty() {
@@ -440,6 +440,8 @@ fn conversations(
         search: search_of(filter).map(str::to_owned),
         queue: resource == Resource::Queue,
         visibility: visibility_of(store, org, caller)?,
+        viewer: Some(caller.actor.clone()),
+        person: (!caller.actor.trim().is_empty()).then(|| caller.actor.clone()),
         ..FilterConversations::default()
     };
     let (rows, total) = store
@@ -700,6 +702,7 @@ fn members(
 fn cases(
     store: &Store,
     org: OrgId,
+    caller: &Caller,
     filter: &Filter,
     limit: u32,
 ) -> Result<(Vec<Row>, u64), String> {
@@ -713,9 +716,18 @@ fn cases(
         status,
         ..RecordFilter::default()
     };
+    let visibility = visibility_of(store, org, caller)?;
+    let person = (!caller.actor.trim().is_empty()).then(|| caller.actor.clone());
     let (rows, total) = store
         .cases()
-        .list_query(org, &record_filter, search_of(filter), limit)
+        .list_query_visible(
+            org,
+            &record_filter,
+            search_of(filter),
+            limit,
+            visibility.as_ref(),
+            person.as_deref(),
+        )
         .map_err(|error| format!("could not query cases: {error}"))?;
     let now = store.now();
     let rows = rows

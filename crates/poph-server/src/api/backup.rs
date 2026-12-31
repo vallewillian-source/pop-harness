@@ -115,6 +115,7 @@ fn build_file(
 ) -> Result<(Vec<u8>, String), ApiError> {
     let mut snapshot = e.store.org_snapshot(org, include_conversations)?;
     let personal_contacts_omitted = backup::omit_personal_contacts(&mut snapshot);
+    let personal_conversations_omitted = backup::omit_personal_conversations(&mut snapshot);
     let blobs = read_blobs(e, &snapshot, org)?;
     let key = e.encryption_key.clone();
     let name_of_secret = move |blob: &[u8]| -> Option<Vec<String>> {
@@ -127,6 +128,7 @@ fn build_file(
         e.store.now(),
         &blobs,
         personal_contacts_omitted,
+        personal_conversations_omitted,
         &name_of_secret,
     );
     let bytes = serde_json::to_vec(&document).map_err(|_| {

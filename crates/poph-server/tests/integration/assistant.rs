@@ -1779,3 +1779,127 @@ async fn client_tools_emit_no_tool_events() {
     assert_eq!(parsed.last().expect("message.end").data["state"], "done");
     assert!(assert_tool_pairs(&parsed).is_empty());
 }
+
+#[tokio::test]
+async fn pop_bot_uses_the_real_person_and_hides_other_peoples_personal_conversations() {
+    let c = Scenario::new_external(
+        "personal-scope",
+        vec![
+            query_script("bruno", &["conversations", "cases"]),
+            done_script("done"),
+            query_script("ana", &["conversations", "cases"]),
+            done_script("done"),
+        ],
+        true,
+    )
+    .await;
+    let bruno = c.external_token("bruno", &["admin"]);
+    let ana = c.external_token("ana", &["admin"]);
+    let bruno_thread = c.create_thread(&bruno, Some("Bruno")).await;
+    let bruno_id = bruno_thread["id"].as_str().expect("thread id").to_owned();
+    let ana_thread = c.create_thread(&ana, Some("Ana")).await;
+    let ana_id = ana_thread["id"].as_str().expect("thread id").to_owned();
+    let agent = c
+        .store
+        .agents()
+        .assistant(c.org)
+        .expect("assistant query")
+        .expect("assistant agent");
+    let company = c
+        .store
+        .conversations()
+        .create(
+            c.org,
+            NewConversation {
+                agent_id: agent.id,
+                integration_id: None,
+                channel: "whatsapp".to_owned(),
+                external_peer: Some("5511911111111".to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("company conversation");
+    let personal = c
+        .store
+        .conversations()
+        .create(
+            c.org,
+            NewConversation {
+                agent_id: agent.id,
+                integration_id: None,
+                channel: "whatsapp".to_owned(),
+                external_peer: Some("5511922222222".to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("personal conversation");
+    c.store
+        .conversations()
+        .set_customer_name(c.org, company.id, "COMPANY-NAME")
+        .expect("company name");
+    c.store
+        .conversations()
+        .set_customer_name(c.org, personal.id, "ANA-PRIVATE-NAME")
+        .expect("personal name");
+    rusqlite::Connection::open(c.store.harness_path())
+        .expect("opens database")
+        .execute(
+            "UPDATE conversations SET personal_owner_id = ?1 WHERE id = ?2",
+            rusqlite::params!["user:ana", personal.id.to_string()],
+        )
+        .expect("sets the personal owner");
+    let personal_case = c
+        .store
+        .cases()
+        .by_conversation(c.org, personal.id)
+        .expect("case query")
+        .expect("personal case");
+
+    let response = c.send_message(&bruno, &bruno_id, "what do I see?").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = response.text().await.expect("SSE body");
+    assert!(body.contains("message.end"), "{body}");
+
+    let response = c.send_message(&ana, &ana_id, "what do I see?").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = response.text().await.expect("SSE body");
+    assert!(body.contains("message.end"), "{body}");
+
+    let outputs = tool_outputs(&c.llm.received());
+    let bruno_conversations = outputs
+        .get("bruno-conversations")
+        .expect("bruno conversations");
+    assert!(
+        bruno_conversations.contains(&company.id.to_string()),
+        "{bruno_conversations}"
+    );
+    assert!(
+        !bruno_conversations.contains(&personal.id.to_string()),
+        "{bruno_conversations}"
+    );
+    assert!(
+        !bruno_conversations.contains("ANA-PRIVAT"),
+        "{bruno_conversations}"
+    );
+    let bruno_cases = outputs.get("bruno-cases").expect("bruno cases");
+    assert!(
+        !bruno_cases.contains(&personal_case.id.to_string()),
+        "{bruno_cases}"
+    );
+    assert!(!bruno_cases.contains("551192222222"), "{bruno_cases}");
+
+    let ana_conversations = outputs.get("ana-conversations").expect("ana conversations");
+    assert!(
+        ana_conversations.contains(&personal.id.to_string()),
+        "{ana_conversations}"
+    );
+    assert!(
+        ana_conversations.contains("ANA-PRIVAT"),
+        "{ana_conversations}"
+    );
+    let ana_cases = outputs.get("ana-cases").expect("ana cases");
+    assert!(
+        ana_cases.contains(&personal_case.id.to_string()),
+        "{ana_cases}"
+    );
+}

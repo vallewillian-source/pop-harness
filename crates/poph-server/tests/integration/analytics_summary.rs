@@ -495,3 +495,98 @@ async fn isolation_and_authentication() {
     let (status, body) = scenario.get(&path, &token).await;
     assert_eq!(status, StatusCode::OK, "own org reads: {body}");
 }
+
+#[tokio::test]
+async fn personal_conversations_and_their_cases_are_excluded() {
+    let scenario = Scenario::new("personal").await;
+    let org = scenario.create_org("personal").await;
+    let token = scenario.create_token(&org).await;
+    let agent = scenario.create_agent(&org, &token, "atendente").await;
+    let conn = scenario.connection();
+    for (id, owner, situation) in [
+        ("company-open", None, "open"),
+        ("company-closed", None, "closed"),
+        ("personal-open", Some("user:ana"), "open"),
+        ("personal-closed", Some("user:ana"), "closed"),
+    ] {
+        conn.execute(
+            "INSERT INTO conversations (id, org_id, agent_id, integration_id, channel,
+                                        external_peer, status, target_department_id, summary,
+                                        version, created_at, updated_at, last_message_at,
+                                        personal_owner_id)
+             VALUES (?1, ?2, ?3, NULL, 'whatsapp', 'cliente-ficticio', ?4, NULL, NULL, 1,
+                     500, 500, 500, ?5)",
+            rusqlite::params![id, org, agent, situation, owner],
+        )
+        .expect("conversation");
+    }
+    for (id, conversation, situation, opened_at, closed_at) in [
+        ("company-open-case", "company-open", "open", 500, None),
+        (
+            "company-closed-case",
+            "company-closed",
+            "closed",
+            500,
+            Some(1500),
+        ),
+        ("personal-open-case", "personal-open", "open", 500, None),
+        (
+            "personal-closed-case",
+            "personal-closed",
+            "closed",
+            500,
+            Some(1500),
+        ),
+    ] {
+        conn.execute(
+            "INSERT INTO cases (id, org_id, conversation_id, agent_id, channel, external_peer,
+                                status, opened_at, closed_at, closed_by, closed_reason, version)
+             VALUES (?1, ?2, ?3, ?4, 'whatsapp', 'cliente-ficticio', ?5, ?6, ?7,
+                     CASE WHEN ?7 IS NULL THEN NULL ELSE 'customer' END,
+                     CASE WHEN ?7 IS NULL THEN NULL ELSE 'atendimento encerrado' END, 1)",
+            rusqlite::params![
+                id,
+                org,
+                conversation,
+                agent,
+                situation,
+                opened_at,
+                closed_at
+            ],
+        )
+        .expect("case");
+    }
+    for (id, case, node) in [
+        ("run-company", "company-open-case", "company_node"),
+        ("run-personal", "personal-open-case", "personal_node"),
+    ] {
+        conn.execute(
+            "INSERT INTO flow_executions (id, org_id, case_id, flow_id, revision_id, status,
+                                          current_node, data_json, result, end_reason, started_at,
+                                          completed_at, version)
+             VALUES (?1, ?2, ?3, ?4, ?5, 'active', ?6, '{}', NULL, NULL, 700, NULL, 1)",
+            rusqlite::params![
+                id,
+                org,
+                case,
+                uuid::Uuid::now_v7().to_string(),
+                uuid::Uuid::now_v7().to_string(),
+                node
+            ],
+        )
+        .expect("flow run");
+    }
+    let (status, body) = scenario
+        .get(&format!("{}?from=1000&to=2000", summary_path(&org)), &token)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(as_integer(&body, "open_cases"), 1, "{body}");
+    assert_eq!(as_integer(&body, "closed_cases"), 1, "{body}");
+    assert_eq!(as_integer(&body, "open_conversations"), 1, "{body}");
+    assert_eq!(body["avg_resolution_ms"], 1000.0, "{body}");
+    assert_eq!(
+        body["active_flow_nodes"],
+        json!([{ "node_id": "company_node", "count": 1 }]),
+        "{body}"
+    );
+}

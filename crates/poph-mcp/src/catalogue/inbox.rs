@@ -61,7 +61,7 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
         ToolSpec::new(
             "conversations_list",
             "List conversations",
-            "Reads a page of organization conversations with optional filters: free-text search, status, assignee or unassigned, department, channel, unread, queue, recent ordering and cursor pagination. The result includes per-view counters and the next cursor.",
+            "Reads a page of organization conversations visible to the caller with optional filters: free-text search, status, assignee or unassigned, department, channel, unread, queue, line, recent ordering and cursor pagination. Personal conversations are visible only to their owner; `line=personal` with `line_owner=me` lists only the caller's personal conversations. The result includes per-view counters and the next cursor.",
             Toolset::Inbox,
             Method::GET,
             CONVERSATIONS,
@@ -84,6 +84,8 @@ pub(crate) fn tools() -> Vec<ToolSpec> {
                     "external_peer",
                     "last_activity_before",
                     "queue",
+                    "line",
+                    "line_owner",
                 ]),
         )
         .with_shaping(ShapingHints::pagination("cursor", "next_cursor"))

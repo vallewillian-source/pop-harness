@@ -281,7 +281,7 @@ Customer conversations: reading, replying, reactions and lifecycle
 - Effect: `read`
 - Annotations: read-only `true`, destructive `false`, idempotent `true`, open-world `false`
 - Operations: `GET /admin/v1/orgs/{org_id}/conversations`
-- Description: Reads a page of organization conversations with optional filters: free-text search, status, assignee or unassigned, department, channel, unread, queue, recent ordering and cursor pagination. The result includes per-view counters and the next cursor.
+- Description: Reads a page of organization conversations visible to the caller with optional filters: free-text search, status, assignee or unassigned, department, channel, unread, queue, line, recent ordering and cursor pagination. Personal conversations are visible only to their owner; `line=personal` with `line_owner=me` lists only the caller's personal conversations. The result includes per-view counters and the next cursor.
 
 ### `internal`
 

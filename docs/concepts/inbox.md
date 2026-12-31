@@ -87,6 +87,15 @@ attention there. The rail Internas item carries its own counter: unread personal
 (`line=personal&line_owner=me&unread=true`, `counts.unread`) plus the unread of every internal
 conversation, refreshed on the same shell events as the other rail counters.
 
+The personal visibility rule reaches the indirect surfaces too. A personal conversation is visible only to
+the person in `personal_owner_id`; a manager, an administrator, an org token or another person never reads it
+through the Console assistant query tool, the MCP tools (`conversations_list` accepts `line` and `line_owner` like the
+REST route), the conversation analytics, the SLA analytics, the operational summary, or the Matrix mirror,
+which skips its messages and never creates a room for it. Analytics totals, breakdowns and stale items exclude
+personal conversations for everyone. A Console backup omits personal conversations and the rows that belong
+to them and records `personal_conversations_omitted`
+([backup format](../reference/backup-format.md)); the full server export still carries them.
+
 ### 2.1 Preview, tab counters and department counters
 
 Every item of `GET …/conversations` carries the newest message of the conversation:

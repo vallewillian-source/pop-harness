@@ -777,10 +777,15 @@ fn personal_contacts_are_omitted_and_counted_for_api_files() {
     let channels = &snapshot.tables["channel_contacts"];
     assert_eq!(channels.len(), 1);
     assert_eq!(channels[0]["integration_id"], company.to_string());
-    let document =
-        backup_document::document(&snapshot, true, T0, &BTreeMap::new(), omitted, &|_blob| {
-            None
-        });
+    let document = backup_document::document(
+        &snapshot,
+        true,
+        T0,
+        &BTreeMap::new(),
+        omitted,
+        0,
+        &|_blob| None,
+    );
     assert_eq!(document["personal_contacts_omitted"], 1);
     assert_eq!(
         document["tables"]["channel_contacts"]
@@ -804,7 +809,9 @@ fn personal_contacts_are_omitted_and_counted_for_api_files() {
     let mut without_mut = without;
     assert_eq!(omit_personal_contacts(&mut without_mut), 0);
     let document_without =
-        backup_document::document(&without_mut, false, T0, &BTreeMap::new(), 0, &|_blob| None);
+        backup_document::document(&without_mut, false, T0, &BTreeMap::new(), 0, 0, &|_blob| {
+            None
+        });
     assert!(document_without["tables"].get("channel_contacts").is_none());
     assert!(document_without["tables"].get("org_contacts").is_none());
     let _ = personal;
@@ -826,7 +833,7 @@ fn old_file_without_contact_tables_still_imports() {
         snapshot.tables.remove(table);
     }
     let document =
-        backup_document::document(&snapshot, true, T0, &BTreeMap::new(), 0, &|_blob| None);
+        backup_document::document(&snapshot, true, T0, &BTreeMap::new(), 0, 0, &|_blob| None);
     let mut legacy: Value = document;
     legacy["format_version"] = json!(1);
     let read =

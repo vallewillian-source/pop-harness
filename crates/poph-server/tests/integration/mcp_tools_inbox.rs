@@ -515,6 +515,16 @@ impl Harness {
             .id
     }
 
+    fn set_personal_owner(&self, conversation: ConversationId, owner: &str) {
+        rusqlite::Connection::open(self.store.harness_path())
+            .expect("opens database")
+            .execute(
+                "UPDATE conversations SET personal_owner_id = ?1 WHERE id = ?2",
+                rusqlite::params![owner, conversation.to_string()],
+            )
+            .expect("sets personal owner");
+    }
+
     fn set_customer_name(&self, conversation: ConversationId, name: &str) {
         self.store
             .conversations()
@@ -3113,4 +3123,91 @@ async fn conversation_reply_tools_carry_quote_fence_untrusted_text_and_drop_thum
         json!(target.to_string())
     );
     assert!(file_sent["message"].get("can_reply").is_some());
+}
+
+#[tokio::test]
+async fn personal_conversations_are_visible_only_to_their_owner_through_mcp() {
+    let h = Harness::spawn("personal", |_| {}).await;
+    let ana = h.jwt("ana", &["operator"]);
+    let bob = h.jwt("bob", &["operator"]);
+    let manager = h.manager();
+    let read_key = h.mcp_key(Some(Level::Read));
+    let company = h.conversation("5511911111111", None);
+    h.inbound_message(company, "company text");
+    let personal = h.conversation("5511922222222", None);
+    h.set_personal_owner(personal, "user:ana");
+    h.inbound_message(personal, "ANA-PERSONAL-SECRET");
+
+    let ana_list = h
+        .call_tool(
+            &ana,
+            "conversations_list",
+            json!({"line": "personal", "line_owner": "me"}),
+        )
+        .await
+        .success_structured();
+    assert_eq!(ids_of(&ana_list), vec![personal.to_string()], "{ana_list}");
+    let ana_get = h
+        .call_tool(
+            &ana,
+            "conversation_get",
+            json!({"conversation_id": personal.to_string()}),
+        )
+        .await
+        .success_structured();
+    assert_eq!(ana_get["id"], json!(personal.to_string()));
+
+    for token in [&bob, &manager, &read_key] {
+        let list = h
+            .call_tool(token, "conversations_list", json!({}))
+            .await
+            .success_structured();
+        let ids = ids_of(&list);
+        assert!(ids.contains(&company.to_string()), "{list}");
+        assert!(!ids.contains(&personal.to_string()), "{list}");
+        let raw = list.to_string();
+        assert!(!raw.contains("5511922222222"), "{raw}");
+        assert!(!raw.contains("ANA-PERSONAL-SECRET"), "{raw}");
+
+        let hidden_get = h
+            .call_tool(
+                token,
+                "conversation_get",
+                json!({"conversation_id": personal.to_string()}),
+            )
+            .await;
+        assert!(hidden_get.is_error(), "{}", hidden_get.body);
+        assert!(
+            hidden_get.error_text().contains("404"),
+            "{}",
+            hidden_get.body
+        );
+        let hidden_messages = h
+            .call_tool(
+                token,
+                "conversation_messages_list",
+                json!({"conversation_id": personal.to_string()}),
+            )
+            .await;
+        assert!(hidden_messages.is_error(), "{}", hidden_messages.body);
+        assert!(
+            hidden_messages.error_text().contains("404"),
+            "{}",
+            hidden_messages.body
+        );
+        let counts = h
+            .call_tool(token, "conversation_counts", json!({}))
+            .await
+            .success_structured();
+        assert!(!counts.to_string().contains("5511922222222"), "{counts}");
+    }
+    let bob_personal = h
+        .call_tool(
+            &bob,
+            "conversations_list",
+            json!({"line": "personal", "line_owner": "me"}),
+        )
+        .await
+        .success_structured();
+    assert!(ids_of(&bob_personal).is_empty(), "{bob_personal}");
 }
