@@ -635,7 +635,7 @@ async fn webhook_reply_with_other_remote_jid_is_elsewhere() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn webhook_reply_in_another_conversation_of_same_contact_is_chat_scope() {
+async fn webhook_reply_quoting_old_conversation_reopens_its_owner_and_links_local_text() {
     let h = Harness::build("chat-scope", Vec::new()).await;
     let original = h
         .deliver(text_event(
@@ -683,19 +683,34 @@ async fn webhook_reply_in_another_conversation_of_same_contact_is_chat_scope() {
         ))
         .await;
     assert_eq!(received["situation"], "new", "{received}");
-    let stored = h
-        .stored_reply("MSG-RPL-CHAT-1")
-        .expect("chat scope reply row");
-    assert_eq!(stored.conversation_id, current.id.to_string());
-    assert_eq!(stored.scope, "chat");
-    assert_eq!(stored.quoted_message_id, None);
+    let reopened = h
+        .store
+        .conversations()
+        .get(h.org, old_conversation.id)
+        .expect("reads the reopened conversation");
+    assert_eq!(reopened.status, ConversationStatus::Open);
+    assert_eq!(
+        h.store
+            .messages()
+            .count_rows(h.org, current.id)
+            .expect("counts current messages"),
+        0
+    );
+    let old_message_id = h.message_id("MSG-RPL-OLD-CONV-1");
+    let stored = h.stored_reply("MSG-RPL-CHAT-1").expect("linked reply row");
+    assert_eq!(stored.conversation_id, old_conversation.id.to_string());
+    assert_eq!(stored.scope, "conversation");
+    assert_eq!(
+        stored.quoted_message_id.as_deref(),
+        Some(old_message_id.as_str())
+    );
     assert_eq!(stored.chat_key.as_deref(), Some(PHONE));
     assert_eq!(
         stored.quoted_external_id.as_deref(),
         Some("MSG-RPL-OLD-CONV-1")
     );
     assert_eq!(stored.author_kind, "contact");
-    assert_eq!(stored.text, "Forged snippet");
+    assert_eq!(stored.text, "Earlier conversation message");
 }
 
 #[tokio::test(flavor = "multi_thread")]

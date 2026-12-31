@@ -3414,3 +3414,102 @@ fn round3_backup_moved_message_without_reply_row_rolls_back_and_old_backup_impor
         2
     );
 }
+
+#[test]
+fn i15_personal_quote_in_another_conversation_omits_text_including_late_link() {
+    let scenario = Scenario::new("i15", 1_000);
+    let store = scenario.store();
+    let ready = prepare(store, "i15");
+    let personal_chat = conversation(store, &ready, PEER);
+    connection(store)
+        .execute(
+            "UPDATE conversations SET personal_owner_id = 'user:ana'
+              WHERE org_id = ?1 AND id = ?2",
+            params![ready.org.to_string(), personal_chat.id.to_string()],
+        )
+        .expect("marks the conversation as personal");
+    let company_chat = conversation(store, &ready, PEER);
+    let original = message(store, ready.org, personal_chat.id, "personal secret");
+    insert_ref(
+        store,
+        ready.org,
+        ready.integration,
+        PEER,
+        "EXT-PERSONAL-LINKED",
+        personal_chat.id,
+        original.id,
+        None,
+        true,
+        None,
+        1_000,
+    );
+    let same_chat_message = message(store, ready.org, personal_chat.id, "reply in personal");
+    let same_chat = store
+        .replies()
+        .insert_inbound(
+            ready.org,
+            personal_chat.id,
+            same_chat_message.id,
+            inbound("EXT-PERSONAL-LINKED", "wire snippet", ReplyKind::Text, None),
+        )
+        .expect("inserts the same conversation reply")
+        .expect("same conversation reply exists");
+    assert_eq!(same_chat.summary.text, "personal secret");
+    assert_eq!(same_chat.scope, ReplyScope::Conversation);
+
+    let reply_message = message(store, ready.org, company_chat.id, "reply in company");
+    let stored = store
+        .replies()
+        .insert_inbound(
+            ready.org,
+            company_chat.id,
+            reply_message.id,
+            inbound(
+                "EXT-PERSONAL-LINKED",
+                "wire snippet from personal",
+                ReplyKind::Text,
+                None,
+            ),
+        )
+        .expect("inserts the cross conversation reply")
+        .expect("cross conversation reply exists");
+    assert_eq!(stored.scope, ReplyScope::Chat);
+    assert_eq!(stored.quoted_message_id, None);
+    assert_eq!(stored.summary.text, "");
+
+    let late_original = message(store, ready.org, personal_chat.id, "late personal secret");
+    let late_reply_message = message(store, ready.org, company_chat.id, "late reply");
+    let pending = store
+        .replies()
+        .insert_inbound(
+            ready.org,
+            company_chat.id,
+            late_reply_message.id,
+            inbound(
+                "EXT-PERSONAL-LATE",
+                "late wire snippet",
+                ReplyKind::Text,
+                Some(jpeg_thumbnail(64)),
+            ),
+        )
+        .expect("inserts the pending reply")
+        .expect("pending reply exists");
+    assert_eq!(pending.summary.text, "late wire snippet");
+    assert!(pending.summary.thumbnail.is_some());
+    store
+        .replies()
+        .link_pending(
+            ready.org,
+            ready.integration,
+            PEER,
+            "EXT-PERSONAL-LATE",
+            personal_chat.id,
+            late_original.id,
+        )
+        .expect("links the pending reply");
+    let after = load_reply(store, ready.org, company_chat.id, late_reply_message.id);
+    assert_eq!(after.scope, ReplyScope::Chat);
+    assert_eq!(after.quoted_message_id, None);
+    assert_eq!(after.summary.text, "");
+    assert_eq!(after.summary.thumbnail, None);
+}

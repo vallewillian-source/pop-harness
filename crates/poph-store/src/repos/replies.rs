@@ -348,6 +348,7 @@ struct LocalMessage {
     attachment: Option<LocalAttachment>,
     participant: Option<String>,
     from_me: bool,
+    personal: bool,
 }
 
 struct ChannelRefRow {
@@ -708,7 +709,7 @@ fn insert_inbound_inner(
     let mut integration_id: Option<String> = None;
     let mut chat_key: Option<String> = None;
     let mut stored_external_id: Option<String> = None;
-    let summary;
+    let mut summary;
 
     if let Some((integration, external_peer, _channel)) = context {
         let group = is_group_chat(Some(&external_peer)) || is_group_chat(peer.as_deref());
@@ -716,10 +717,21 @@ fn insert_inbound_inner(
             && other_peer != external_peer.as_str()
         {
             scope = ReplyScope::Elsewhere;
+            let personal = quoted_personal_conversation(
+                conn,
+                org,
+                &integration,
+                other_peer,
+                external_id,
+                &conversation_check,
+            )?;
             integration_id = Some(integration);
             chat_key = Some(other_peer.to_owned());
             stored_external_id = Some(external_id.to_owned());
             summary = received_summary(reply, group);
+            if personal {
+                omit_personal_quote(&mut summary);
+            }
         } else {
             let linked: Option<(String, String)> = conn
                 .query_row(
@@ -751,12 +763,16 @@ fn insert_inbound_inner(
                     summary =
                         local_reply_summary(conn, org, &local, received_text, received_thumbnail)?;
                 }
-                Some(_) => {
+                Some((ref_conversation, _)) => {
                     scope = ReplyScope::Chat;
+                    let personal = conversation_is_personal(conn, org, &ref_conversation)?;
                     integration_id = Some(integration);
                     chat_key = Some(external_peer);
                     stored_external_id = Some(external_id.to_owned());
                     summary = received_summary(reply, group);
+                    if personal {
+                        omit_personal_quote(&mut summary);
+                    }
                 }
                 None => {
                     integration_id = Some(integration);
@@ -931,6 +947,15 @@ fn link_pending_inner(
                     new_mime,
                     new_data
                 ],
+            )
+            .map_err(StoreError::from)?
+        } else if local.personal {
+            conn.execute(
+                "UPDATE message_replies
+                    SET scope = 'chat', text = '', thumb_mime = NULL, thumb_data = NULL
+                  WHERE org_id = ?1 AND message_id = ?2
+                    AND quoted_message_id IS NULL AND scope = 'conversation'",
+                params![org, reply_message],
             )
             .map_err(StoreError::from)?
         } else {
@@ -1247,7 +1272,7 @@ fn load_local_message(
         .query_row(
             "SELECT m.id, m.conversation_id, m.direction, m.role, m.origin, m.text, m.turn_id,
                     m.author_id, m.author_name, c.channel, c.integration_id, c.external_peer,
-                    c.client_name, c.agent_id, a.name
+                    c.client_name, c.agent_id, a.name, c.personal_owner_id IS NOT NULL
                FROM messages m
                JOIN conversations c ON c.org_id = m.org_id AND c.id = m.conversation_id
                LEFT JOIN agents a ON a.org_id = c.org_id AND a.id = c.agent_id
@@ -1271,6 +1296,7 @@ fn load_local_message(
                     row.get::<_, Option<String>>(12)?,
                     row.get::<_, String>(13)?,
                     row.get::<_, Option<String>>(14)?,
+                    row.get::<_, bool>(15)?,
                 ))
             },
         )
@@ -1292,6 +1318,7 @@ fn load_local_message(
         client_name,
         agent_id,
         agent_name,
+        personal,
     )) = row
     else {
         return Ok(None);
@@ -1365,6 +1392,7 @@ fn load_local_message(
         attachment,
         participant: participant.filter(|value| !value.trim().is_empty()),
         from_me,
+        personal,
     }))
 }
 
@@ -1618,6 +1646,49 @@ fn received_summary(reply: &InboundReply, group: bool) -> ReplySummary {
         protected: reply.protected,
         thumbnail: normalize_thumbnail(reply.thumbnail.clone()),
     }
+}
+
+fn omit_personal_quote(summary: &mut ReplySummary) {
+    summary.text.clear();
+    summary.thumbnail = None;
+}
+
+fn conversation_is_personal(
+    conn: &Connection,
+    org: &str,
+    conversation: &str,
+) -> TransitionOutcome<bool> {
+    conn.query_row(
+        "SELECT EXISTS(
+            SELECT 1 FROM conversations
+             WHERE org_id = ?1 AND id = ?2 AND personal_owner_id IS NOT NULL
+         )",
+        params![org, conversation],
+        |row| row.get(0),
+    )
+    .map_err(StoreError::from)
+}
+
+fn quoted_personal_conversation(
+    conn: &Connection,
+    org: &str,
+    integration: &str,
+    chat_key: &str,
+    external_id: &str,
+    conversation: &str,
+) -> TransitionOutcome<bool> {
+    conn.query_row(
+        "SELECT EXISTS(
+            SELECT 1 FROM message_channel_refs r
+            JOIN conversations c ON c.org_id = r.org_id AND c.id = r.conversation_id
+             WHERE r.org_id = ?1 AND r.integration_id = ?2 AND r.chat_key = ?3
+               AND r.external_id = ?4 AND r.conversation_id <> ?5
+               AND c.personal_owner_id IS NOT NULL
+         )",
+        params![org, integration, chat_key, external_id, conversation],
+        |row| row.get(0),
+    )
+    .map_err(StoreError::from)
 }
 
 fn non_empty_option(value: Option<&str>) -> Option<String> {
