@@ -1,6 +1,7 @@
 use poph_core::llm::Tool;
 use poph_store::{
     Conversation, ConversationVisibility, FilterConversations, RecordFilter, Status, Store,
+    ViewerScope,
 };
 use poph_types::config::AuthLevel;
 use poph_types::{ConversationId, DepartmentId, OrgId, RecordStatus};
@@ -512,6 +513,24 @@ fn visibility_of(
     }))
 }
 
+fn viewer_scope_of(store: &Store, org: OrgId, caller: &Caller) -> Result<ViewerScope, String> {
+    let departments = if caller.level == AuthLevel::Write {
+        Some(
+            store
+                .department_memberships()
+                .departments_of(org, &caller.actor)
+                .map_err(|error| format!("could not read the caller departments: {error}"))?,
+        )
+    } else {
+        None
+    };
+    Ok(ViewerScope {
+        actor_id: caller.actor.clone(),
+        person: (!caller.actor.trim().is_empty()).then(|| caller.actor.clone()),
+        departments,
+    })
+}
+
 fn assistants(
     store: &Store,
     org: OrgId,
@@ -716,18 +735,10 @@ fn cases(
         status,
         ..RecordFilter::default()
     };
-    let visibility = visibility_of(store, org, caller)?;
-    let person = (!caller.actor.trim().is_empty()).then(|| caller.actor.clone());
+    let scope = viewer_scope_of(store, org, caller)?;
     let (rows, total) = store
         .cases()
-        .list_query_visible(
-            org,
-            &record_filter,
-            search_of(filter),
-            limit,
-            visibility.as_ref(),
-            person.as_deref(),
-        )
+        .list_query_visible(org, &record_filter, search_of(filter), limit, Some(&scope))
         .map_err(|error| format!("could not query cases: {error}"))?;
     let now = store.now();
     let rows = rows

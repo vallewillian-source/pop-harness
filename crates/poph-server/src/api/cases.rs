@@ -138,11 +138,11 @@ pub async fn list(
     }
     .page()?;
     let visibility = visibility_of(&e, org, &ident)?;
-    let restriction = visibility.restriction();
+    let scope = visibility.viewer_scope();
     let cases = e
         .store
         .cases()
-        .list_visible(org, &filter, page, restriction.as_ref())?;
+        .list_visible(org, &filter, page, Some(&scope))?;
     let next_cursor = next_cursor(&cases, page.limit, |case| case.id.to_string());
     let no_assistant_anchor = e.store.agents().no_assistant_anchor(org)?;
     let items: Vec<Value> = cases

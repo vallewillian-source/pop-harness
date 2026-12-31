@@ -8,9 +8,7 @@ use crate::Store;
 use crate::error::{StoreError, TransitionOutcome};
 use crate::metrics::ExecutionMetrics;
 use crate::model::{Case, NewRecord, NewRecordEvent, Page, RecordEvent, RecordFilter};
-use crate::repos::conversations::{
-    ConversationVisibility, operator_visibility_sql, personal_visibility_sql,
-};
+use crate::repos::conversations::{ViewerScope, scoped_visibility_sql};
 use crate::repos::{column_id, column_u64, id_optional, require};
 
 const COLUMNS: &str =
@@ -111,7 +109,7 @@ impl Cases<'_> {
         org: OrgId,
         filter: &RecordFilter,
         page: Page,
-        visibility: Option<&ConversationVisibility>,
+        visibility: Option<&ViewerScope>,
     ) -> TransitionOutcome<Vec<Case>> {
         let mut conditions = vec!["org_id = ?1".to_owned()];
         let mut values: Vec<rusqlite::types::Value> =
@@ -137,19 +135,7 @@ impl Cases<'_> {
             conditions.push(format!("id > ?{}", values.len()));
         }
         if let Some(visible) = visibility {
-            values.push(rusqlite::types::Value::Text(visible.actor_id.clone()));
-            let actor = format!("?{}", values.len());
-            let departments = if visible.departments.is_empty() {
-                None
-            } else {
-                let mut marks = Vec::with_capacity(visible.departments.len());
-                for department in &visible.departments {
-                    values.push(rusqlite::types::Value::Text(department.to_string()));
-                    marks.push(format!("?{}", values.len()));
-                }
-                Some(marks.join(", "))
-            };
-            let condition = operator_visibility_sql("c", &actor, departments.as_deref());
+            let condition = scoped_visibility_sql("c", Some(visible), &mut values);
             conditions.push(format!(
                 "NOT EXISTS (
                     SELECT 1 FROM conversations c
@@ -182,8 +168,7 @@ impl Cases<'_> {
         filter: &RecordFilter,
         search: Option<&str>,
         limit: u32,
-        visibility: Option<&ConversationVisibility>,
-        person: Option<&str>,
+        scope: Option<&ViewerScope>,
     ) -> TransitionOutcome<(Vec<Case>, u64)> {
         let mut conditions = vec!["org_id = ?1".to_owned()];
         let mut values: Vec<rusqlite::types::Value> =
@@ -211,30 +196,7 @@ impl Cases<'_> {
                 values.len()
             ));
         }
-        let role = match visibility {
-            Some(visible) => {
-                values.push(rusqlite::types::Value::Text(visible.actor_id.clone()));
-                let actor = format!("?{}", values.len());
-                let departments = if visible.departments.is_empty() {
-                    None
-                } else {
-                    let mut marks = Vec::with_capacity(visible.departments.len());
-                    for department in &visible.departments {
-                        values.push(rusqlite::types::Value::Text(department.to_string()));
-                        marks.push(format!("?{}", values.len()));
-                    }
-                    Some(marks.join(", "))
-                };
-                operator_visibility_sql("c", &actor, departments.as_deref())
-            }
-            None => "1".to_owned(),
-        };
-        values.push(match person {
-            Some(person) => rusqlite::types::Value::Text(person.to_owned()),
-            None => rusqlite::types::Value::Null,
-        });
-        let person = format!("?{}", values.len());
-        let visible = personal_visibility_sql("c", &person, &role);
+        let visible = scoped_visibility_sql("c", scope, &mut values);
         conditions.push(format!(
             "NOT EXISTS (
                 SELECT 1 FROM conversations c

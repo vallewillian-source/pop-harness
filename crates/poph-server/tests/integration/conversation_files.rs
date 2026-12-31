@@ -6,6 +6,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
+use argon2::Argon2;
+use argon2::password_hash::{PasswordHasher, SaltString};
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::Uri;
@@ -21,6 +23,7 @@ use poph_types::{
     AgentId, AttachmentId, ConversationId, DepartmentId, HarnessConfig, IntegrationId, OrgId,
     Secret,
 };
+use rand_core::OsRng;
 use reqwest::header::{CONTENT_TYPE, HeaderMap};
 use reqwest::{Client, StatusCode};
 use ring::hmac;
@@ -421,6 +424,25 @@ impl Env {
 
     fn bia(&self) -> String {
         self.signer.token("bia", TENANT_B, &["admin"])
+    }
+
+    fn manager(&self) -> String {
+        self.signer.token("manager", TENANT_A, &["manager"])
+    }
+
+    fn org_token(&self, label: &str) -> String {
+        let secret = format!("secret-{label}");
+        let salt = SaltString::generate(&mut OsRng);
+        let hash = Argon2::default()
+            .hash_password(secret.as_bytes(), &salt)
+            .expect("argon2 hash")
+            .to_string();
+        let created = self
+            .store
+            .tokens()
+            .create(Some(self.org), label, &hash)
+            .expect("creates the token");
+        format!("poph_{}_{secret}", created.id)
     }
 
     fn blobs(&self) -> PathBuf {
@@ -2755,4 +2777,73 @@ async fn hundred_megabyte_upload_streams_to_disk_within_memory_budget() {
             peak
         );
     }
+}
+
+#[tokio::test]
+async fn personal_conversation_files_and_attachments_are_hidden_from_other_people() {
+    let env = Env::new("personal-visibility");
+    let server = Server::start(env.state()).await;
+    let alice = env.alice();
+    let bob = env.bob();
+    let manager = env.manager();
+    let token = env.org_token("org");
+    let personal = create_conversation(
+        &env.store,
+        env.org,
+        env.agent,
+        Some(env.integration),
+        "whatsapp",
+        Some("5511000000888"),
+        Some(env.first),
+    );
+    env.execute(
+        "UPDATE conversations SET personal_owner_id = ?1 WHERE id = ?2",
+        rusqlite::params!["user:alice", personal.to_string()],
+    );
+    let file = png_of_len(96);
+    let personal_path = env.conversations_path(personal, env.org);
+    let (status, body) = upload(
+        &server,
+        &personal_path,
+        &alice,
+        "personal-owner-file",
+        None,
+        "photo.png",
+        &file,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let attachment = attachment_id_of(&body);
+    let route = env.attachment_path(env.org, personal, attachment);
+    let messages = format!(
+        "/admin/v1/orgs/{}/conversations/{personal}/messages",
+        env.org
+    );
+    let (status, body) = get_json(&server, &messages, &alice).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, _, bytes) = download(&server, &route, &alice).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(bytes, file);
+    let message_count = env.messages(personal);
+    let attachment_count = env.attachments(env.org);
+
+    for (label, other) in [("bruno", &bob), ("gerente", &manager), ("token", &token)] {
+        let (status, body) = upload(
+            &server,
+            &personal_path,
+            other,
+            &format!("personal-{label}"),
+            None,
+            "photo.png",
+            &file,
+        )
+        .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{label} upload {body}");
+        let (status, body) = get_json(&server, &messages, other).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{label} messages {body}");
+        let (status, _, _) = download(&server, &route, other).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{label} download");
+    }
+    assert_eq!(env.messages(personal), message_count);
+    assert_eq!(env.attachments(env.org), attachment_count);
 }

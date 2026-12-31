@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use poph_types::{ConversationId, DepartmentId, IntegrationId, OrgId};
+use poph_types::{ConversationId, IntegrationId, OrgId};
 use rusqlite::types::Value as SqlValue;
 use rusqlite::{Connection, OptionalExtension, params_from_iter};
 use serde_json::Value;
@@ -13,7 +13,7 @@ use super::contacts::{
     ContactAccess, Contacts, Params, channel_visible_condition, derive_label, fetch_avatar_version,
     org_visible_condition, origin_visible_condition, parse_configuration,
 };
-use super::conversations::operator_visibility_sql;
+use super::conversations::{ViewerScope, scoped_visibility_sql};
 
 const LIMIT_RECENT_CONVERSATIONS: i64 = 5;
 
@@ -57,15 +57,6 @@ pub struct ContactDetail {
     pub details: Option<Value>,
     pub details_at: Option<i64>,
     pub conversations: Vec<ContactConversationItem>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ContactConversationAccess {
-    Wide,
-    Operator {
-        actor_id: String,
-        departments: Vec<DepartmentId>,
-    },
 }
 
 struct OrgRow {
@@ -116,19 +107,18 @@ impl Contacts<'_> {
         &self,
         org: OrgId,
         access: &ContactAccess,
-        conversations: &ContactConversationAccess,
+        scope: &ViewerScope,
         contact_id: &str,
     ) -> TransitionOutcome<Option<ContactDetail>> {
         let text_org = org.to_string();
         let contact_id = contact_id.to_owned();
         let access = access.clone();
-        let conversations = conversations.clone();
+        let scope = scope.clone();
         self.0.read(move |conn| {
-            if let Some(detail) = org_detail(conn, &text_org, &access, &conversations, &contact_id)?
-            {
+            if let Some(detail) = org_detail(conn, &text_org, &access, &scope, &contact_id)? {
                 return Ok(Some(detail));
             }
-            channel_detail(conn, &text_org, &access, &conversations, &contact_id)
+            channel_detail(conn, &text_org, &access, &scope, &contact_id)
         })
     }
 }
@@ -312,7 +302,7 @@ fn recent_conversations(
     conn: &Connection,
     org: &str,
     peers: &[(IntegrationId, Vec<String>)],
-    access: &ContactConversationAccess,
+    scope: &ViewerScope,
 ) -> TransitionOutcome<Vec<ContactConversationItem>> {
     if peers.is_empty() {
         return Ok(Vec::new());
@@ -333,27 +323,7 @@ fn recent_conversations(
         "c.channel <> 'internal'".to_owned(),
         format!("({})", matching.join(" OR ")),
     ];
-    if let ContactConversationAccess::Operator {
-        actor_id,
-        departments,
-    } = access
-    {
-        let actor_mark = params.text(actor_id);
-        let department_marks = if departments.is_empty() {
-            None
-        } else {
-            let marks: Vec<String> = departments
-                .iter()
-                .map(|department| params.text(&department.to_string()))
-                .collect();
-            Some(marks.join(", "))
-        };
-        conditions.push(operator_visibility_sql(
-            "c",
-            &actor_mark,
-            department_marks.as_deref(),
-        ));
-    }
+    conditions.push(scoped_visibility_sql("c", Some(scope), &mut params.values));
     let limit_mark = params.add(SqlValue::Integer(LIMIT_RECENT_CONVERSATIONS));
     let sql = format!(
         "SELECT c.id, c.channel, c.integration_id, c.status, c.last_message_at, c.created_at
@@ -400,7 +370,7 @@ fn org_detail(
     conn: &Connection,
     org: &str,
     access: &ContactAccess,
-    conversations: &ContactConversationAccess,
+    scope: &ViewerScope,
     contact_id: &str,
 ) -> TransitionOutcome<Option<ContactDetail>> {
     let Some(found) = load_org_row(conn, org, access, contact_id)? else {
@@ -428,7 +398,7 @@ fn org_detail(
         details_at = None;
     }
     let peers = origin_peers(&origins, found.phone.as_deref());
-    let recent = recent_conversations(conn, org, &peers, conversations)?;
+    let recent = recent_conversations(conn, org, &peers, scope)?;
     let origin_details = origins
         .into_iter()
         .map(|origin| ContactOriginDetail {
@@ -567,7 +537,7 @@ fn channel_detail(
     conn: &Connection,
     org: &str,
     access: &ContactAccess,
-    conversations: &ContactConversationAccess,
+    scope: &ViewerScope,
     contact_id: &str,
 ) -> TransitionOutcome<Option<ContactDetail>> {
     let Some(found) = load_channel_row(conn, org, access, contact_id)? else {
@@ -584,7 +554,7 @@ fn channel_detail(
         found.alias.as_deref(),
         found.phone.as_deref(),
     );
-    let recent = recent_conversations(conn, org, &peers, conversations)?;
+    let recent = recent_conversations(conn, org, &peers, scope)?;
     let origin_name = Some(found.name.clone());
     Ok(Some(ContactDetail {
         integration_id: Some(found.integration_id),
