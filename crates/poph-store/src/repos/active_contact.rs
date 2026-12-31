@@ -1440,11 +1440,10 @@ fn open_in(
                 .into());
             };
             if status != "active" {
-                return Err(StoreError::Domain(DomainError::Conflict {
-                    entity: "department",
-                    id: department.to_string(),
-                    reason: "the department is not active".to_owned(),
-                }));
+                return Err(active_conflict(
+                    &department.to_string(),
+                    REASON_NOT_COMPATIBLE,
+                ));
             }
             let assistant =
                 department_assistant(conn, org, *department, Some(preferred_agent.as_str()))?;
