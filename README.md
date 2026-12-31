@@ -109,23 +109,21 @@ In practice you get:
 
 ## Get started without compiling
 
-> **Note:** version 0.5.0 is not published yet. Until it is, follow the [Quick start](#quick-start) to build from source.
-
 Three paths need no Rust toolchain: Docker Compose, the Linux systemd package and the desktop app. The server
 paths are documented step by step, with measured requirements and expected output, in
-[Install and run the server](docs/getting-started/server.md). This README uses release `0.5.0`; follow the guide
+[Install and run the server](docs/getting-started/server.md). This README uses release `0.5.1`; follow the guide
 for the current version. The `stable` branch and the container tag `stable` point to the latest published
-release; pin `--branch v0.5.0` or the image tag `:0.5.0` for a reproducible install.
+release; pin `--branch v0.5.1` or the image tag `:0.5.1` for a reproducible install.
 
 ### Docker Compose (recommended)
 
 The default profile runs one `harness` service from the container image
-`ghcr.io/vallewillian-source/pop-harness:0.5.0` (or `:stable` / `:latest`); optional profiles add Evolution API and
+`ghcr.io/vallewillian-source/pop-harness:0.5.1` (or `:stable` / `:latest`); optional profiles add Evolution API and
 PostgreSQL (`whatsapp`) or Ollama (`local-model`, experimental). Compose publishes only `127.0.0.1:7480`;
 nothing else is exposed on the host.
 
 ```bash
-git clone --depth 1 --branch v0.5.0 https://github.com/vallewillian-source/pop-harness.git
+git clone --depth 1 --branch v0.5.1 https://github.com/vallewillian-source/pop-harness.git
 cd pop-harness
 bash deploy/init-env.sh                  # creates deploy/.env with mode 0600
 # optional fallback: set POPH_LLM_URL_BASE, POPH_LLM_MODEL and LLM_API_KEY in deploy/.env
@@ -151,7 +149,7 @@ expose port 7480 to the internet.
 
 ### Linux package (systemd, no Docker)
 
-Download `pop-harness-server-0.5.0-linux-x64.tar.gz` or `pop-harness-server-0.5.0-linux-arm64.tar.gz` from the
+Download `pop-harness-server-0.5.1-linux-x64.tar.gz` or `pop-harness-server-0.5.1-linux-arm64.tar.gz` from the
 [Releases page](https://github.com/vallewillian-source/pop-harness/releases), verify it with the release
 `SHA256SUMS`, `SHA256SUMS.asc` and the detached `.asc` signature of the package using
 [`keys/pop-harness-release-signing.asc`](keys/pop-harness-release-signing.asc), then install `poph`,

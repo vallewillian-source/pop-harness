@@ -1,7 +1,5 @@
 # Install and run the server
 
-> **Note:** version 0.5.0 is not published yet. Until it is, follow the [Quick start](../../README.md#quick-start) to build from source.
-
 This guide installs POP Harness on a Linux server, brings up the Console at `http://127.0.0.1:7480`, configures a
 model in the Console, tries the example company (or creates your own) and gets the first answer. It covers Docker
 Compose (the main path) and the Linux systemd package, plus updates, full-server backup, an SSH tunnel and HTTPS.
@@ -47,14 +45,14 @@ or Ollama (`local-model`).
 ### 1. Get the `deploy/` folder
 
 ```bash
-git clone --depth 1 --branch v0.5.0 https://github.com/vallewillian-source/pop-harness.git
+git clone --depth 1 --branch v0.5.1 https://github.com/vallewillian-source/pop-harness.git
 cd pop-harness
 ls -a deploy
 ```
 
 You should see `Caddyfile.example`, `compose.yaml`, `Dockerfile`, `.env.example`, `init-env.sh` and
-`poph.service`. Examples use release `0.5.0`. Compose defaults to
-`ghcr.io/vallewillian-source/pop-harness:latest`; pin `POPH_IMAGE=ghcr.io/vallewillian-source/pop-harness:0.5.0`
+`poph.service`. Examples use release `0.5.1`. Compose defaults to
+`ghcr.io/vallewillian-source/pop-harness:latest`; pin `POPH_IMAGE=ghcr.io/vallewillian-source/pop-harness:0.5.1`
 in `deploy/.env` for a reproducible install (omit the branch to clone `main`).
 
 ### 2. Create `deploy/.env`
@@ -91,7 +89,7 @@ The first `up` pulls the image. `ps` shows `harness` with `127.0.0.1:7480->7480/
 status `Up ... (healthy)`. The health response looks like:
 
 ```json
-{"status":"ok","version":"0.5.0","uptime_seconds":8,"databases":{"harness":45,"rag":0}}
+{"status":"ok","version":"0.5.1","uptime_seconds":8,"databases":{"harness":45,"rag":0}}
 ```
 
 `status: ok` with HTTP 200 means the server is answering; `databases.harness` is the schema version (45 in this
@@ -158,7 +156,7 @@ ARM64 use Ubuntu 24.04 or newer: the binary needs glibc 2.39 and the C++ runtime
 ### 1. Download and verify the release files
 
 Download from [the repository Releases page](https://github.com/vallewillian-source/pop-harness/releases)
-five files: `pop-harness-server-0.5.0-linux-x64.tar.gz` or `...-linux-arm64.tar.gz`, `SHA256SUMS`,
+five files: `pop-harness-server-0.5.1-linux-x64.tar.gz` or `...-linux-arm64.tar.gz`, `SHA256SUMS`,
 `SHA256SUMS.asc`, `<package>.tar.gz.asc` and the repository public key `pop-harness-release-signing.asc`
 (also committed at `keys/pop-harness-release-signing.asc`; if you did not clone the repository, the
 `curl` command below fetches it). Verify the signatures and the checksum with the public key:
@@ -170,8 +168,8 @@ curl -fsSL https://raw.githubusercontent.com/vallewillian-source/pop-harness/mai
   -o pop-harness-release-signing.asc
 GNUPGHOME="$VERIFY" gpg --batch --import pop-harness-release-signing.asc
 GNUPGHOME="$VERIFY" gpg --batch --verify SHA256SUMS.asc SHA256SUMS
-GNUPGHOME="$VERIFY" gpg --batch --verify pop-harness-server-0.5.0-linux-x64.tar.gz.asc \
-  pop-harness-server-0.5.0-linux-x64.tar.gz
+GNUPGHOME="$VERIFY" gpg --batch --verify pop-harness-server-0.5.1-linux-x64.tar.gz.asc \
+  pop-harness-server-0.5.1-linux-x64.tar.gz
 ```
 
 You should see `Good signature from "POP Harness Release Signing <vallewillian-source@users.noreply.github.com>"`
@@ -180,13 +178,13 @@ until you trust it; check the fingerprint instead. Then verify the checksum of y
 
 ```bash
 case "$(uname -m)" in x86_64) ARCH=x64 ;; aarch64|arm64) ARCH=arm64 ;; *) echo "unsupported: $(uname -m)"; exit 1 ;; esac
-grep "pop-harness-server-0.5.0-linux-${ARCH}.tar.gz$" SHA256SUMS | sha256sum -c -
+grep "pop-harness-server-0.5.1-linux-${ARCH}.tar.gz$" SHA256SUMS | sha256sum -c -
 ```
 
-You should see `pop-harness-server-0.5.0-linux-x64.tar.gz: OK` (the `OK` marker may be localized by `sha256sum`).
+You should see `pop-harness-server-0.5.1-linux-x64.tar.gz: OK` (the `OK` marker may be localized by `sha256sum`).
 With both tarballs downloaded, `sha256sum --ignore-missing -c SHA256SUMS` checks both; the unified release
 `SHA256SUMS` covers every asset of that version. The release also carries
-`pop-harness-server-image-0.5.0.json` with the container image digest and both architecture digests.
+`pop-harness-server-image-0.5.1.json` with the container image digest and both architecture digests.
 
 ### 2. Create the service user and folders
 
@@ -202,8 +200,8 @@ already exists, `useradd` reports it and the rest is safe to run.
 ### 3. Extract and verify the package
 
 ```bash
-tar -xzf pop-harness-server-0.5.0-linux-x64.tar.gz
-cd pop-harness-server-0.5.0-linux-x64
+tar -xzf pop-harness-server-0.5.1-linux-x64.tar.gz
+cd pop-harness-server-0.5.1-linux-x64
 ls
 sha256sum -c SHA256SUMS
 ./poph --version
@@ -211,7 +209,7 @@ sha256sum -c SHA256SUMS
 
 You should see `LDD-poph.txt`, `LICENSE`, `README.txt`, `SHA256SUMS`, `poph`, `poph-extractor`, `poph.service`
 and `THIRD_PARTY_NOTICES.md`; `sha256sum -c SHA256SUMS` reports OK for each listed file; `./poph --version`
-prints `poph 0.5.0`. `./poph-extractor` without arguments prints a JSON usage error with `"ok":false`, which is
+prints `poph 0.5.1`. `./poph-extractor` without arguments prints a JSON usage error with `"ok":false`, which is
 expected. `ffmpeg` is optional and only used for WhatsApp GIFs.
 
 ### 4. Install the binaries and the service
@@ -238,7 +236,7 @@ directory (`data/first-admin-token`). The unit reads the optional `/etc/poph/pop
 curl -fsS http://127.0.0.1:7480/healthz
 ```
 
-You should see `"status":"ok"`, `"version":"0.5.0"` and `"databases":{"harness":45,"rag":0}` or a higher schema.
+You should see `"status":"ok"`, `"version":"0.5.1"` and `"databases":{"harness":45,"rag":0}` or a higher schema.
 `curl -fsS http://127.0.0.1:7480/` returns the Console HTML.
 
 ### 6. Install the search model (or accept search off)
