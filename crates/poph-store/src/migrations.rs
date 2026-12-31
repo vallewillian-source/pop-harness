@@ -242,6 +242,11 @@ pub const HARNESS_MIGRATIONS: &[Migration] = &[
         name: "0047_document_templates",
         sql: include_str!("../migrations/harness/0047_document_templates.sql"),
     },
+    Migration {
+        version: 48,
+        name: "0048_active_contact",
+        sql: include_str!("../migrations/harness/0048_active_contact.sql"),
+    },
 ];
 
 pub const RAG_MIGRATIONS: &[Migration] = &[];

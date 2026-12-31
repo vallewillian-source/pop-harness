@@ -980,3 +980,105 @@ fn retention_deletes_only_expired_document_links_of_the_swept_org() {
         "the sweep touches only its own org"
     );
 }
+
+#[test]
+fn conversation_active_contact_fields_round_trip_and_old_backup_imports() {
+    let origin = Scenario::new("active-contact-origin");
+    let org = origin.org("active-contact");
+    let agent = origin.agent(org, "assistant");
+    let conversation = origin
+        .store()
+        .conversations()
+        .create(
+            org,
+            NewConversation {
+                agent_id: agent,
+                integration_id: None,
+                channel: "whatsapp".to_owned(),
+                external_peer: Some("5511000000000".to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("creates the conversation");
+    origin
+        .connection()
+        .execute(
+            "UPDATE conversations
+                SET personal_owner_id = ?3, last_outbound_at = ?4,
+                    assistant_after_first_message = ?5
+              WHERE org_id = ?1 AND id = ?2",
+            rusqlite::params![
+                org.to_string(),
+                conversation.id.to_string(),
+                "user:alice",
+                12345_i64,
+                1_i64
+            ],
+        )
+        .expect("fills the active contact fields");
+    let snapshot = origin.store().org_snapshot(org, true).expect("snapshot");
+    let row = &snapshot.tables["conversations"][0];
+    assert_eq!(row["personal_owner_id"], json!("user:alice"));
+    assert_eq!(row["last_outbound_at"], json!(12345));
+    assert_eq!(row["assistant_after_first_message"], json!(1));
+
+    let target = Scenario::new("active-contact-target");
+    target
+        .store()
+        .import_snapshot(snapshot.clone(), ImportTarget::Origin)
+        .expect("imports the snapshot");
+    let imported = target
+        .store()
+        .conversations()
+        .get(org, conversation.id)
+        .expect("reads the imported conversation");
+    assert_eq!(imported.personal_owner_id.as_deref(), Some("user:alice"));
+    assert_eq!(imported.last_outbound_at, Some(12345));
+    assert!(imported.assistant_after_first_message);
+
+    let mut old_snapshot = snapshot.clone();
+    for row in old_snapshot
+        .tables
+        .get_mut("conversations")
+        .expect("conversations")
+    {
+        for column in [
+            "personal_owner_id",
+            "last_outbound_at",
+            "assistant_after_first_message",
+        ] {
+            row.as_object_mut().expect("object").remove(column);
+        }
+    }
+    let clean = Scenario::new("active-contact-old-clean");
+    clean
+        .store()
+        .import_snapshot(old_snapshot.clone(), ImportTarget::Origin)
+        .expect("imports the old backup");
+    let defaults = clean
+        .store()
+        .conversations()
+        .get(org, conversation.id)
+        .expect("reads the imported old conversation");
+    assert_eq!(defaults.personal_owner_id, None);
+    assert_eq!(defaults.last_outbound_at, None);
+    assert!(!defaults.assistant_after_first_message);
+
+    let existing = Scenario::new("active-contact-old-existing");
+    existing
+        .store()
+        .import_snapshot(snapshot, ImportTarget::Origin)
+        .expect("imports the first snapshot");
+    existing
+        .store()
+        .import_snapshot(old_snapshot, ImportTarget::Origin)
+        .expect("reimports the old backup");
+    let kept = existing
+        .store()
+        .conversations()
+        .get(org, conversation.id)
+        .expect("reads the kept conversation");
+    assert_eq!(kept.personal_owner_id.as_deref(), Some("user:alice"));
+    assert_eq!(kept.last_outbound_at, Some(12345));
+    assert!(kept.assistant_after_first_message);
+}
