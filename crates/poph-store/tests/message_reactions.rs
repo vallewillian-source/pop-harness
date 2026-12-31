@@ -2036,7 +2036,7 @@ fn backup_document_round_trip_carries_the_new_tables() {
     );
 
     let blobs = BTreeMap::new();
-    let bytes = document(&snapshot, true, 1, &blobs, 0, &|_| None).to_string();
+    let bytes = document(&snapshot, true, 1, &blobs, 0, 0, &|_| None).to_string();
     let read = read_document(bytes.as_bytes()).expect("reads the backup");
     let destination = Scenario::new("backup-restore", 100_000);
     destination

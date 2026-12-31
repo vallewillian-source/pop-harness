@@ -7,7 +7,8 @@ use argon2::Argon2;
 use argon2::password_hash::{PasswordHasher, SaltString};
 use poph_server::{CipherKey, ServerState};
 use poph_store::{
-    AddressBookName, ContactObservation, IntegrationOwner, NewAgent, ObservationSource, Store,
+    AddressBookName, ContactObservation, Direction, IntegrationOwner, NewAgent, NewConversation,
+    NewMessage, ObservationSource, Origin, Role, Store,
 };
 use poph_types::config::GlobalTokenConfig;
 use poph_types::{HarnessConfig, IntegrationId, OrgId};
@@ -1372,4 +1373,131 @@ async fn api_backup_roundtrip_restores_company_saved_name_without_personal_conta
         )
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{personal_list}");
+}
+
+#[tokio::test]
+async fn api_export_omits_personal_conversations_and_records_the_count() {
+    let c = Scenario::new("personal-conversations").await;
+    let org = c
+        .create_org("Org personal conversations", "personal-conv")
+        .await;
+    let org_id = org["id"].as_str().expect("org id").to_owned();
+    let token = c.create_token(&org_id, "personal-conv").await;
+    let parsed_org: OrgId = org_id.parse().expect("org id");
+    let agent = c
+        .store()
+        .agents()
+        .create(
+            parsed_org,
+            NewAgent {
+                name: "Bia".to_owned(),
+                slug: "bia".to_owned(),
+                ..NewAgent::default()
+            },
+        )
+        .expect("creates the agent");
+    let company = c
+        .store()
+        .conversations()
+        .create(
+            parsed_org,
+            NewConversation {
+                agent_id: agent.id,
+                integration_id: None,
+                channel: "whatsapp".to_owned(),
+                external_peer: Some("5511999990701".to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("company conversation");
+    let personal = c
+        .store()
+        .conversations()
+        .create(
+            parsed_org,
+            NewConversation {
+                agent_id: agent.id,
+                integration_id: None,
+                channel: "whatsapp".to_owned(),
+                external_peer: Some("5511999990702".to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("personal conversation");
+    rusqlite::Connection::open(c.store().harness_path())
+        .expect("opens database")
+        .execute(
+            "UPDATE conversations SET personal_owner_id = ?1 WHERE id = ?2",
+            rusqlite::params!["user:ana", personal.id.to_string()],
+        )
+        .expect("sets the personal owner");
+    for (conversation, text) in [
+        (company.id, "COMPANY-MESSAGE-MARKER"),
+        (personal.id, "PERSONAL-MESSAGE-MARKER"),
+    ] {
+        c.store()
+            .messages()
+            .write(
+                parsed_org,
+                NewMessage {
+                    conversation_id: conversation,
+                    direction: Direction::Inbound,
+                    role: Role::User,
+                    origin: Origin::Agent,
+                    author_name: None,
+                    text: text.to_owned(),
+                    attachments_json: "[]".to_owned(),
+                    external_id: None,
+                    turn_id: None,
+                },
+            )
+            .expect("writes the message");
+    }
+
+    let (status, downloaded) = c
+        .download_backup(&org_id, &token, "?with_conversations=true")
+        .await;
+    assert_eq!(status, StatusCode::OK, "{}", downloaded.text());
+    let document = downloaded.json();
+    assert_eq!(document["personal_conversations_omitted"], 1, "{document}");
+    let conversations = document["tables"]["conversations"]
+        .as_array()
+        .expect("conversations");
+    assert_eq!(conversations.len(), 1, "{document}");
+    assert_eq!(conversations[0]["id"], company.id.to_string());
+    let messages = document["tables"]["messages"].as_array().expect("messages");
+    assert_eq!(messages.len(), 1, "{document}");
+    assert_eq!(messages[0]["conversation_id"], company.id.to_string());
+    let personal_case = c
+        .store()
+        .cases()
+        .by_conversation(parsed_org, personal.id)
+        .expect("case query")
+        .expect("personal case");
+    assert!(
+        document["tables"]["cases"]
+            .as_array()
+            .expect("cases")
+            .iter()
+            .all(|case| case["conversation_id"] != personal.id.to_string()),
+        "{document}"
+    );
+    let text = downloaded.text();
+    assert!(
+        !text.contains(&personal_case.id.to_string()),
+        "personal case id leaked into the backup file"
+    );
+    assert!(
+        !text.contains("PERSONAL-MESSAGE-MARKER"),
+        "personal message text leaked into the backup file"
+    );
+    assert!(
+        !text.contains(&personal.id.to_string()),
+        "personal conversation id leaked into the backup file"
+    );
+    assert!(text.contains("COMPANY-MESSAGE-MARKER"));
+
+    let (status, without) = c.download_backup(&org_id, &token, "").await;
+    assert_eq!(status, StatusCode::OK, "{}", without.text());
+    assert_eq!(without.json()["personal_conversations_omitted"], 0);
 }

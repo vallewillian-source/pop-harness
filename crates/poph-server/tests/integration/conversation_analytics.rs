@@ -299,3 +299,70 @@ async fn aggregate_filter_and_isolate() {
         assert_eq!(error["details"]["field"], field);
     }
 }
+
+#[tokio::test]
+async fn personal_conversations_are_excluded_from_totals_and_breakdowns() {
+    let scenario = Scenario::new("personal").await;
+    let org = scenario.create_org("personal").await;
+    let token = scenario.create_token(&org).await;
+    let agent = scenario.create_agent(&org, &token, "agente").await;
+    let conn = scenario.connection();
+    conn.execute(
+        "INSERT INTO conversations (id,org_id,agent_id,channel,status,created_at,updated_at)
+         VALUES ('company',?1,?2,'whatsapp','open',1,1)",
+        rusqlite::params![org, agent],
+    )
+    .expect("company conversation");
+    conn.execute(
+        "INSERT INTO conversations (id,org_id,agent_id,channel,status,created_at,updated_at,
+                                    personal_owner_id)
+         VALUES ('personal',?1,?2,'web','open',1,1,'user:ana')",
+        rusqlite::params![org, agent],
+    )
+    .expect("personal conversation");
+    for (id, conversation, created) in [
+        ("m1", "company", 1),
+        ("m2", "company", 1000),
+        ("p1", "personal", 1),
+        ("p2", "personal", 1000),
+        ("p3", "personal", 2000),
+    ] {
+        conn.execute(
+            "INSERT INTO messages (id,org_id,conversation_id,direction,role,created_at)
+             VALUES (?1,?2,?3,'in','user',?4)",
+            rusqlite::params![id, org, conversation, created],
+        )
+        .expect("message");
+    }
+    conn.execute(
+        "INSERT INTO cases(id,org_id,conversation_id,agent_id,channel,status,opened_at)
+         VALUES ('company-case',?1,'company',?2,'whatsapp','open',0)",
+        rusqlite::params![org, agent],
+    )
+    .expect("company case");
+    conn.execute(
+        "INSERT INTO cases(id,org_id,conversation_id,agent_id,channel,status,opened_at)
+         VALUES ('personal-case',?1,'personal',?2,'web','open',0)",
+        rusqlite::params![org, agent],
+    )
+    .expect("personal case");
+    let (status, body) = scenario
+        .get(&format!("{}?from=0&to=86400000", path(&org)), &token)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["summary"]["total"], 1, "{body}");
+    assert_eq!(body["summary"]["open"], 1, "{body}");
+    assert_eq!(
+        body["summary"]["avg_messages_per_conversation"], 2.0,
+        "{body}"
+    );
+    assert_eq!(body["summary"]["conversation_to_case_rate"], 1.0, "{body}");
+    assert_eq!(body["by_day"].as_array().expect("days").len(), 1, "{body}");
+    assert_eq!(body["by_day"][0]["total"], 1, "{body}");
+    assert_eq!(body["by_agent"][0]["total"], 1, "{body}");
+    assert_eq!(
+        body["by_channel"],
+        json!([{ "channel": "whatsapp", "total": 1 }]),
+        "{body}"
+    );
+}

@@ -250,3 +250,55 @@ async fn sla_boundaries_order_and_authorization() {
         StatusCode::NOT_FOUND
     );
 }
+
+#[tokio::test]
+async fn personal_conversations_are_excluded_from_buckets_and_stale_items() {
+    let scenario = Scenario::new("sla-personal").await;
+    let org = scenario.create_org("personal").await;
+    let token = scenario.create_token(&org).await;
+    let agent = scenario.create_agent(&org, &token, "agente").await;
+    let conn = scenario.connection();
+    for (id, owner) in [("company", None), ("personal", Some("user:ana"))] {
+        conn.execute(
+            "INSERT INTO conversations (id,org_id,agent_id,channel,status,created_at,updated_at,
+                                        personal_owner_id)
+             VALUES (?1,?2,?3,'whatsapp','open',0,0,?4)",
+            rusqlite::params![id, org, agent, owner],
+        )
+        .expect("conversation");
+    }
+    conn.execute(
+        "INSERT INTO cases(id,org_id,conversation_id,agent_id,channel,status,opened_at)
+         VALUES ('company-case',?1,'company','agent','whatsapp','open',40000)",
+        rusqlite::params![org],
+    )
+    .expect("company case");
+    conn.execute(
+        "INSERT INTO cases(id,org_id,conversation_id,agent_id,channel,status,opened_at)
+         VALUES ('personal-case',?1,'personal','agent','whatsapp','open',-80000)",
+        rusqlite::params![org],
+    )
+    .expect("personal case");
+    let (status, body) = scenario
+        .get(
+            &format!(
+                "/admin/v1/orgs/{org}/analytics/sla?to=200000&now=100000&limit=10&age_bounds_minutes=1,2,3"
+            ),
+            &token,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body["age_buckets"],
+        json!([
+            {"min_minutes":0,"max_minutes":1,"count":0},
+            {"min_minutes":1,"max_minutes":2,"count":1},
+            {"min_minutes":2,"max_minutes":3,"count":0},
+            {"min_minutes":3,"max_minutes":null,"count":0}
+        ]),
+        "{body}"
+    );
+    let items = body["stale_items"].as_array().expect("items");
+    assert_eq!(items.len(), 1, "{body}");
+    assert_eq!(items[0]["case_id"], "company-case");
+}

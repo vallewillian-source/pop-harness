@@ -83,13 +83,18 @@ Unlike pictures, a saved name is **not** a rebuildable cache: the avatar cache (
 because the next view re-requests it from the integration, but no search recreates a saved name (see
 [`contacts.md`](../concepts/contacts.md)). That is why the name travels in the file while the picture does not.
 
-**Personal lines in API files.** A backup downloaded through the Console or the admin API excludes the contacts of
-personal-line channels (channels owned by a member) and records `personal_contacts_omitted` with the count at the
-top level of the document; the Console backup screen warns about it. The administrator who downloads the file
-otherwise would see, inside it, an address book that the contact privacy rules hide from every screen. A server-side export
-(`poph --offline backup export`, or a copy of the database) includes them, because whoever operates the server
-already has database access. Restoring from an API file therefore loses the personal-line saved names: the line
-owner re-reads them by pairing again with the QR code.
+**Personal lines and personal conversations in API files.** A backup downloaded through the Console or the admin
+API excludes the contacts of personal-line channels (channels owned by a member) and records
+`personal_contacts_omitted` with the count at the top level of the document; the Console backup screen warns about
+it. The administrator who downloads the file otherwise would see, inside it, an address book that the contact
+privacy rules hide from every screen. With conversations included, the same file omits the personal conversations
+(`conversations.personal_owner_id IS NOT NULL`) and every row that belongs to them — messages, attachments and
+their blobs, turns, outbox items, message references, replies, reactions, carts, cases, case events, flow
+executions, effects and the site and adapter rows — and records `personal_conversations_omitted` with the number
+of conversations left out. A server-side export (`poph --offline backup export`, or a copy of the database) includes
+both the personal-line contacts and the personal conversations, because whoever operates the server already has
+database access. Restoring from an API file therefore loses the personal-line saved names and the personal
+conversations: the line owner re-reads the saved names by pairing again with the QR code.
 
 **After the restore.** A restored channel appears as never synced, unless it was `paused` (the pause survives, even
 without conversations). Its first search only adds and updates: it never deletes a restored contact and never

@@ -448,6 +448,7 @@ struct ConversationData {
     identifier: String,
     agent: String,
     integration: Option<String>,
+    personal: bool,
     room: ConversationToRoom,
 }
 
@@ -749,6 +750,9 @@ impl<D: MatrixTarget> MatrixMirror<D> {
                 continue;
             };
 
+            if data.personal {
+                continue;
+            }
             if matches!(data.room.channel.as_str(), "site" | "popbot") {
                 continue;
             }
@@ -1351,6 +1355,7 @@ impl<D: MatrixTarget> MatrixMirror<D> {
             identifier,
             agent: agent.to_string(),
             integration: loaded_conversation.integration_id.map(|id| id.to_string()),
+            personal: loaded_conversation.personal_owner_id.is_some(),
             room,
         })
     }

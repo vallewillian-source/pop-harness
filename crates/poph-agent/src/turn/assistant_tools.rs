@@ -1,6 +1,7 @@
 use poph_core::llm::Tool;
 use poph_store::{
     Conversation, ConversationVisibility, FilterConversations, RecordFilter, Status, Store,
+    ViewerScope,
 };
 use poph_types::config::AuthLevel;
 use poph_types::{ConversationId, DepartmentId, OrgId, RecordStatus};
@@ -376,7 +377,7 @@ fn render(
         Resource::Products => products(store, org, filter, limit)?,
         Resource::Departments => departments(store, org, filter, limit)?,
         Resource::Members => members(store, org, filter, limit)?,
-        Resource::Cases => cases(store, org, filter, limit)?,
+        Resource::Cases => cases(store, org, caller, filter, limit)?,
         Resource::Usage => usage(store, org, filter, limit)?,
     };
     if rows.is_empty() {
@@ -440,6 +441,8 @@ fn conversations(
         search: search_of(filter).map(str::to_owned),
         queue: resource == Resource::Queue,
         visibility: visibility_of(store, org, caller)?,
+        viewer: Some(caller.actor.clone()),
+        person: (!caller.actor.trim().is_empty()).then(|| caller.actor.clone()),
         ..FilterConversations::default()
     };
     let (rows, total) = store
@@ -508,6 +511,24 @@ fn visibility_of(
         actor_id: caller.actor.clone(),
         departments,
     }))
+}
+
+fn viewer_scope_of(store: &Store, org: OrgId, caller: &Caller) -> Result<ViewerScope, String> {
+    let departments = if caller.level == AuthLevel::Write {
+        Some(
+            store
+                .department_memberships()
+                .departments_of(org, &caller.actor)
+                .map_err(|error| format!("could not read the caller departments: {error}"))?,
+        )
+    } else {
+        None
+    };
+    Ok(ViewerScope {
+        actor_id: caller.actor.clone(),
+        person: (!caller.actor.trim().is_empty()).then(|| caller.actor.clone()),
+        departments,
+    })
 }
 
 fn assistants(
@@ -700,6 +721,7 @@ fn members(
 fn cases(
     store: &Store,
     org: OrgId,
+    caller: &Caller,
     filter: &Filter,
     limit: u32,
 ) -> Result<(Vec<Row>, u64), String> {
@@ -713,9 +735,10 @@ fn cases(
         status,
         ..RecordFilter::default()
     };
+    let scope = viewer_scope_of(store, org, caller)?;
     let (rows, total) = store
         .cases()
-        .list_query(org, &record_filter, search_of(filter), limit)
+        .list_query_visible(org, &record_filter, search_of(filter), limit, Some(&scope))
         .map_err(|error| format!("could not query cases: {error}"))?;
     let now = store.now();
     let rows = rows

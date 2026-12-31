@@ -941,6 +941,43 @@ fn cli_backup_export_includes_personal_and_company_contacts() {
             }],
         )
         .expect("applies personal");
+    let personal_conversation = store
+        .conversations()
+        .create(
+            org,
+            NewConversation {
+                agent_id: agent,
+                integration_id: Some(personal),
+                channel: "whatsapp".to_owned(),
+                external_peer: Some(phone_personal.to_owned()),
+                target_department: None,
+            },
+        )
+        .expect("personal conversation");
+    store
+        .messages()
+        .write(
+            org,
+            NewMessage {
+                conversation_id: personal_conversation.id,
+                direction: Direction::Inbound,
+                role: Role::User,
+                text: "PERSONAL-CLI-MESSAGE".to_owned(),
+                attachments_json: "[]".to_owned(),
+                external_id: None,
+                turn_id: None,
+                origin: poph_store::Origin::Agent,
+                author_name: None,
+            },
+        )
+        .expect("personal message");
+    rusqlite::Connection::open(scenario.data_dir().join("harness.db"))
+        .expect("opens database")
+        .execute(
+            "UPDATE conversations SET personal_owner_id = ?1 WHERE id = ?2",
+            rusqlite::params!["user:alice", personal_conversation.id.to_string()],
+        )
+        .expect("sets personal owner");
     drop(store);
 
     let file = scenario.dir.join("contacts.json");
@@ -956,6 +993,12 @@ fn cli_backup_export_includes_personal_and_company_contacts() {
     ]);
     let document: Value =
         serde_json::from_str(&fs::read_to_string(&file).expect("reads")).expect("json");
+    assert_eq!(document["personal_conversations_omitted"], 0);
+    let exported = serde_json::to_string(&document).expect("serializes");
+    assert!(
+        exported.contains("PERSONAL-CLI-MESSAGE"),
+        "the full server backup keeps personal conversations"
+    );
     let contacts = document["tables"]["channel_contacts"]
         .as_array()
         .expect("channel contacts");

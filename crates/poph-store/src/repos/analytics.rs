@@ -34,15 +34,31 @@ impl Analytics<'_> {
                 .query_row(
                     "SELECT
                         (SELECT COUNT(*) FROM cases
-                          WHERE org_id = ?1 AND status = 'open' AND opened_at < ?3),
+                          WHERE org_id = ?1 AND status = 'open' AND opened_at < ?3
+                            AND NOT EXISTS (
+                                SELECT 1 FROM conversations c
+                                 WHERE c.org_id = cases.org_id
+                                   AND c.id = cases.conversation_id
+                                   AND c.personal_owner_id IS NOT NULL)),
                         (SELECT COUNT(*) FROM cases
                           WHERE org_id = ?1 AND status = 'closed'
-                            AND closed_at >= ?2 AND closed_at < ?3),
+                            AND closed_at >= ?2 AND closed_at < ?3
+                            AND NOT EXISTS (
+                                SELECT 1 FROM conversations c
+                                 WHERE c.org_id = cases.org_id
+                                   AND c.id = cases.conversation_id
+                                   AND c.personal_owner_id IS NOT NULL)),
                         (SELECT AVG(closed_at - opened_at) FROM cases
                           WHERE org_id = ?1 AND status = 'closed'
-                            AND closed_at >= ?2 AND closed_at < ?3),
+                            AND closed_at >= ?2 AND closed_at < ?3
+                            AND NOT EXISTS (
+                                SELECT 1 FROM conversations c
+                                 WHERE c.org_id = cases.org_id
+                                   AND c.id = cases.conversation_id
+                                   AND c.personal_owner_id IS NOT NULL)),
                         (SELECT COUNT(*) FROM conversations
-                          WHERE org_id = ?1 AND status IN ('open', 'transferred'))",
+                          WHERE org_id = ?1 AND status IN ('open', 'transferred')
+                            AND personal_owner_id IS NULL)",
                     params![org_text, from, to],
                     |row| {
                         Ok((
@@ -64,6 +80,11 @@ impl Analytics<'_> {
                         AND e.status = 'active'
                         AND f.status = 'open'
                         AND f.opened_at < ?2
+                        AND NOT EXISTS (
+                            SELECT 1 FROM conversations c
+                             WHERE c.org_id = f.org_id
+                               AND c.id = f.conversation_id
+                               AND c.personal_owner_id IS NOT NULL)
                       GROUP BY e.current_node
                       ORDER BY total DESC, e.current_node ASC",
                 )

@@ -162,6 +162,74 @@ impl Cases<'_> {
         })
     }
 
+    pub fn list_query_visible(
+        &self,
+        org: OrgId,
+        filter: &RecordFilter,
+        search: Option<&str>,
+        limit: u32,
+        scope: Option<&ViewerScope>,
+    ) -> TransitionOutcome<(Vec<Case>, u64)> {
+        let mut conditions = vec!["org_id = ?1".to_owned()];
+        let mut values: Vec<rusqlite::types::Value> =
+            vec![rusqlite::types::Value::Text(org.to_string())];
+        if let Some(status) = filter.status {
+            values.push(rusqlite::types::Value::Text(status.as_text().to_owned()));
+            conditions.push(format!("status = ?{}", values.len()));
+        }
+        if let Some(agent) = filter.agent {
+            values.push(rusqlite::types::Value::Text(agent.to_string()));
+            conditions.push(format!("agent_id = ?{}", values.len()));
+        }
+        if let Some(channel) = &filter.channel {
+            values.push(rusqlite::types::Value::Text(channel.clone()));
+            conditions.push(format!("channel = ?{}", values.len()));
+        }
+        if let Some(since) = filter.since {
+            values.push(rusqlite::types::Value::Integer(since));
+            conditions.push(format!("opened_at >= ?{}", values.len()));
+        }
+        if let Some(text) = search.map(str::trim).filter(|text| !text.is_empty()) {
+            values.push(rusqlite::types::Value::Text(text.to_lowercase()));
+            conditions.push(format!(
+                "instr(lower(COALESCE(external_peer, '')), ?{}) > 0",
+                values.len()
+            ));
+        }
+        let visible = scoped_visibility_sql("c", scope, &mut values);
+        conditions.push(format!(
+            "NOT EXISTS (
+                SELECT 1 FROM conversations c
+                 WHERE c.org_id = cases.org_id
+                   AND c.id = cases.conversation_id
+                   AND NOT {visible}
+            )"
+        ));
+        let where_clause = conditions.join(" AND ");
+        let count_sql = format!("SELECT COUNT(*) FROM cases WHERE {where_clause}");
+        let list_limit = limit.clamp(1, 20);
+        let list_sql = format!(
+            "SELECT {COLUMNS} FROM cases WHERE {where_clause}
+              ORDER BY opened_at DESC, id DESC LIMIT {list_limit}"
+        );
+        self.0.read(move |conn| {
+            let total: i64 = conn
+                .query_row(
+                    &count_sql,
+                    rusqlite::params_from_iter(values.iter()),
+                    |row| row.get(0),
+                )
+                .map_err(StoreError::from)?;
+            let mut statement = conn.prepare(&list_sql)?;
+            let rows = statement.query_map(rusqlite::params_from_iter(values.iter()), row)?;
+            let mut cases = Vec::new();
+            for case in rows {
+                cases.push(case?);
+            }
+            Ok((cases, u64::try_from(total).unwrap_or(0)))
+        })
+    }
+
     pub fn list_query(
         &self,
         org: OrgId,

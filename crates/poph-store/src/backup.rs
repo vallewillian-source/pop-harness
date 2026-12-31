@@ -414,6 +414,179 @@ pub fn omit_personal_contacts(snapshot: &mut OrgSnapshot) -> u64 {
     omitted
 }
 
+pub fn omit_personal_conversations(snapshot: &mut OrgSnapshot) -> u64 {
+    let personal_rows: Vec<Value> = snapshot
+        .tables
+        .get("conversations")
+        .into_iter()
+        .flatten()
+        .filter(|row| {
+            row.get("personal_owner_id")
+                .and_then(Value::as_str)
+                .is_some_and(|owner| !owner.is_empty())
+        })
+        .cloned()
+        .collect();
+    if personal_rows.is_empty() {
+        return 0;
+    }
+    let omitted = personal_rows.len() as u64;
+    let conversations: BTreeSet<String> = personal_rows
+        .iter()
+        .filter_map(|row| snapshot_text(row, "id"))
+        .collect();
+    let mut chats: BTreeSet<(String, String, String)> = personal_rows
+        .iter()
+        .filter_map(|row| {
+            let org = snapshot_text(row, "org_id")?;
+            let integration = snapshot_text(row, "integration_id")?;
+            let chat = snapshot_text(row, "external_peer")?;
+            Some((org, integration, chat))
+        })
+        .collect();
+    for row in snapshot
+        .tables
+        .get("message_channel_refs")
+        .into_iter()
+        .flatten()
+    {
+        if snapshot_text(row, "conversation_id").is_some_and(|id| conversations.contains(&id))
+            && let Some(chat) = chat_of(row)
+        {
+            chats.insert(chat);
+        }
+    }
+    let messages: BTreeSet<String> = snapshot
+        .tables
+        .get("messages")
+        .into_iter()
+        .flatten()
+        .filter(|row| {
+            snapshot_text(row, "conversation_id").is_some_and(|id| conversations.contains(&id))
+        })
+        .filter_map(|row| snapshot_text(row, "id"))
+        .collect();
+    let carts: BTreeSet<String> = snapshot
+        .tables
+        .get("carts")
+        .into_iter()
+        .flatten()
+        .filter(|row| {
+            snapshot_text(row, "conversation_id").is_some_and(|id| conversations.contains(&id))
+        })
+        .filter_map(|row| snapshot_text(row, "id"))
+        .collect();
+    let cases: BTreeSet<String> = snapshot
+        .tables
+        .get("cases")
+        .into_iter()
+        .flatten()
+        .filter(|row| {
+            snapshot_text(row, "conversation_id").is_some_and(|id| conversations.contains(&id))
+        })
+        .filter_map(|row| snapshot_text(row, "id"))
+        .collect();
+    let executions: BTreeSet<String> = snapshot
+        .tables
+        .get("flow_executions")
+        .into_iter()
+        .flatten()
+        .filter(|row| snapshot_text(row, "case_id").is_some_and(|id| cases.contains(&id)))
+        .filter_map(|row| snapshot_text(row, "id"))
+        .collect();
+    let conversation_columns = [
+        "assistant_threads",
+        "messages",
+        "turns",
+        "outbox",
+        "message_channel_refs",
+        "message_replies",
+        "site_conversation_cursors",
+        "site_turns",
+        "site_events",
+        "adapter_message_keys",
+    ];
+    for table in conversation_columns {
+        if let Some(rows) = snapshot.tables.get_mut(table) {
+            rows.retain(|row| {
+                !snapshot_text(row, "conversation_id").is_some_and(|id| conversations.contains(&id))
+            });
+        }
+    }
+    if let Some(rows) = snapshot.tables.get_mut("adapter_conversations") {
+        rows.retain(|row| !snapshot_text(row, "id").is_some_and(|id| conversations.contains(&id)));
+    }
+    if let Some(rows) = snapshot.tables.get_mut("conversations") {
+        rows.retain(|row| !snapshot_text(row, "id").is_some_and(|id| conversations.contains(&id)));
+    }
+    if let Some(rows) = snapshot.tables.get_mut("attachments") {
+        rows.retain(|row| {
+            !snapshot_text(row, "message_id").is_some_and(|id| messages.contains(&id))
+        });
+    }
+    if let Some(rows) = snapshot.tables.get_mut("message_channel_refs") {
+        rows.retain(|row| {
+            !snapshot_text(row, "message_id").is_some_and(|id| messages.contains(&id))
+        });
+    }
+    if let Some(rows) = snapshot.tables.get_mut("message_replies") {
+        rows.retain(|row| {
+            !snapshot_text(row, "message_id").is_some_and(|id| messages.contains(&id))
+                && !snapshot_text(row, "quoted_message_id").is_some_and(|id| messages.contains(&id))
+        });
+    }
+    if let Some(rows) = snapshot.tables.get_mut("message_reactions") {
+        rows.retain(|row| {
+            !snapshot_text(row, "message_id").is_some_and(|id| messages.contains(&id))
+                && !chat_of(row).is_some_and(|chat| chats.contains(&chat))
+        });
+    }
+    for table in [
+        "message_reaction_events",
+        "message_reaction_pending",
+        "message_reaction_dirty_chats",
+    ] {
+        if let Some(rows) = snapshot.tables.get_mut(table) {
+            rows.retain(|row| !chat_of(row).is_some_and(|chat| chats.contains(&chat)));
+        }
+    }
+    if let Some(rows) = snapshot.tables.get_mut("cart_items") {
+        rows.retain(|row| !snapshot_text(row, "cart_id").is_some_and(|id| carts.contains(&id)));
+    }
+    if let Some(rows) = snapshot.tables.get_mut("carts") {
+        rows.retain(|row| !snapshot_text(row, "id").is_some_and(|id| carts.contains(&id)));
+    }
+    if let Some(rows) = snapshot.tables.get_mut("case_events") {
+        rows.retain(|row| !snapshot_text(row, "case_id").is_some_and(|id| cases.contains(&id)));
+    }
+    if let Some(rows) = snapshot.tables.get_mut("flow_execution_steps") {
+        rows.retain(|row| {
+            !snapshot_text(row, "execution_id").is_some_and(|id| executions.contains(&id))
+        });
+    }
+    if let Some(rows) = snapshot.tables.get_mut("flow_effects") {
+        rows.retain(|row| {
+            !snapshot_text(row, "case_id").is_some_and(|id| cases.contains(&id))
+                && !snapshot_text(row, "execution_id").is_some_and(|id| executions.contains(&id))
+        });
+    }
+    if let Some(rows) = snapshot.tables.get_mut("flow_executions") {
+        rows.retain(|row| !snapshot_text(row, "case_id").is_some_and(|id| cases.contains(&id)));
+    }
+    if let Some(rows) = snapshot.tables.get_mut("cases") {
+        rows.retain(|row| !snapshot_text(row, "id").is_some_and(|id| cases.contains(&id)));
+    }
+    omitted
+}
+
+fn chat_of(row: &Value) -> Option<(String, String, String)> {
+    Some((
+        snapshot_text(row, "org_id")?,
+        snapshot_text(row, "integration_id")?,
+        snapshot_text(row, "chat_key")?,
+    ))
+}
+
 fn snapshot_text(row: &Value, key: &str) -> Option<String> {
     row.get(key).and_then(Value::as_str).map(str::to_owned)
 }
@@ -3683,7 +3856,7 @@ mod tests {
             old.tables.remove(name);
         }
         let document =
-            crate::backup_document::document(&old, true, 0, &BTreeMap::new(), 0, &|_| None);
+            crate::backup_document::document(&old, true, 0, &BTreeMap::new(), 0, 0, &|_| None);
         let mut document = document;
         document["format_version"] = Value::from(1);
         let old = crate::backup_document::document_snapshot(&document).unwrap();

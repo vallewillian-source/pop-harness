@@ -23,7 +23,9 @@ Each cycle:
 2. if a cursor is ahead of the highest `rowid` that exists, it steps back to that point;
 3. reads `messages` from the lowest cursor, in pages of `PAGE` rows, so memory stays bounded;
 4. decides per message: already mirrored (by position or by the cursor's id), before the backfill
-   cutoff, from a disabled org, or to mirror. A message to mirror goes through the format decision:
+   cutoff, from a disabled org, from a personal conversation (`conversations.personal_owner_id` set,
+   which is never mirrored and never gets a room), or to mirror. A message to mirror goes through the
+   format decision:
    `Error` goes to `matrix_failures` without calling the Synapse. A customer message with an
    attachment also becomes a media event, ahead of the text;
 5. delivers in parallel **across rooms** (up to the configured concurrency) and in order **inside a
