@@ -85,8 +85,8 @@ imported by mobile through `@console/contacts/contactOrigin`) and localized cont
 - **Details hierarchy and New conversation.** Contact details order information consistently across Console and
   mobile: identity (avatar, name, formatted phone with copy button), actions (**New conversation**), **Origins**
   (icon, label, name used, first/last contact dates), **Contact information** (note, email, safe `http(s)` websites,
-  description — omitted when empty), **Recent conversations** (up to five visible conversations), and the updated-at
-  footer. The start-conversation dialog and sheet show the same rich channel metadata, disable ineligible channels
+  description — omitted when empty), **Recent conversations** (up to five visible conversations, never another
+  person's personal conversation), and the updated-at footer. The start-conversation dialog and sheet show the same rich channel metadata, disable ineligible channels
   with their translated reason, and show **Send** (**Open conversation** for an existing open thread) only after an
   eligible channel is selected.
 - **States and search.** Both apps distinguish loading skeletons, org empty, channel empty (never-synced vs synced),

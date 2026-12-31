@@ -465,6 +465,17 @@ impl Scenario {
         conversation
     }
 
+    fn set_personal_owner(&self, conversation: ConversationId, owner: &str) {
+        let connection =
+            rusqlite::Connection::open(self.store.harness_path()).expect("opens database");
+        connection
+            .execute(
+                "UPDATE conversations SET personal_owner_id = ?1 WHERE id = ?2",
+                rusqlite::params![owner, conversation.to_string()],
+            )
+            .expect("sets personal owner");
+    }
+
     async fn send(
         &self,
         method: Method,
@@ -757,6 +768,193 @@ async fn member_line_cases_are_filtered_and_guarded() {
             .await;
         assert_eq!(status, reqwest::StatusCode::OK, "{text}");
     }
+}
+
+#[tokio::test]
+async fn personal_cases_and_flow_runs_are_visible_only_to_the_owner() {
+    let c = Scenario::new("personal").await;
+    let seeded = c.seed();
+    let org = seeded.org;
+    let ana = c.external("ana", &["operator"]);
+    let bruno = c.external("bruno", &["operator"]);
+    let carol = c.external("carol", &["operator"]);
+    let gerente = c.external("gerente", &["manager"]);
+    let org_token = &seeded.org_token;
+    c.store
+        .department_memberships()
+        .replace(
+            org,
+            seeded.support,
+            &[
+                "user:ana".to_owned(),
+                "user:bruno".to_owned(),
+                "user:dave".to_owned(),
+            ],
+        )
+        .expect("replaces the department members");
+    let personal = c
+        .store
+        .conversations()
+        .create(
+            org,
+            NewConversation {
+                agent_id: seeded.agent,
+                integration_id: None,
+                channel: "whatsapp".to_owned(),
+                external_peer: Some("peer-personal".to_owned()),
+                target_department: Some(seeded.support),
+            },
+        )
+        .expect("creates the personal conversation");
+    c.set_personal_owner(personal.id, "user:ana");
+    let personal_case = c
+        .store
+        .cases()
+        .by_conversation(org, personal.id)
+        .expect("reads the case")
+        .expect("the personal conversation has a case")
+        .id;
+    let make = |peer: &str| {
+        c.store
+            .cases()
+            .create(
+                org,
+                NewRecord {
+                    conversation_id: None,
+                    agent_id: seeded.agent,
+                    channel: "whatsapp".to_owned(),
+                    external_peer: Some(peer.to_owned()),
+                },
+            )
+            .expect("creates a standalone case")
+            .id
+    };
+    let first_case = make("peer-first");
+    let second_case = make("peer-second");
+    let run_first = start_run(&c, org, first_case, &carol, seeded.flow, "personal-first").await;
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    let run_hidden = start_run(&c, org, personal_case, &ana, seeded.flow, "personal-hidden").await;
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    let run_second = start_run(&c, org, second_case, &carol, seeded.flow, "personal-second").await;
+
+    let personal_case_id = personal_case.to_string();
+    let missing_case = RecordId::generate();
+    let (missing_status, missing_body, _) = c.get(&case_path(org, missing_case), &gerente).await;
+    assert_eq!(missing_status, reqwest::StatusCode::NOT_FOUND);
+
+    for (label, token) in [
+        ("bruno", &bruno),
+        ("gerente", &gerente),
+        ("token", org_token),
+    ] {
+        let listed = list_ids(&c, org, token).await;
+        assert!(
+            !listed.contains(&personal_case_id),
+            "{label} sees the personal case"
+        );
+        let paged = c.paginate(org, token, 1).await;
+        assert_eq!(
+            id_set(&paged),
+            id_set(&listed),
+            "{label} pagination drifts from the filtered list"
+        );
+        let (status, body, text) = c.get(&case_path(org, personal_case), token).await;
+        assert_eq!(status, reqwest::StatusCode::NOT_FOUND, "{text}");
+        assert_eq!(body, not_found_body("case", &personal_case_id), "{text}");
+        assert!(!text.contains(&personal.id.to_string()), "{text}");
+        let (status, _, text) = c
+            .get(&format!("{}/events", case_path(org, personal_case)), token)
+            .await;
+        assert_eq!(status, reqwest::StatusCode::NOT_FOUND, "{text}");
+        assert!(!text.contains(&personal.id.to_string()), "{text}");
+
+        let runs_path = format!("/admin/v1/orgs/{org}/flows/{}/runs", seeded.flow);
+        let (status, body, text) = c.get(&runs_path, token).await;
+        assert_eq!(status, reqwest::StatusCode::OK, "{text}");
+        let ids: Vec<String> = body["items"]
+            .as_array()
+            .expect("items")
+            .iter()
+            .map(|item| item["id"].as_str().expect("run id").to_owned())
+            .collect();
+        assert_eq!(
+            ids,
+            vec![run_second.clone(), run_first.clone()],
+            "{label} runs: {body}"
+        );
+        assert!(!text.contains(&run_hidden), "{label} sees the hidden run");
+        assert!(
+            !text.contains(&personal_case_id),
+            "{label} sees the hidden case"
+        );
+
+        let (hidden_status, hidden_body, hidden_text) = c
+            .get(&format!("{runs_path}?cursor={run_hidden}"), token)
+            .await;
+        let invalid = ExecutionId::generate().to_string();
+        let (invalid_status, invalid_body, invalid_text) =
+            c.get(&format!("{runs_path}?cursor={invalid}"), token).await;
+        assert_eq!(
+            hidden_status,
+            reqwest::StatusCode::BAD_REQUEST,
+            "{hidden_text}"
+        );
+        assert_eq!(
+            invalid_status,
+            reqwest::StatusCode::BAD_REQUEST,
+            "{invalid_text}"
+        );
+        assert_eq!(hidden_body, invalid_body);
+        assert_eq!(hidden_text, invalid_text);
+
+        let (status, _, text) = c
+            .get(
+                &format!(
+                    "/admin/v1/orgs/{org}/flows/{}/runs/{run_hidden}",
+                    seeded.flow
+                ),
+                token,
+            )
+            .await;
+        assert_eq!(status, reqwest::StatusCode::NOT_FOUND, "{text}");
+        assert!(!text.contains(&personal_case_id), "{text}");
+    }
+
+    let ana_list = list_ids(&c, org, &ana).await;
+    assert!(
+        ana_list.contains(&personal_case_id),
+        "the owner must see the personal case"
+    );
+    let ana_paged = c.paginate(org, &ana, 1).await;
+    assert_eq!(id_set(&ana_paged), id_set(&ana_list));
+    let (status, _, text) = c.get(&case_path(org, personal_case), &ana).await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{text}");
+    let runs_path = format!("/admin/v1/orgs/{org}/flows/{}/runs", seeded.flow);
+    let (status, body, text) = c.get(&runs_path, &ana).await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{text}");
+    let ids: Vec<String> = body["items"]
+        .as_array()
+        .expect("items")
+        .iter()
+        .map(|item| item["id"].as_str().expect("run id").to_owned())
+        .collect();
+    assert_eq!(
+        ids,
+        vec![run_second.clone(), run_hidden.clone(), run_first.clone()],
+        "{body}"
+    );
+    let (status, _, text) = c
+        .get(
+            &format!(
+                "/admin/v1/orgs/{org}/flows/{}/runs/{run_hidden}",
+                seeded.flow
+            ),
+            &ana,
+        )
+        .await;
+    assert_eq!(status, reqwest::StatusCode::OK, "{text}");
+
+    assert!(!missing_body.to_string().contains(&personal_case_id));
 }
 
 #[tokio::test]
