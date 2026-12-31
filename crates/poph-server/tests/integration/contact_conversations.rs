@@ -1799,7 +1799,7 @@ async fn corrected_ninth_digit_merges_contact_and_reply_keeps_conversation() {
         ))
     );
     assert!(r.channel_contact_row(integration, old_phone).is_none());
-    assert_eq!(r.table_count("org_contacts"), 0);
+    assert_eq!(r.table_count("org_contacts"), 1);
     let (_, _, _, _, peer) = r.conversation_state(&conv_id);
     assert_eq!(peer.as_deref(), Some(corrected_phone));
     r.fake.clear_calls();

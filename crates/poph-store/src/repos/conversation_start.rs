@@ -12,7 +12,7 @@ use crate::repos::boxes::agent_destination_department;
 use crate::repos::cases::create_case_for_conversation;
 use crate::repos::column_id;
 use crate::repos::contacts::{
-    ContactAccess, Params, channel_visible_condition, org_visible_condition,
+    ContactAccess, Params, channel_visible_condition, ensure_active_contact, org_visible_condition,
     origin_visible_condition,
 };
 use crate::repos::conversations::{ReopenOutcome, ReopenSource, reopen_conversation_conn};
@@ -110,20 +110,57 @@ fn normalized_keys(keys: &[String]) -> Vec<String> {
     output
 }
 
-fn key_values(org: &str, integration: &str, keys: &[String]) -> (Vec<SqlValue>, String) {
+fn key_values(
+    org: &str,
+    integration: &str,
+    owner: Option<&str>,
+    keys: &[String],
+) -> (Vec<SqlValue>, String) {
     let mut values = vec![
         SqlValue::Text(org.to_owned()),
         SqlValue::Text(integration.to_owned()),
+        owner
+            .map(|value| SqlValue::Text(value.to_owned()))
+            .unwrap_or(SqlValue::Null),
     ];
     let placeholders: Vec<String> = keys
         .iter()
         .enumerate()
         .map(|(index, key)| {
             values.push(SqlValue::Text(key.clone()));
-            format!("?{}", 3 + index)
+            format!("?{}", 4 + index)
         })
         .collect();
     (values, placeholders.join(", "))
+}
+
+fn contact_phone(peer: &str, keys: &[String]) -> Option<String> {
+    let candidates = std::iter::once(peer).chain(keys.iter().map(String::as_str));
+    for candidate in candidates {
+        let trimmed = candidate.trim();
+        if !trimmed.is_empty()
+            && trimmed.chars().all(|character| character.is_ascii_digit())
+            && (8..=15).contains(&trimmed.len())
+        {
+            return Some(trimmed.to_owned());
+        }
+    }
+    None
+}
+
+fn integration_owner(
+    conn: &Connection,
+    org: &str,
+    integration: &str,
+) -> TransitionOutcome<Option<String>> {
+    conn.query_row(
+        "SELECT owner_actor_id FROM integrations WHERE org_id = ?1 AND id = ?2",
+        params![org, integration],
+        |row| row.get(0),
+    )
+    .optional()
+    .map_err(StoreError::from)
+    .map(Option::flatten)
 }
 
 fn org_contact_for_start(
@@ -259,14 +296,16 @@ fn find_active_conversation_conn(
     org: &str,
     integration: &str,
     keys: &[String],
+    owner: Option<&str>,
 ) -> TransitionOutcome<Option<ConversationId>> {
     if keys.is_empty() {
         return Ok(None);
     }
-    let (values, placeholders) = key_values(org, integration, keys);
+    let (values, placeholders) = key_values(org, integration, owner, keys);
     let sql = format!(
         "SELECT id FROM conversations
-          WHERE org_id = ?1 AND integration_id = ?2 AND external_peer IN ({placeholders})
+          WHERE org_id = ?1 AND integration_id = ?2 AND personal_owner_id IS ?3
+            AND external_peer IN ({placeholders})
             AND channel <> 'internal' AND status IN ('open', 'transferred')
           ORDER BY updated_at DESC, id DESC LIMIT 1"
     );
@@ -284,14 +323,16 @@ fn find_closed_conversation_conn(
     org: &str,
     integration: &str,
     keys: &[String],
+    owner: Option<&str>,
 ) -> TransitionOutcome<Option<ConversationId>> {
     if keys.is_empty() {
         return Ok(None);
     }
-    let (values, placeholders) = key_values(org, integration, keys);
+    let (values, placeholders) = key_values(org, integration, owner, keys);
     let sql = format!(
         "SELECT id FROM conversations
-          WHERE org_id = ?1 AND integration_id = ?2 AND external_peer IN ({placeholders})
+          WHERE org_id = ?1 AND integration_id = ?2 AND personal_owner_id IS ?3
+            AND external_peer IN ({placeholders})
             AND channel <> 'internal' AND status = 'closed'
           ORDER BY updated_at DESC, id DESC LIMIT 1"
     );
@@ -331,8 +372,11 @@ fn find_started_message_conn(
         "SELECT m.id, m.conversation_id, m.text, m.attachments_json
            FROM messages m
            JOIN conversations c ON c.org_id = m.org_id AND c.id = m.conversation_id
+           JOIN integrations i ON i.org_id = c.org_id AND i.id = c.integration_id
           WHERE m.org_id = ?1 AND c.integration_id = ?2 AND m.external_id = ?3
             AND m.direction = 'out' AND m.origin = 'human' AND c.channel <> 'internal'
+            AND ((i.owner_actor_id IS NULL AND c.personal_owner_id IS NULL)
+                 OR (i.owner_actor_id IS NOT NULL AND c.personal_owner_id = i.owner_actor_id))
             AND c.external_peer IN ({})
           ORDER BY m.created_at DESC, m.id DESC LIMIT 1",
         placeholders.join(", ")
@@ -386,14 +430,23 @@ impl ConversationStart<'_> {
         let text_integration = integration.to_string();
         let keys = normalized_keys(keys);
         self.0.read(move |conn| {
-            if let Some(id) =
-                find_active_conversation_conn(conn, &text_org, &text_integration, &keys)?
-            {
+            let owner = integration_owner(conn, &text_org, &text_integration)?;
+            if let Some(id) = find_active_conversation_conn(
+                conn,
+                &text_org,
+                &text_integration,
+                &keys,
+                owner.as_deref(),
+            )? {
                 return Ok(Some(PriorConversation::Active(id)));
             }
-            if let Some(id) =
-                find_closed_conversation_conn(conn, &text_org, &text_integration, &keys)?
-            {
+            if let Some(id) = find_closed_conversation_conn(
+                conn,
+                &text_org,
+                &text_integration,
+                &keys,
+                owner.as_deref(),
+            )? {
                 return Ok(Some(PriorConversation::Closed(id)));
             }
             Ok(None)
@@ -450,6 +503,15 @@ impl ConversationStart<'_> {
                     id: text_integration,
                 }));
             };
+            let line_owner = channel.owner_actor_id.clone();
+            if let Some(owner) = line_owner.as_deref()
+                && owner != author_id
+            {
+                return Err(StoreError::Domain(DomainError::NotFound {
+                    entity: "integration",
+                    id: text_integration,
+                }));
+            }
             if let Some(found) = find_started_message_conn(
                 conn,
                 &text_org,
@@ -465,14 +527,31 @@ impl ConversationStart<'_> {
                 }
                 return Ok(StartConversationOutcome::Conflict);
             }
-            if let Some(conversation_id) =
-                find_active_conversation_conn(conn, &text_org, &text_integration, &keys)?
-            {
+            if let Some(conversation_id) = find_active_conversation_conn(
+                conn,
+                &text_org,
+                &text_integration,
+                &keys,
+                line_owner.as_deref(),
+            )? {
                 return Ok(StartConversationOutcome::ConversationExists { conversation_id });
             }
-            if let Some(closed_id) =
-                find_closed_conversation_conn(conn, &text_org, &text_integration, &keys)?
-            {
+            let phone = contact_phone(&peer, &keys);
+            ensure_active_contact(
+                conn,
+                &text_org,
+                &text_integration,
+                &peer,
+                phone.as_deref(),
+                now,
+            )?;
+            if let Some(closed_id) = find_closed_conversation_conn(
+                conn,
+                &text_org,
+                &text_integration,
+                &keys,
+                line_owner.as_deref(),
+            )? {
                 let message_text = message_id.to_string();
                 let outcome = reopen_conversation_conn(
                     conn,
@@ -521,8 +600,13 @@ impl ConversationStart<'_> {
             } else {
                 ensure_no_assistant_anchor(conn, &text_org, now)?
             };
-            let mut department = agent_destination_department(conn, &text_org, &agent)?;
+            let mut department = if line_owner.is_some() {
+                None
+            } else {
+                agent_destination_department(conn, &text_org, &agent)?
+            };
             if department.is_none()
+                && line_owner.is_none()
                 && !channel.has_assistant
                 && let Some(department_id) = channel.department_id
             {
@@ -544,8 +628,9 @@ impl ConversationStart<'_> {
                 "INSERT INTO conversations
                     (id, org_id, agent_id, integration_id, channel, external_peer, status,
                      target_department_id, summary, version, created_at, updated_at,
-                     last_message_at, assignee_id, assigned_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'transferred', ?7, NULL, 1, ?8, ?8, ?8, ?9, ?8)",
+                     last_message_at, assignee_id, assigned_at, personal_owner_id,
+                     assistant_after_first_message)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'transferred', ?7, NULL, 1, ?8, ?8, ?8, ?9, ?8, ?10, 0)",
                 params![
                     &conversation_text,
                     &text_org,
@@ -556,6 +641,7 @@ impl ConversationStart<'_> {
                     department.as_deref(),
                     now,
                     &author_id,
+                    line_owner.as_deref(),
                 ],
             )
             .map_err(StoreError::from)?;
