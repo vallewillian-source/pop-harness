@@ -669,6 +669,17 @@ fn assign_to(c: &Scenario, org: OrgId, conversation: ConversationId, actor: &str
         .expect("assigns the conversation");
 }
 
+fn set_personal_owner(c: &Scenario, conversation: ConversationId, owner: &str) {
+    let conn = rusqlite::Connection::open(c.store.harness_path()).expect("opens the database");
+    conn.execute_batch("PRAGMA busy_timeout = 5000;")
+        .expect("sets the busy timeout");
+    conn.execute(
+        "UPDATE conversations SET personal_owner_id = ?1 WHERE id = ?2",
+        rusqlite::params![owner, conversation.to_string()],
+    )
+    .expect("sets the personal owner");
+}
+
 fn write_message(
     c: &Scenario,
     org: OrgId,
@@ -798,6 +809,10 @@ async fn line_filter_splits_list_and_counts_by_actor() {
             "{}".to_owned(),
         )
         .expect("transfers the personal conversation to the queue");
+    set_personal_owner(&c, personal_a.id, "user:alice");
+    set_personal_owner(&c, personal_a2.id, "user:alice");
+    set_personal_owner(&c, personal_b.id, "user:alice");
+    set_personal_owner(&c, personal_b_carol.id, "user:carol");
 
     write_message(
         &c,
@@ -828,24 +843,27 @@ async fn line_filter_splits_list_and_counts_by_actor() {
     );
 
     let alice = c.external("alice", &["operator"]);
+    let bob = c.external("bob", &["operator"]);
     let carol = c.external("carol", &["operator"]);
     let manager = c.external("manager", &["manager"]);
     let (base, disable) = serve(c.state()).await;
     let list_url = list_path(org.id);
 
     let company = id_set(&[company_ai.id, company_none.id, company_without_line.id]);
-    let all_manager = id_set(&[
+    let company_with_null_owner = id_set(&[
         company_ai.id,
         company_none.id,
         company_without_line.id,
-        personal_a.id,
-        personal_a2.id,
-        personal_b.id,
-        personal_b_carol.id,
         personal_b_queue.id,
     ]);
 
-    for token in [&alice, &carol, &manager] {
+    let bob_company = id_set(&[company_ai.id, company_without_line.id, personal_b_queue.id]);
+    for (label, token, expected) in [
+        ("alice", &alice, company.clone()),
+        ("carol", &carol, company.clone()),
+        ("manager", &manager, company_with_null_owner.clone()),
+        ("bob", &bob, bob_company),
+    ] {
         let response = request(
             &base,
             Method::GET,
@@ -856,23 +874,33 @@ async fn line_filter_splits_list_and_counts_by_actor() {
         .await;
         assert_eq!(
             listed_ids(&response),
-            company,
-            "line=company for every actor: {}",
+            expected,
+            "line=company for {label}: {}",
             response.text
         );
+        if label == "manager" || label == "bob" {
+            let item = items_of(&response)
+                .into_iter()
+                .find(|item| item["id"] == personal_b_queue.id.to_string())
+                .expect("the null-owner row is classified as company");
+            assert_eq!(
+                item["personal"], false,
+                "a NULL personal owner is a company conversation"
+            );
+        }
     }
 
     let absent_manager = request(&base, Method::GET, &list_url, &manager, None).await;
     assert_eq!(
         listed_ids(&absent_manager),
-        all_manager,
+        company_with_null_owner,
         "{}",
         absent_manager.text
     );
-    assert_eq!(count_of(&absent_manager, "all"), 8);
+    assert_eq!(count_of(&absent_manager, "all"), 4);
     assert_eq!(count_of(&absent_manager, "queue"), 2);
-    assert_eq!(count_of(&absent_manager, "mine"), 2);
-    assert_eq!(count_of(&absent_manager, "unread"), 2);
+    assert_eq!(count_of(&absent_manager, "mine"), 1);
+    assert_eq!(count_of(&absent_manager, "unread"), 1);
 
     let absent_alice = request(&base, Method::GET, &list_url, &alice, None).await;
     assert_eq!(
@@ -940,22 +968,29 @@ async fn line_filter_splits_list_and_counts_by_actor() {
         None,
     )
     .await;
-    assert_eq!(
-        listed_ids(&personal_manager),
-        id_set(&[
-            personal_a.id,
-            personal_a2.id,
-            personal_b.id,
-            personal_b_carol.id,
-            personal_b_queue.id,
-        ]),
+    assert!(
+        listed_ids(&personal_manager).is_empty(),
         "manager personal line: {}",
         personal_manager.text
     );
-    assert_eq!(count_of(&personal_manager, "all"), 5);
-    assert_eq!(count_of(&personal_manager, "queue"), 1);
-    assert_eq!(count_of(&personal_manager, "mine"), 1);
-    assert_eq!(count_of(&personal_manager, "unread"), 1);
+    assert_eq!(count_of(&personal_manager, "all"), 0);
+    assert_eq!(count_of(&personal_manager, "queue"), 0);
+    assert_eq!(count_of(&personal_manager, "mine"), 0);
+    assert_eq!(count_of(&personal_manager, "unread"), 0);
+
+    let personal_bob = request(
+        &base,
+        Method::GET,
+        &format!("{list_url}?line=personal"),
+        &bob,
+        None,
+    )
+    .await;
+    assert!(
+        listed_ids(&personal_bob).is_empty(),
+        "the NULL-owner row on the line is company, not personal: {}",
+        personal_bob.text
+    );
 
     let mine_alice = request(
         &base,
@@ -987,6 +1022,20 @@ async fn line_filter_splits_list_and_counts_by_actor() {
         mine_carol.text
     );
 
+    let mine_bob = request(
+        &base,
+        Method::GET,
+        &format!("{list_url}?line=personal&line_owner=me"),
+        &bob,
+        None,
+    )
+    .await;
+    assert!(
+        listed_ids(&mine_bob).is_empty(),
+        "line_owner=me excludes the NULL-owner company row: {}",
+        mine_bob.text
+    );
+
     let mine_manager = request(
         &base,
         Method::GET,
@@ -995,14 +1044,13 @@ async fn line_filter_splits_list_and_counts_by_actor() {
         None,
     )
     .await;
-    assert_eq!(
-        listed_ids(&mine_manager),
-        id_set(&[personal_a2.id]),
-        "manager personal mine sees only the line assigned to the manager: {}",
+    assert!(
+        listed_ids(&mine_manager).is_empty(),
+        "manager personal mine: {}",
         mine_manager.text
     );
-    assert_eq!(count_of(&mine_manager, "all"), 1);
-    assert_eq!(count_of(&mine_manager, "mine"), 1);
+    assert_eq!(count_of(&mine_manager, "all"), 0);
+    assert_eq!(count_of(&mine_manager, "mine"), 0);
     assert_eq!(count_of(&mine_manager, "unread"), 0);
 
     let company_manager = request(
@@ -1013,8 +1061,8 @@ async fn line_filter_splits_list_and_counts_by_actor() {
         None,
     )
     .await;
-    assert_eq!(count_of(&company_manager, "all"), 3);
-    assert_eq!(count_of(&company_manager, "queue"), 1);
+    assert_eq!(count_of(&company_manager, "all"), 4);
+    assert_eq!(count_of(&company_manager, "queue"), 2);
     assert_eq!(count_of(&company_manager, "mine"), 1);
     assert_eq!(count_of(&company_manager, "unread"), 1);
 

@@ -70,14 +70,14 @@ The queue is a filter, not a table: `queue=true` selects `status = 'transferred'
 `q` (client name, phone or summary), `unread`, `line`, `line_owner` and `sort=recent`; `unread` and
 `sort=recent` are computed by the server.
 
-`line` splits the list by channel ownership: `line=company` selects the conversations without an
-integration or whose integration has no member owner (`owner_actor_id IS NULL`), and
-`line=personal` selects the conversations of a member-owned channel (`owner_actor_id IS NOT NULL`).
-Without `line`, every line is listed, as before. `line_owner=me` is only allowed with
-`line=personal` and narrows it to the personal conversations whose channel owner is the caller or
-whose `assignee_id` is the caller. Any other `line` or `line_owner` value, and `line_owner` without
-`line=personal`, returns `400` with the field in the error details. The role and department
-visibility scope is unchanged and still applies on top of the line filter.
+`line` splits the list by conversation ownership: `line=company` selects the conversations whose
+`personal_owner_id` is null, and `line=personal` selects the conversations whose `personal_owner_id`
+is set. Without `line`, every line is listed, as before. `line_owner=me` is only allowed with
+`line=personal` and narrows it to the personal conversations whose `personal_owner_id` is the caller.
+Any other `line` or `line_owner` value, and `line_owner` without `line=personal`, returns `400` with
+the field in the error details. The role and department visibility scope is unchanged and still
+applies on top of the line filter. The conversation owner is the only personal owner: a conversation
+with `personal_owner_id` null is a company conversation even when its channel is member-owned.
 
 The Console Atendimento list always asks for `line=company`, so its scopes, tab counters and
 department view never include personal-line conversations, and the rail Atendimento badge reads

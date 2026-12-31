@@ -1845,10 +1845,12 @@ fn migration_47_to_48_backfills_active_contact_fields_and_is_idempotent() {
 
     let report = migrate(&conn, "harness.db", &path, HARNESS_MIGRATIONS, 2).expect("migrates");
     assert_eq!(report.version_before, 47);
-    assert_eq!(report.version_after, 48);
-    assert_eq!(report.applied.len(), 1);
+    assert_eq!(report.version_after, 49);
+    assert_eq!(report.applied.len(), 2);
     assert_eq!(report.applied[0].version, 48);
     assert_eq!(report.applied[0].name, "0048_active_contact");
+    assert_eq!(report.applied[1].version, 49);
+    assert_eq!(report.applied[1].name, "0049_push_subscription_person");
 
     let read_fields = |id: &str| -> (Option<String>, Option<i64>, i64) {
         conn.query_row(

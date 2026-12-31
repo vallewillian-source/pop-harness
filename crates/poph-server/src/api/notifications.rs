@@ -9,6 +9,7 @@ use poph_types::OrgId;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::members::person_of;
 use crate::auth::Identity;
 use crate::error::{ApiError, id_from_url as parse_path_id};
 use crate::notification_rules::decide;
@@ -47,6 +48,7 @@ pub async fn decision(
     let org = scoped_org(&identity, &path.org_id)?;
     let seq = parse_seq(&path.seq)?;
     let actor = identity.actor_id();
+    let person = person_of(&identity);
     let Some(event) = state.store.push_subscriptions().event_by_seq(org, seq)? else {
         return Ok(Json(json!({ "notify": false })));
     };
@@ -54,11 +56,12 @@ pub async fn decision(
         return Ok(Json(json!({ "notify": false })));
     };
     let payload = serde_json::from_str::<Value>(&event.payload).unwrap_or(Value::Null);
-    let Some(target) =
-        state
-            .store
-            .push_subscriptions()
-            .target_for_actor(org, conversation, &actor)?
+    let Some(target) = state.store.push_subscriptions().target_for_actor(
+        org,
+        conversation,
+        &actor,
+        person.as_deref(),
+    )?
     else {
         return Ok(Json(json!({ "notify": false })));
     };

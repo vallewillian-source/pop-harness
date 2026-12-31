@@ -195,8 +195,20 @@ impl Scenario {
     ) -> poph_store::OperationSnapshot {
         self.store
             .conversations()
-            .operation(org.id, actor, visibility)
+            .operation(org.id, actor, Some(actor), visibility)
             .expect("reads the operation snapshot")
+    }
+
+    fn set_personal_owner(&self, conversation: &Conversation, owner: &str) {
+        let conn =
+            rusqlite::Connection::open(self.folder.join("harness.db")).expect("opens the database");
+        conn.execute_batch("PRAGMA busy_timeout = 5000;")
+            .expect("sets the busy timeout");
+        conn.execute(
+            "UPDATE conversations SET personal_owner_id = ?1 WHERE id = ?2",
+            rusqlite::params![owner, conversation.id.to_string()],
+        )
+        .expect("sets the personal owner");
     }
 
     fn insert_message(
@@ -825,6 +837,7 @@ fn conversations_operation_excludes_personal_line_assigned_conversation() {
     c.transfer(&org, &company_closed);
     c.assign(&org, &company_closed, "user:attendant");
     c.close(&org, &company_closed, &agent);
+    c.set_personal_owner(&personal_assigned, "user:attendant");
 
     let snapshot = c.snapshot(&org, "user:attendant", None);
     assert_eq!(
@@ -859,7 +872,7 @@ fn conversations_operation_follows_the_company_line_for_every_counter() {
     );
     c.transfer(&org, &personal_assigned);
     c.assign(&org, &personal_assigned, "user:attendant");
-    c.conversation_on(
+    let personal_ai = c.conversation_on(
         &org,
         &bia,
         Some(personal_line),
@@ -889,6 +902,9 @@ fn conversations_operation_follows_the_company_line_for_every_counter() {
     let popbot = c.conversation(&org, &bia, "popbot-1", "popbot", None);
     c.transfer(&org, &popbot);
     c.assign(&org, &popbot, "user:attendant");
+    c.set_personal_owner(&personal_assigned, "user:attendant");
+    c.set_personal_owner(&personal_ai, "user:attendant");
+    c.set_personal_owner(&personal_waiting, "user:attendant");
 
     let snapshot = c.snapshot(&org, "user:attendant", None);
     assert_eq!(

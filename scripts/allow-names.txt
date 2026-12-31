@@ -409,6 +409,7 @@ name	chat_address	published plugin protocol: chat_address
 name	chat_alias	published column: chat_alias
 name	chat_key	published column: chat_key
 name	check	published cli command: check
+name	checked_at	published json field: checked_at
 name	client_message_id	published json field: client_message_id
 name	client_name	published column: client_name
 name	client_name_mirrored	published column: client_name_mirrored
@@ -425,7 +426,7 @@ name	cluster_map_fingerprint	published json field: cluster_map_fingerprint
 name	code	published json field: code
 name	code_hash	published column: code_hash
 name	column	published json field: column
-name	command	published plugin protocol: command
+name	command	published json field: command
 name	completed_at	published column: completed_at
 name	component	published json field: component
 name	component_id	published column: component_id
@@ -513,6 +514,7 @@ name	current	published route: current
 name	current_node	published column: current_node
 name	current_revision	published column: current_revision
 name	current_step_key	published json field: current_step_key
+name	current_version	published json field: current_version
 name	cursor	published cli flag: cursor
 name	cutoff_at	published column: cutoff_at
 name	dangerous	published column: dangerous
@@ -831,9 +833,11 @@ name	instance_id	published json field: instance_id
 name	instance_model_show	published operation id: instance_model_show
 name	instance_model_test	published operation id: instance_model_test
 name	instance_model_update	published operation id: instance_model_update
+name	instance_update_show	published operation id: instance_update_show
 name	InstanceModelJson	published openapi schema: InstanceModelJson
 name	InstanceReloadJson	published openapi schema: InstanceReloadJson
 name	InstanceStatusJson	published openapi schema: InstanceStatusJson
+name	InstanceUpdateJson	published openapi schema: InstanceUpdateJson
 name	instructions	published route: instructions
 name	instructions_create	published operation id: instructions_create
 name	instructions_delete	published operation id: instructions_delete
@@ -999,6 +1003,7 @@ name	last_seen_at	published column: last_seen_at
 name	last_seq	published column: last_seq
 name	last_status	published column: last_status
 name	last_sync_at	published column: last_sync_at
+name	latest_version	published json field: latest_version
 name	lease_kind	published column: lease_kind
 name	lease_owner	published column: lease_owner
 name	lease_until	published column: lease_until
@@ -1148,6 +1153,7 @@ name	node_kind	published json field: node_kind
 name	NodeCountJson	published openapi schema: NodeCountJson
 name	None	flow language word, frozen by P6
 name	not_	flow language word, frozen by P6
+name	notes	published json field: notes
 name	notice	published json field: notice
 name	notification_decision	published operation id: notification_decision
 name	notifications	published route: notifications
@@ -1256,6 +1262,7 @@ name	per_integration_per_day	published toml key: per_integration_per_day
 name	per_integration_per_minute	published toml key: per_integration_per_minute
 name	per_org_bytes	published toml key: per_org_bytes
 name	per_org_entries	published toml key: per_org_entries
+name	person_eligible	published column: person_eligible
 name	personal	published json field: personal
 name	personal_owner_id	published column: personal_owner_id
 name	phone	published column: phone
@@ -1749,7 +1756,7 @@ name	unit	published column: unit
 name	unit_price_cents	published column: unit_price_cents
 name	unlink	published cli command: unlink
 name	unread	published json field: unread
-name	update	published cli command: update
+name	update	published route: update
 name	UpdateCategory	published openapi schema: UpdateCategory
 name	updated_at	published column: updated_at
 name	updated_by	published column: updated_by
@@ -1758,6 +1765,7 @@ name	UpdateMcpSettings	published openapi schema: UpdateMcpSettings
 name	UpdateOrg	published openapi schema: UpdateOrg
 name	upload	published cli command: upload
 name	uptime_seconds	published json field: uptime_seconds
+name	urgent	published json field: urgent
 name	url	published json field: url
 name	url_base	published json field: url_base
 name	url_base_read_only	published json field: url_base_read_only

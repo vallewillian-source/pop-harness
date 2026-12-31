@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use utoipa::ToSchema;
 
-use super::members::{Authority, authority_of};
+use super::members::{Authority, authority_of, person_of};
 use super::orgs::OrgPath;
 use crate::auth::Identity;
 use crate::error::ApiError;
@@ -194,11 +194,13 @@ pub async fn events(
         HeaderValue::from_str(&after.to_string()).map_err(|_| ApiError::internal())?;
     let viewer = viewer(&state, &identity);
     let actor = identity.actor_id();
+    let person = person_of(&identity);
     let offboarding = offboarding_of(&identity, org);
     let initial = state.store.org_events().list_visible_since_as(
         org,
         viewer.as_deref(),
         Some(&actor),
+        person.as_deref(),
         Some(after),
         LIMIT_PAGE,
     )?;
@@ -209,12 +211,23 @@ pub async fn events(
             org,
             viewer,
             actor,
+            person,
             offboarding,
             VecDeque::from(initial),
             after,
             shutdown,
         ),
-        move |(state, org, viewer, actor, offboarding, mut buffer, mut after, mut shutdown)| async move {
+        move |(
+            state,
+            org,
+            viewer,
+            actor,
+            person,
+            offboarding,
+            mut buffer,
+            mut after,
+            mut shutdown,
+        )| async move {
             loop {
                 if *shutdown.borrow() {
                     return None;
@@ -229,6 +242,7 @@ pub async fn events(
                             org,
                             viewer,
                             actor,
+                            person,
                             offboarding,
                             buffer,
                             after,
@@ -247,6 +261,7 @@ pub async fn events(
                     org,
                     viewer.as_deref(),
                     Some(&actor),
+                    person.as_deref(),
                     Some(after),
                     LIMIT_PAGE,
                 ) {
@@ -360,10 +375,12 @@ pub async fn page(
     let limit = page_limit(options.limit.as_deref())?;
     let viewer = viewer(&state, &identity);
     let actor = identity.actor_id();
+    let person = person_of(&identity);
     let mut events = state.store.org_events().list_visible_since_as(
         org,
         viewer.as_deref(),
         Some(&actor),
+        person.as_deref(),
         Some(after),
         limit + 1,
     )?;

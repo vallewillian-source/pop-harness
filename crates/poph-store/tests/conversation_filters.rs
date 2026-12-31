@@ -158,6 +158,18 @@ impl Scenario {
             .map(|c| c.id)
             .collect()
     }
+
+    fn set_personal_owner(&self, conversation: ConversationId, owner: Option<&str>) {
+        let conn =
+            rusqlite::Connection::open(self.folder.join("harness.db")).expect("opens the database");
+        conn.execute_batch("PRAGMA busy_timeout = 5000;")
+            .expect("sets the busy timeout");
+        conn.execute(
+            "UPDATE conversations SET personal_owner_id = ?1 WHERE id = ?2",
+            rusqlite::params![owner, conversation.to_string()],
+        )
+        .expect("sets the personal owner");
+    }
 }
 
 impl Drop for Scenario {
@@ -556,6 +568,10 @@ fn line_filter_splits_company_and_personal_in_list_and_counts() {
             "{}".to_owned(),
         )
         .expect("transfers the personal conversation to the queue");
+    c.set_personal_owner(personal_a.id, Some("user:alice"));
+    c.set_personal_owner(personal_b_assigned_alice.id, Some("user:bob"));
+    c.set_personal_owner(personal_b_assigned_carol.id, Some("user:carol"));
+    c.set_personal_owner(carol_personal.id, Some("user:carol"));
 
     let all = FilterConversations::default();
     assert_eq!(
@@ -594,31 +610,87 @@ fn line_filter_splits_company_and_personal_in_list_and_counts() {
             personal_b_assigned_carol.id,
             carol_personal.id,
         ]),
-        "personal lists only member-owned lines"
+        "personal lists every personal conversation, on any line"
     );
 
     let personal_alice = FilterConversations {
         line: LineFilter::Personal {
             owner: Some("user:alice".to_owned()),
         },
+        viewer: Some("user:alice".to_owned()),
+        person: Some("user:alice".to_owned()),
         ..Default::default()
     };
     assert_eq!(
         id_set(&c.list(org.id, &personal_alice)),
-        expected_set(&[personal_a.id, personal_b_assigned_alice.id]),
-        "personal with owner alice is her line plus the conversation assigned to her"
+        expected_set(&[personal_a.id]),
+        "my personal conversations follow the conversation owner, not the line owner or the assignee"
+    );
+
+    let personal_bob = FilterConversations {
+        line: LineFilter::Personal {
+            owner: Some("user:bob".to_owned()),
+        },
+        viewer: Some("user:bob".to_owned()),
+        person: Some("user:bob".to_owned()),
+        ..Default::default()
+    };
+    assert_eq!(
+        id_set(&c.list(org.id, &personal_bob)),
+        expected_set(&[personal_b_assigned_alice.id]),
+        "personal with owner bob is his owned conversation on his line"
     );
 
     let personal_carol = FilterConversations {
         line: LineFilter::Personal {
             owner: Some("user:carol".to_owned()),
         },
+        viewer: Some("user:carol".to_owned()),
+        person: Some("user:carol".to_owned()),
         ..Default::default()
     };
     assert_eq!(
         id_set(&c.list(org.id, &personal_carol)),
-        expected_set(&[personal_b_assigned_carol.id]),
-        "personal with owner carol is only the conversation assigned to her"
+        expected_set(&[personal_b_assigned_carol.id, carol_personal.id]),
+        "personal with owner carol includes her conversation on bob's line"
+    );
+
+    let alice_all_lines = FilterConversations {
+        viewer: Some("user:alice".to_owned()),
+        person: Some("user:alice".to_owned()),
+        ..Default::default()
+    };
+    assert_eq!(
+        id_set(&c.list(org.id, &alice_all_lines)),
+        expected_set(&[
+            company_ai.id,
+            company_none.id,
+            company_without_line.id,
+            personal_a.id,
+        ]),
+        "alice sees company conversations and only her own personal conversation"
+    );
+
+    let manager_all_lines = FilterConversations {
+        viewer: Some("user:manager".to_owned()),
+        person: Some("user:manager".to_owned()),
+        ..Default::default()
+    };
+    assert_eq!(
+        id_set(&c.list(org.id, &manager_all_lines)),
+        expected_set(&[company_ai.id, company_none.id, company_without_line.id]),
+        "a manager sees company conversations and no other personal conversation"
+    );
+
+    let token_all_lines = FilterConversations {
+        viewer: Some("token:org".to_owned()),
+        person: None,
+        ..Default::default()
+    };
+    assert_eq!(
+        id_set(&c.list(org.id, &token_all_lines)),
+        expected_set(&[company_ai.id, company_none.id, company_without_line.id]),
+        "an org token sees only company conversations"
     );
 
     let company_counts = c
@@ -649,13 +721,16 @@ fn line_filter_splits_company_and_personal_in_list_and_counts() {
         .conversations()
         .counts(org.id, &personal_alice, "user:alice")
         .expect("reads the personal counts for alice");
-    assert_eq!(personal_me_counts.all, 2);
-    assert_eq!(personal_me_counts.mine, 1);
+    assert_eq!(personal_me_counts.all, 1);
+    assert_eq!(personal_me_counts.mine, 0);
+    assert_eq!(personal_me_counts.unread, 1);
 
     let carol_visible = FilterConversations {
         line: LineFilter::Personal {
             owner: Some("user:carol".to_owned()),
         },
+        viewer: Some("user:carol".to_owned()),
+        person: Some("user:carol".to_owned()),
         visibility: Some(ConversationVisibility {
             actor_id: "user:carol".to_owned(),
             departments: Vec::<DepartmentId>::new(),
@@ -664,8 +739,8 @@ fn line_filter_splits_company_and_personal_in_list_and_counts() {
     };
     assert_eq!(
         id_set(&c.list(org.id, &carol_visible)),
-        expected_set(&[personal_b_assigned_carol.id]),
-        "visibility still applies on top of the line filter"
+        expected_set(&[personal_b_assigned_carol.id, carol_personal.id]),
+        "a personal owner sees her conversations before the department scope"
     );
 
     assert!(

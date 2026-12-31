@@ -819,6 +819,12 @@ fn import(
         .iter()
         .chain(CONVERSATION_TABLES.iter())
         .collect();
+    let derives_personal_owner = snapshot.tables.get("conversations").is_some_and(|rows| {
+        !rows.is_empty()
+            && rows
+                .iter()
+                .all(|row| row.get("personal_owner_id").is_none())
+    });
     let mut org_contact_ids: BTreeMap<String, String> = BTreeMap::new();
     let mut contacts_imported = false;
     let source_origins: BTreeMap<String, Vec<(String, String)>> = snapshot
@@ -871,7 +877,13 @@ fn import(
                     contacts_imported = true;
                     write_channel_contact(conn, org_id, row, &columns)?
                 }
-                _ => write_row(conn, table, org_id, row, &columns)?,
+                _ => {
+                    let updated = write_row(conn, table, org_id, row, &columns)?;
+                    if table.name == "conversations" && derives_personal_owner {
+                        derive_legacy_personal_owner(conn, org_id, row)?;
+                    }
+                    updated
+                }
             };
             if updated {
                 stored.updated += 1;
@@ -2998,6 +3010,31 @@ fn write_org(conn: &Connection, row: &Value, org_id: OrgId) -> TransitionOutcome
     let object = row_object(table.name, row)?;
     let columns = table_columns(conn, table.name)?;
     write_object(conn, &table, &object, Some(org_id), &columns)?;
+    Ok(())
+}
+
+fn derive_legacy_personal_owner(
+    conn: &Connection,
+    org_id: OrgId,
+    row: &Value,
+) -> TransitionOutcome<()> {
+    let Some(id) = row.get("id").and_then(Value::as_str) else {
+        return Ok(());
+    };
+    conn.execute(
+        "UPDATE conversations
+            SET personal_owner_id = (
+                SELECT i.owner_actor_id
+                  FROM integrations i
+                 WHERE i.org_id = conversations.org_id
+                   AND i.id = conversations.integration_id
+            )
+          WHERE org_id = ?1 AND id = ?2
+            AND personal_owner_id IS NULL
+            AND integration_id IS NOT NULL",
+        rusqlite::params![org_id.to_string(), id],
+    )
+    .map_err(StoreError::from)?;
     Ok(())
 }
 

@@ -853,7 +853,7 @@ fn operation_by_agent_excludes_reserved_anchors() {
     }
     let snapshot = store
         .conversations()
-        .operation(org.id, "user:ana", None)
+        .operation(org.id, "user:ana", Some("user:ana"), None)
         .expect("reads the operation snapshot");
     assert_eq!(snapshot.ai.by_agent.len(), 1);
     assert_eq!(snapshot.ai.by_agent[0].agent_id, regular.id);

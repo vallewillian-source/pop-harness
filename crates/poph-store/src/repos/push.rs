@@ -2,7 +2,7 @@ use poph_types::{ConversationId, OrgId, PushSubscriptionId};
 use rusqlite::OptionalExtension;
 use rusqlite::params;
 
-use super::conversations::member_line_sql;
+use super::conversations::{member_line_sql, personal_visibility_sql};
 use crate::Store;
 use crate::error::{StoreError, TransitionOutcome};
 use crate::model::OrgEvent;
@@ -48,20 +48,32 @@ impl PushSubscriptions<'_> {
         actor: &str,
         fresh: NewPushSubscription,
     ) -> TransitionOutcome<PushSubscription> {
+        self.register_person(org, actor, true, fresh)
+    }
+
+    pub fn register_person(
+        &self,
+        org: OrgId,
+        actor: &str,
+        person_eligible: bool,
+        fresh: NewPushSubscription,
+    ) -> TransitionOutcome<PushSubscription> {
         let now = self.0.now();
         let id = PushSubscriptionId::generate().to_string();
         let text_org = org.to_string();
         let actor = actor.to_owned();
+        let person_eligible = i64::from(person_eligible);
         self.0.write(move |conn| {
             conn.query_row(
                 &format!(
                     "INSERT INTO push_subscriptions
-                        (id, org_id, actor_id, endpoint, p256dh, auth, created_at)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                        (id, org_id, actor_id, endpoint, p256dh, auth, created_at, person_eligible)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
                      ON CONFLICT (org_id, endpoint) DO UPDATE SET
                         actor_id = excluded.actor_id,
                         p256dh = excluded.p256dh,
-                        auth = excluded.auth
+                        auth = excluded.auth,
+                        person_eligible = excluded.person_eligible
                      RETURNING {COLUMNS}"
                 ),
                 params![
@@ -71,7 +83,8 @@ impl PushSubscriptions<'_> {
                     fresh.endpoint,
                     fresh.p256dh,
                     fresh.auth,
-                    now
+                    now,
+                    person_eligible
                 ],
                 subscription_row,
             )
@@ -160,13 +173,30 @@ impl PushSubscriptions<'_> {
         org: OrgId,
         conversation: ConversationId,
         actor: &str,
+        person: Option<&str>,
     ) -> TransitionOutcome<Option<PushTarget>> {
         let text_org = org.to_string();
         let text_conversation = conversation.to_string();
         let actor = actor.to_owned();
         let query_actor = actor.clone();
+        let query_person = person.map(str::to_owned);
         let found = self.0.read(move |conn| {
             let member = member_line_sql("c", "?3");
+            let role = format!(
+                "c.assignee_id = ?3
+                 OR {owned}
+                 OR (NOT {hidden}
+                     AND (c.target_department_id IN (
+                              SELECT department_id FROM department_memberships
+                               WHERE org_id = ?1 AND actor_id = ?3)
+                          OR (c.channel = 'internal' AND EXISTS (
+                              SELECT 1 FROM conversation_participants p
+                               WHERE p.conversation_id = c.id
+                                 AND p.actor_id = ?3))))",
+                owned = member.owned_by_actor,
+                hidden = member.owned_by_other,
+            );
+            let visible = personal_visibility_sql("c", "?4", &role);
             conn.query_row(
                 &format!(
                     "SELECT c.channel, c.assignee_id, d.name
@@ -175,21 +205,10 @@ impl PushSubscriptions<'_> {
                          ON d.org_id = c.org_id AND d.id = c.target_department_id
                       WHERE c.org_id = ?1 AND c.id = ?2
                         AND (c.status <> 'closed' OR c.channel = 'internal')
-                        AND (c.assignee_id = ?3
-                             OR {owned}
-                             OR (NOT {hidden}
-                                 AND (c.target_department_id IN (
-                                          SELECT department_id FROM department_memberships
-                                           WHERE org_id = ?1 AND actor_id = ?3)
-                                      OR (c.channel = 'internal' AND EXISTS (
-                                          SELECT 1 FROM conversation_participants p
-                                           WHERE p.conversation_id = c.id
-                                             AND p.actor_id = ?3)))))
-                      LIMIT 1",
-                    owned = member.owned_by_actor,
-                    hidden = member.owned_by_other,
+                        AND ({visible})
+                      LIMIT 1"
                 ),
-                params![text_org, text_conversation, query_actor],
+                params![text_org, text_conversation, query_actor, query_person],
                 |row| {
                     Ok((
                         row.get::<_, String>(0)?,
@@ -244,6 +263,25 @@ impl PushSubscriptions<'_> {
         let text_conversation = conversation.to_string();
         self.0.read(move |conn| {
             let member = member_line_sql("c", "s.actor_id");
+            let role = format!(
+                "c.assignee_id = s.actor_id
+                 OR {owned}
+                 OR (NOT {hidden}
+                     AND (c.target_department_id IN (
+                              SELECT department_id FROM department_memberships
+                               WHERE org_id = ?1 AND actor_id = s.actor_id)
+                          OR (c.channel = 'internal' AND EXISTS (
+                              SELECT 1 FROM conversation_participants p
+                               WHERE p.conversation_id = c.id
+                                 AND p.actor_id = s.actor_id))))",
+                owned = member.owned_by_actor,
+                hidden = member.owned_by_other,
+            );
+            let visible = personal_visibility_sql(
+                "c",
+                "CASE WHEN s.person_eligible = 1 THEN s.actor_id ELSE NULL END",
+                &role,
+            );
             let mut statement = conn.prepare(&format!(
                 "SELECT s.id, s.org_id, s.actor_id, s.endpoint, s.p256dh, s.auth, s.created_at,
                         c.channel, c.assignee_id, d.name
@@ -253,19 +291,8 @@ impl PushSubscriptions<'_> {
                      ON d.org_id = c.org_id AND d.id = c.target_department_id
                   WHERE s.org_id = ?1
                     AND (c.status <> 'closed' OR c.channel = 'internal')
-                    AND (c.assignee_id = s.actor_id
-                         OR {owned}
-                         OR (NOT {hidden}
-                             AND (c.target_department_id IN (
-                                      SELECT department_id FROM department_memberships
-                                       WHERE org_id = ?1 AND actor_id = s.actor_id)
-                                  OR (c.channel = 'internal' AND EXISTS (
-                                      SELECT 1 FROM conversation_participants p
-                                       WHERE p.conversation_id = c.id
-                                         AND p.actor_id = s.actor_id)))))
-                  ORDER BY s.actor_id, s.id",
-                owned = member.owned_by_actor,
-                hidden = member.owned_by_other,
+                    AND ({visible})
+                  ORDER BY s.actor_id, s.id"
             ))?;
             let rows = statement.query_map(params![text_org, text_conversation], |row| {
                 Ok(PushTarget {
