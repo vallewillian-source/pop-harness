@@ -583,7 +583,8 @@ fn active_contact_matrix_row_2_department_with_only_my_personal_creates_company_
 }
 
 #[test]
-fn active_contact_matrix_row_3_department_with_only_another_personal_creates_company_without_trace() {
+fn active_contact_matrix_row_3_department_with_only_another_personal_creates_company_without_trace()
+{
     let scenario = Scenario::new("row-3");
     let org = scenario.org("row-3");
     let support = scenario.department(&org, "Support");
@@ -736,7 +737,8 @@ fn active_contact_matrix_row_4_personal_reopens_my_own_personal_conversation() {
 }
 
 #[test]
-fn active_contact_matrix_row_5_personal_with_only_another_personal_creates_my_personal_without_trace() {
+fn active_contact_matrix_row_5_personal_with_only_another_personal_creates_my_personal_without_trace()
+ {
     let scenario = Scenario::new("row-5");
     let org = scenario.org("row-5");
     let agent = scenario.agent(&org, "bot", None);
