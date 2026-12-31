@@ -5,6 +5,8 @@ use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
+use argon2::Argon2;
+use argon2::password_hash::{PasswordHasher, SaltString};
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::extract::{Request, State};
@@ -27,6 +29,7 @@ use poph_types::config::{AuthLevel, AuthMode, ExternalAuthConfig};
 use poph_types::{
     AgentId, ConversationId, DepartmentId, HarnessConfig, IntegrationId, OrgId, Secret,
 };
+use rand_core::OsRng;
 use reqwest::Client;
 use ring::signature::KeyPair as _;
 use rusqlite::{OptionalExtension, params};
@@ -459,6 +462,32 @@ impl Env {
 
     fn external(&self, tenant: &str, subject: &str, roles: &[&str]) -> String {
         self.signer.token(subject, tenant, roles)
+    }
+
+    fn org_token(&self, org: OrgId, label: &str) -> String {
+        let secret = format!("secret-{label}");
+        let salt = SaltString::generate(&mut OsRng);
+        let hash = Argon2::default()
+            .hash_password(secret.as_bytes(), &salt)
+            .expect("argon2 hash")
+            .to_string();
+        let created = self
+            .store
+            .tokens()
+            .create(Some(org), label, &hash)
+            .expect("creates the token");
+        format!("poph_{}_{secret}", created.id)
+    }
+
+    fn set_personal(&self, conversation: ConversationId, owner: &str) {
+        let connection =
+            rusqlite::Connection::open(self.store.harness_path()).expect("opens database");
+        connection
+            .execute(
+                "UPDATE conversations SET personal_owner_id = ?1 WHERE id = ?2",
+                params![owner, conversation.to_string()],
+            )
+            .expect("sets the personal owner");
     }
 
     fn new_org(&self, slug: &str, tenant: &str) -> (OrgId, AgentId) {
@@ -2109,5 +2138,49 @@ async fn console_csp_allows_blob_images() {
         content_security_policy.contains("media-src 'self' blob:;"),
         "{content_security_policy}"
     );
+    server.stop().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn personal_conversation_avatar_is_hidden_from_other_people() {
+    let env = Env::new("personal-avatar").await;
+    let personal = env.conversation_in(
+        env.org,
+        env.agent,
+        Some(env.integration),
+        "whatsapp",
+        Some(PEER),
+        None,
+    );
+    env.set_personal(personal, "user:ana");
+    let (version, _) = env.record_ready(
+        env.org,
+        env.integration,
+        AvatarKind::Contact,
+        PEER,
+        "tiny.jpg",
+        T0,
+    );
+    let server = HttpServer::start(env.build_state()).await;
+    let ana = env.external(TENANT_A, "ana", &["operator"]);
+    let bruno = env.external(TENANT_A, "bruno", &["operator"]);
+    let gerente = env.external(TENANT_A, "gerente", &["manager"]);
+    let token = env.org_token(env.org, "org");
+    let route = format!(
+        "{}?kind=contact&v={version}",
+        avatar_path(env.org, personal)
+    );
+
+    let response = server.get(&route, &ana).await;
+    assert_eq!(response.status(), StatusCode::OK, "owner");
+    assert_eq!(header(&response, "etag"), format!("\"{version}\""));
+    let _ = respond_discard(response).await;
+
+    for (label, other) in [("bruno", &bruno), ("gerente", &gerente), ("token", &token)] {
+        let response = server.get(&route, other).await;
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{label}");
+        assert!(response.headers().get("etag").is_none(), "{label}");
+        assert_eq!(error_code(response).await, "not_found", "{label}");
+    }
     server.stop().await;
 }

@@ -96,9 +96,7 @@ pub use cart::{CartItem, CartSummary, Carts, LIMIT_QUANTITY};
 pub use cases::{Cases, REASON_ABANDONMENT_SERVICE};
 pub use categories::Categories;
 pub use contact_admin::{BackfillReport, ContactAdmin, ContactPurgeSelector, PurgeReport};
-pub use contact_read::{
-    ContactConversationAccess, ContactConversationItem, ContactDetail, ContactOriginDetail,
-};
+pub use contact_read::{ContactConversationItem, ContactDetail, ContactOriginDetail};
 pub use contacts::{
     AddressBookName, ContactAccess, ContactBatchReport, ContactLetter, ContactList,
     ContactListFilter, ContactListItem, ContactObservation, ContactOrigin, ContactSyncState,
@@ -115,7 +113,8 @@ pub use conversation_start::{
 pub(crate) use conversations::repoint_conversations_for_integration_agent;
 pub use conversations::{
     AUTO_REOPEN_CHANNELS, ConversationVisibility, Conversations, FilterConversations,
-    LIMIT_NAME_CLIENT, LineFilter, MemberLineAccess, OrderConversations, normalise_name_client,
+    LIMIT_NAME_CLIENT, LineFilter, MemberLineAccess, OrderConversations, ViewerScope,
+    normalise_name_client,
 };
 pub use department_invites::{DepartmentInvite, DepartmentInvites};
 pub use department_memberships::{DepartmentMembers, DepartmentMemberships};

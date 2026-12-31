@@ -365,6 +365,17 @@ impl Scenario {
         self.signer.token(subject, tenant, &[role])
     }
 
+    fn set_personal(&self, conversation: ConversationId, owner: &str) {
+        let connection =
+            rusqlite::Connection::open(self.store.harness_path()).expect("opens database");
+        connection
+            .execute(
+                "UPDATE conversations SET personal_owner_id = ?1 WHERE id = ?2",
+                rusqlite::params![owner, conversation.to_string()],
+            )
+            .expect("sets the personal owner");
+    }
+
     fn conversation(
         &self,
         org: OrgId,
@@ -2240,4 +2251,101 @@ async fn conversation_reply_keeps_preview_push_unread_and_events_unchanged() {
         "the queued text keeps the same prefix as a message without quote"
     );
     assert_eq!(c.count("SELECT count(*) FROM push_subscriptions"), 0);
+}
+
+#[tokio::test]
+async fn personal_conversation_replies_are_hidden_from_other_people() {
+    let c = Scenario::new("personal-visibility").await;
+    let org = c.org;
+    let conversation = c.conversation(org, c.agent, Some(PEER), Some(c.dept_a));
+    let target = c.plain_message(org, conversation, "personal reply target");
+    c.set_personal(conversation, "user:ana");
+    c.store
+        .department_memberships()
+        .replace(
+            org,
+            c.dept_a,
+            &[
+                "user:alice".to_owned(),
+                "user:ana".to_owned(),
+                "user:bruno".to_owned(),
+            ],
+        )
+        .expect("replaces the department members");
+    let ana = c.external(TENANT_A, "ana", "operator");
+    let bruno = c.external(TENANT_A, "bruno", "operator");
+    let gerente = c.external(TENANT_A, "gerente", "manager");
+    let token = c.token(org, "writer", Some(StoreLevel::Write));
+    let (base, _disable) = serve(c.state()).await;
+
+    let before = c.counts();
+    for (label, other) in [("bruno", &bruno), ("gerente", &gerente), ("token", &token)] {
+        let listed = call(
+            &base,
+            "GET",
+            &messages_path(org, conversation),
+            Some(other),
+            None,
+        )
+        .await;
+        assert_eq!(
+            listed.status,
+            reqwest::StatusCode::NOT_FOUND,
+            "{label} {}",
+            listed.text
+        );
+        assert!(
+            !listed.text.contains("personal reply target"),
+            "{label} {}",
+            listed.text
+        );
+        let sent = call(
+            &base,
+            "POST",
+            &messages_path(org, conversation),
+            Some(other),
+            Some(json!({
+                "text": "must not send",
+                "client_message_id": format!("{label}-personal"),
+                "reply_to_message_id": target.to_string(),
+            })),
+        )
+        .await;
+        assert_eq!(
+            sent.status,
+            reqwest::StatusCode::NOT_FOUND,
+            "{label} {}",
+            sent.text
+        );
+    }
+    assert_eq!(c.counts(), before, "a hidden conversation writes nothing");
+
+    let own_list = call(
+        &base,
+        "GET",
+        &messages_path(org, conversation),
+        Some(&ana),
+        None,
+    )
+    .await;
+    assert_eq!(
+        own_list.status,
+        reqwest::StatusCode::OK,
+        "{}",
+        own_list.text
+    );
+    let sent = call(
+        &base,
+        "POST",
+        &messages_path(org, conversation),
+        Some(&ana),
+        Some(json!({
+            "text": "owner reply",
+            "client_message_id": "ana-personal",
+            "reply_to_message_id": target.to_string(),
+        })),
+    )
+    .await;
+    assert_eq!(sent.status, reqwest::StatusCode::CREATED, "{}", sent.text);
+    assert_eq!(sent.json["message"]["reply"]["state"], "linked");
 }

@@ -9,7 +9,7 @@ use serde_json::{Map, Value as Json};
 use super::cases::{
     close_case_by_id, event_by_key, last_seq, read_events_conn, register_event_conn,
 };
-use super::conversations::{ConversationVisibility, operator_visibility_sql};
+use super::conversations::{ViewerScope, scoped_visibility_sql};
 use super::{column_id, column_u32, column_u64, conflict_or_missing};
 use crate::Store;
 use crate::error::{StoreError, TransitionOutcome};
@@ -744,7 +744,7 @@ impl Executions<'_> {
         flow: FlowId,
         filter: &RunFilter,
         page: Page,
-        visibility: Option<&ConversationVisibility>,
+        visibility: Option<&ViewerScope>,
     ) -> TransitionOutcome<Vec<FlowRun>> {
         let text_org = org.to_string();
         let text_flow = flow.to_string();
@@ -775,21 +775,8 @@ impl Executions<'_> {
                 ];
                 let visible_cursor = match visibility.as_ref() {
                     Some(visible) => {
-                        cursor_values.push(rusqlite::types::Value::Text(visible.actor_id.clone()));
-                        let actor = format!("?{}", cursor_values.len());
-                        let departments = if visible.departments.is_empty() {
-                            None
-                        } else {
-                            let mut marks = Vec::with_capacity(visible.departments.len());
-                            for department in &visible.departments {
-                                cursor_values
-                                    .push(rusqlite::types::Value::Text(department.to_string()));
-                                marks.push(format!("?{}", cursor_values.len()));
-                            }
-                            Some(marks.join(", "))
-                        };
                         let condition =
-                            operator_visibility_sql("c", &actor, departments.as_deref());
+                            scoped_visibility_sql("c", Some(visible), &mut cursor_values);
                         format!(
                             " AND NOT EXISTS (
                                 SELECT 1 FROM cases k
@@ -841,19 +828,7 @@ impl Executions<'_> {
             ];
             let visible_clause = match visibility.as_ref() {
                 Some(visible) => {
-                    query_values.push(rusqlite::types::Value::Text(visible.actor_id.clone()));
-                    let actor = format!("?{}", query_values.len());
-                    let departments = if visible.departments.is_empty() {
-                        None
-                    } else {
-                        let mut marks = Vec::with_capacity(visible.departments.len());
-                        for department in &visible.departments {
-                            query_values.push(rusqlite::types::Value::Text(department.to_string()));
-                            marks.push(format!("?{}", query_values.len()));
-                        }
-                        Some(marks.join(", "))
-                    };
-                    let condition = operator_visibility_sql("c", &actor, departments.as_deref());
+                    let condition = scoped_visibility_sql("c", Some(visible), &mut query_values);
                     format!(
                         " AND NOT EXISTS (
                             SELECT 1 FROM cases k

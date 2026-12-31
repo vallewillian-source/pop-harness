@@ -1,24 +1,107 @@
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::PathBuf;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use argon2::Argon2;
 use argon2::password_hash::{PasswordHasher, SaltString};
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use poph_files::blob;
 use poph_server::ServerState;
 use poph_store::{
-    Direction, NewChannelAttachment, NewConversation, NewMessage, NewOutboxItem, Role, Store,
+    Direction, NewChannelAttachment, NewConversation, NewMessage, NewOrg, NewOutboxItem, Role,
+    Store,
 };
-use poph_types::config::GlobalTokenConfig;
+use poph_types::config::{AuthLevel, AuthMode, ExternalAuthConfig, GlobalTokenConfig};
 use poph_types::{AgentId, AttachmentId, ConversationId, HarnessConfig, OrgId, Secret};
 use rand_core::OsRng;
 use reqwest::{Client, Method, StatusCode};
 use ring::hmac;
+use ring::signature::KeyPair as _;
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
 const TOKEN_GLOBAL: &str = "pophg_conversation-media";
 const SIGNING_KEY: &str = "conversation-media-test-key";
+const ISSUER: &str = "https://auth.example.test";
+const AUDIENCE: &str = "test-harness";
+const TENANT_A: &str = "tenant-a";
+const TENANT_B: &str = "tenant-b";
+
+struct Signer {
+    key: EncodingKey,
+    kid: String,
+    public: String,
+}
+
+impl Signer {
+    fn new(kid: &str) -> Self {
+        let random = ring::rand::SystemRandom::new();
+        let document = ring::signature::Ed25519KeyPair::generate_pkcs8(&random).expect("keypair");
+        let pair =
+            ring::signature::Ed25519KeyPair::from_pkcs8(document.as_ref()).expect("ed25519 pair");
+        Self {
+            key: EncodingKey::from_ed_der(document.as_ref()),
+            kid: kid.to_owned(),
+            public: URL_SAFE_NO_PAD.encode(pair.public_key().as_ref()),
+        }
+    }
+
+    fn jwks_document(&self) -> Vec<u8> {
+        serde_json::to_vec(&json!({
+            "keys": [{
+                "kty": "OKP",
+                "crv": "Ed25519",
+                "alg": "EdDSA",
+                "kid": self.kid,
+                "x": self.public,
+            }]
+        }))
+        .expect("jwks")
+    }
+
+    fn token(&self, subject: &str, tenant: &str, roles: &[&str]) -> String {
+        let issued_at = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .expect("clock")
+            .as_secs() as i64;
+        let claims = json!({
+            "iss": ISSUER,
+            "aud": [AUDIENCE],
+            "sub": subject,
+            "org_id": tenant,
+            "roles": roles,
+            "scope": [],
+            "sid": "sid_01",
+            "amr": ["pwd"],
+            "jti": "jti_01",
+            "iat": issued_at,
+            "nbf": issued_at - 30,
+            "exp": issued_at + 300,
+        });
+        let mut header = Header::new(Algorithm::EdDSA);
+        header.kid = Some(self.kid.clone());
+        encode(&header, &claims, &self.key).expect("token")
+    }
+}
+
+fn external_config(jwks_file: PathBuf) -> ExternalAuthConfig {
+    ExternalAuthConfig {
+        issuer: ISSUER.to_owned(),
+        audience: AUDIENCE.to_owned(),
+        jwks_file: Some(jwks_file),
+        clock_skew_seconds: 60,
+        levels: BTreeMap::from([
+            ("viewer".to_owned(), AuthLevel::Read),
+            ("operator".to_owned(), AuthLevel::Write),
+            ("manager".to_owned(), AuthLevel::Write),
+            ("admin".to_owned(), AuthLevel::Admin),
+        ]),
+        ..ExternalAuthConfig::default()
+    }
+}
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89";
 
@@ -73,6 +156,7 @@ struct Scenario {
     conversation_a: ConversationId,
     conversation_b: ConversationId,
     agent_a: AgentId,
+    signer: Signer,
     disable: Option<oneshot::Sender<()>>,
 }
 
@@ -89,9 +173,14 @@ impl Scenario {
         let _ = fs::remove_dir_all(&folder);
         fs::create_dir_all(folder.join("dados")).expect("data folder");
 
+        let signer = Signer::new("key-1");
+        let jwks = folder.join("jwks.json");
+        fs::write(&jwks, signer.jwks_document()).expect("jwks file");
         let mut config = HarnessConfig::default();
         config.data.directory = folder.join("dados");
         config.server.port = 7480;
+        config.auth.mode = AuthMode::TokenAndExternal;
+        config.auth.external = external_config(jwks);
         config.admin.global_tokens = vec![GlobalTokenConfig {
             label: "test".to_owned(),
             hash: hash_argon2(TOKEN_GLOBAL),
@@ -132,6 +221,7 @@ impl Scenario {
             conversation_a: ConversationId::generate(),
             conversation_b: ConversationId::generate(),
             agent_a: AgentId::generate(),
+            signer,
             disable: Some(disable),
         };
         scenario.wait_boot().await;
@@ -158,8 +248,8 @@ impl Scenario {
     }
 
     async fn prepare(&mut self) {
-        self.org_a = self.create_org("Org A", "org-a").await;
-        self.org_b = self.create_org("Org B", "org-b").await;
+        self.org_a = self.create_org("Org A", "org-a");
+        self.org_b = self.create_org("Org B", "org-b");
         self.token_a = self.create_token(self.org_a, "org a").await;
         self.token_b = self.create_token(self.org_b, "org b").await;
         self.agent_a = self
@@ -174,20 +264,35 @@ impl Scenario {
         self.seed_message(self.org_b, self.conversation_b);
     }
 
-    async fn create_org(&self, name: &str, slug: &str) -> OrgId {
-        let (status, body) = self
-            .ask(
-                Method::POST,
-                "/admin/v1/orgs",
-                Some(json!({ "name": name, "slug": slug })),
+    fn create_org(&self, name: &str, slug: &str) -> OrgId {
+        let tenant = if slug == "org-a" { TENANT_A } else { TENANT_B };
+        self.store
+            .orgs()
+            .create_with_external_tenant(
+                NewOrg {
+                    name: name.to_owned(),
+                    slug: slug.to_owned(),
+                    config_json: String::new(),
+                },
+                Some(tenant.to_owned()),
             )
-            .await;
-        assert_eq!(status, StatusCode::CREATED, "create org: {body}");
-        body["id"]
-            .as_str()
-            .expect("org id")
-            .parse()
-            .expect("org id")
+            .expect("creates the org")
+            .id
+    }
+
+    fn external(&self, subject: &str, roles: &[&str]) -> String {
+        self.signer.token(subject, TENANT_A, roles)
+    }
+
+    fn set_personal(&self, conversation: ConversationId, owner: &str) {
+        let connection =
+            rusqlite::Connection::open(self.store.harness_path()).expect("opens database");
+        connection
+            .execute(
+                "UPDATE conversations SET personal_owner_id = ?1 WHERE id = ?2",
+                rusqlite::params![owner, conversation.to_string()],
+            )
+            .expect("sets the personal owner");
     }
 
     async fn create_token(&self, org: OrgId, label: &str) -> String {
@@ -827,4 +932,62 @@ async fn active_types_are_never_served_as_displayable() {
         .to_str()
         .expect("disposition");
     assert!(disposition.starts_with("inline;"), "{disposition}");
+}
+
+#[tokio::test]
+async fn personal_conversation_media_is_hidden_from_other_people() {
+    let c = Scenario::new("personal-media").await;
+    let personal = c
+        .store
+        .conversations()
+        .create(
+            c.org_a,
+            NewConversation {
+                agent_id: c.agent_a,
+                integration_id: None,
+                channel: "test".to_owned(),
+                external_peer: None,
+                target_department: None,
+            },
+        )
+        .expect("personal conversation")
+        .id;
+    c.set_personal(personal, "user:ana");
+    let attachment = c.seed_message(c.org_a, personal);
+    let ana = c.external("ana", &["operator"]);
+    let bruno = c.external("bruno", &["operator"]);
+    let gerente = c.external("gerente", &["manager"]);
+    let token = c.token_a.clone();
+    let messages_path = format!(
+        "/admin/v1/orgs/{}/conversations/{personal}/messages",
+        c.org_a
+    );
+
+    let (status, body) = c
+        .ask_with_token(Method::GET, &messages_path, &ana, None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let url = body["items"][0]["attachments"][0]["url"]
+        .as_str()
+        .expect("signed url")
+        .to_owned();
+    let (status, _, bytes) = c.download(&url, &ana).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(bytes, PNG);
+
+    let query = signed_query(c.org_a, personal, attachment, now_seconds() + 600);
+    let absolute = format!(
+        "/admin/v1/orgs/{}/conversations/{personal}/attachments/{attachment}?{query}",
+        c.org_a
+    );
+    for (label, other) in [("bruno", &bruno), ("gerente", &gerente), ("token", &token)] {
+        let (status, body) = c
+            .ask_with_token(Method::GET, &messages_path, other, None)
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{label} messages {body}");
+        let (status, _, _) = c.download(&absolute, other).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{label} signed attachment");
+        let (status, _, _) = c.download(&url, other).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{label} listed attachment");
+    }
 }
