@@ -2348,9 +2348,17 @@ test("[ACT-14] U2 modal states at 1440, 768, 390 and 320 in light and dark stay 
             },
         );
         expect(seeded.status, label).toBe(201);
-        const maskLocator = session.page.locator(
-            ".poph-ac__phone-input, .poph-ac__selected-meta, .poph-ac__existing-phone, .poph-ac__existing-name, .poph-ac__selected-name, .poph-target-picker__option-meta, .poph-conv-item__name, .poph-conv-item__preview",
-        );
+        const maskSelector = [
+            ".poph-ac__phone-input",
+            ".poph-ac__selected-meta",
+            ".poph-ac__existing-phone",
+            ".poph-ac__existing-name",
+            ".poph-target-picker__option-meta",
+            ...(profile.width > 720
+                ? [".poph-conv-item__name", ".poph-conv-item__preview"]
+                : []),
+        ].join(", ");
+        const maskLocator = session.page.locator(maskSelector);
         const maskColor = profile.theme === "dark" ? "#151719" : "#f1f3f5";
         const capture = async (name: string): Promise<void> => {
             await session.page.waitForTimeout(150);
@@ -2460,7 +2468,7 @@ test("[ACT-14] U2 modal states at 1440, 768, 390 and 320 in light and dark stay 
         await noLineSession.page.waitForTimeout(150);
         await expectNoHorizontalOverflow(noLineSession.page, `${label} no-line`);
         const noLineMask = noLineSession.page.locator(
-            ".poph-ac__phone-input, .poph-target-picker__option-meta, .poph-ac__selected-name",
+            ".poph-ac__phone-input, .poph-target-picker__option-meta",
         );
         const noLineBody = await noLineSession.page.screenshot({
             path: join(captureDir, `${label}-no-line.png`),
