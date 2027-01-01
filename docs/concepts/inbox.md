@@ -21,7 +21,7 @@ behaves as an organization-wide actor. The external role is mapped to a level by
 |---|---|---|
 | viewer | `read` | list conversations of the organization, read history, mark a conversation read (a personal marker) |
 | operator | `write` and not `manager` | everything a viewer does, plus write in the conversations they see, self-assign in their department, take over, hand back and use the internal chat |
-| manager | `write` with the `manager` role, `admin`, `owner`, platform | everything an operator does, plus assign anyone, change the department composition and remove an internal-chat participant |
+| manager | `write` with the `manager` role, `admin`, `owner`, platform | everything an operator does, plus assign anyone, change the department composition and remove an internal-chat participant. A manager authority is **not** a personal-conversation authority: another person's personal conversation stays invisible (§2) |
 
 The administrative token and a platform identity are managers. The middleware that compares the
 required level with the identity level is in `crates/poph-server/src/api/authz.rs`; the Inbox rules
@@ -33,19 +33,24 @@ below are checked by each handler, because `403` from the level only says the ac
   `target_department_id` is one of the departments the actor belongs to (`department_memberships`),
   or when `conversations.assignee_id` is the actor. A conversation outside that set answers `404`,
   never `403`, so the route does not reveal that it exists.
-- **Viewer, manager and administrative token:** see every conversation of the organization.
+- **Viewer, manager and administrative token:** see every **company** conversation of the organization
+  (`personal_owner_id` null). The personal gate below comes before this role rule, so none of them sees
+  another person's personal conversation.
 - **Internal conversations:** only the participants read and write them; another actor receives `404`.
 - **Events:** the SSE feed applies the rule per event. A manager, an administrative token and a platform identity
-  see every event of the organization; any other actor sees an event of a conversation assigned to them, of a
+  see every event of a company conversation and every event without a conversation; an event of a personal
+  conversation reaches only its owner, manager or not. Any other actor sees an event of a conversation assigned to them, of a
   conversation of a member-owned channel they own, of a conversation in a department they belong to, or of an
   internal conversation they participate in. An event without a conversation is visible to the whole
   organization. A customer conversation with no target department has no department membership to match, so its
   events reach only the assignee and the managers.
 
-A conversation of a **member-owned channel** (`integrations.owner_actor_id IS NOT NULL`) is private to the channel
-owner and the conversation's current assignee. The owner sees every conversation of their channels even after a
+A **company** conversation of a **member-owned channel** (`integrations.owner_actor_id IS NOT NULL`) is private to the channel
+owner and the conversation's current assignee. The owner sees every company conversation of their channels even after a
 reassignment; the assignee sees only the conversation assigned to them. Another operator, including one in a
-department, does not see it anywhere. Channels without an owner keep the rules above unchanged.
+department, does not see it anywhere. Channels without an owner keep the rules above unchanged. A personal
+conversation on such a channel follows the personal gate instead (only `personal_owner_id`; §2 below), not this
+assignee rule.
 
 | Actor | List and counters | `GET …/conversations/{id}` | SSE feed | Web Push target |
 | --- | --- | --- | --- | --- |
@@ -53,7 +58,15 @@ department, does not see it anywhere. Channels without an owner keep the rules a
 | Current assignee after a reassignment | visible (the assigned conversation) | `200` | visible | yes |
 | Second operator | absent | `404` | no event | no |
 | Operator in a department | absent | `404` | no event | no |
-| Manager, admin or org token | visible | `200` | visible | existing target rules |
+| Manager, admin or org token | company: visible; another person's personal: absent | company: `200`; another person's personal: `404` | company: visible; another person's personal: no event | company: existing target rules; another person's personal: no |
+
+**Changed behavior (active contact): a manager does not see personal conversations.** Before migration `0048`,
+a manager, an administrator or the organization token could read every conversation, personal ones included.
+Now a personal conversation (`personal_owner_id` set) is visible only to its owner, whatever the caller's role:
+the owner alone lists, reads, writes, closes and reopens it, and receives its events and pushes. Transfer,
+assignment and handback do not apply to a personal conversation at all — another actor receives `404` and the
+owner receives `409`. Whoever operates the server database or holds the company line's phone is outside this
+application rule.
 
 The same rule gates the `all` and `mine` counters, the department counters, the operation snapshot, the single
 read (`404` outside it), attachments, files, media, reactions, avatars, replies and the SSE feed. It also gates every
@@ -113,6 +126,50 @@ personal conversations for everyone. A Console backup omits personal conversatio
 to them and records `personal_conversations_omitted`
 ([backup format](../reference/backup-format.md)); the full server export still carries them.
 
+### Starting a conversation (active contact)
+
+The Console modal and the app sheet share one server flow (`POST …/active-contact/check`, then
+`POST …/active-contact`; see [`api.md`](../reference/api.md)). Opening a conversation **sends nothing**:
+the conversation opens assigned to the person who opened it, with the composer ready, and the customer
+receives nothing until that person sends the first message. The number is verified on WhatsApp outside the
+write transaction, and the state is re-read inside it; a failed check creates no conversation and no contact.
+Only an identified person with write authority may open one: a reader or a token without a person is
+refused (`403 actor_required`, readers `403`).
+
+**Reopen matrix.** "Same conversation" means the same organization, line and normalized number; another
+line is always another conversation. History never crosses the personal/company boundary.
+
+| Destination chosen | Already exists | Result |
+|---|---|---|
+| Department | A company conversation (open or closed, any department) | The same conversation is reused: it moves to the chosen department and is assigned to the opener, history kept |
+| Department | Only my personal conversation | A new department conversation is created; the personal history does not travel |
+| Department | Only another person's personal conversation | A new department conversation is created, with no hint of the other one |
+| Personal | My personal conversation (open or closed) | My conversation is reopened |
+| Personal | Another person's personal conversation | A new personal conversation of mine is created, with no hint of the other one |
+| Personal | A company conversation | The check preview suggests reopening and taking over the company one (the default); choosing "separate" creates or reopens my personal one instead |
+| Any | Nothing | A conversation is created at the chosen destination |
+
+With several company conversations left by older data, the most recent active one wins, or the most recent
+closed one when none is active. Taking over a conversation that is open with someone else requires the
+version seen in the preview: a stale `expected_version` answers `409 conversation_changed` with the current
+state and writes nothing. Repeating the same satisfied request answers the same conversation (`unchanged`).
+For a department with an active assistant, the opener may ask to hand the conversation back to **that**
+assistant after the first human message (`assistant_after_first_message`); until that message is sent the
+opener stays responsible, and a personal conversation never uses an assistant. A colleague target opens the
+existing direct internal conversation instead of creating a second one.
+
+**Where the customer's reply lands.** One WhatsApp thread can hide a company conversation and a personal
+one on the same line. Inbound routing is evaluated in this order, in the write transaction (full rules in
+[`input-and-output.md`](input-and-output.md) §9): (1) the conversation that owns a quoted message;
+(2) otherwise the conversation that last **wrote** to the customer (`last_outbound_at`), reopened when
+closed; (3) otherwise the company conversation by the standing rules — never a personal conversation on a
+company line as the default; (4) when the destination would be a personal conversation of a person who has
+left, the company conversation, with any quoted personal text omitted. So with the same number, a customer
+reply without a quote goes to whoever wrote last (Sales, then a personal thread: the personal thread; a
+personal thread, then Sales: Sales), and a reply quoting the personal thread always goes to that personal
+thread. A departed owner's personal conversations stay stored and inaccessible through the application;
+changing a line's owner never re-points them.
+
 ### 2.1 Preview, tab counters and department counters
 
 Every item of `GET …/conversations` carries the newest message of the conversation:
@@ -163,7 +220,8 @@ unread or activity signal. `activity` is `true` when some conversation of the de
 departments they belong to plus the departments of the conversations assigned to them, and outside
 their own departments only the assigned conversations are counted. `waiting` and `unread` follow the
 same scope as `open`. `viewer`, `manager`, `admin`, `owner` and the administrative token get every
-department of the organization. Archived departments are left out, and a department without
+department of the organization for company conversations; another person's personal conversation is
+removed by the personal gate before any counter runs. Archived departments are left out, and a department without
 conversations answers `waiting: 0` and `activity: false`.
 
 ### 2.2 Operation now
@@ -214,8 +272,8 @@ The scope is the one of the list and of the department counters: the organizatio
 actor. An org token of another organization is `403` and an unknown org is `404`.
 
 **Line scope.** Every conversation counter of this snapshot uses the company line (`line=company` of §2):
-a conversation counts only when it has no integration or its integration has no member owner
-(`owner_actor_id IS NULL`). Personal-line conversations (member-owned channels) never count here, in any
+a conversation counts only when its `personal_owner_id` is null. Personal conversations
+(`personal_owner_id` set, on a company line or on the owner's own line) never count here, in any
 block — queue, `oldest_waiting_at`, busiest department, `ai.count`, `ai.by_agent`, `team.count` or
 `team.mine` — so each Home card matches the Atendimentos list opened from it (queue, AI and mine scopes,
 which always ask for `line=company`). The `channels` block is not a conversation counter and still lists
@@ -698,7 +756,8 @@ to the actor; repeating the same endpoint updates the keys instead of creating a
 | `GET …/notifications/events/{seq}` | `{notify: false}` or `{notify: true, notification: {...}}` for the event and the calling actor, with the same target rule and payload as Web Push; works without VAPID and answers `{notify: false}` for an event of another organization, an unknown sequence, a non-notifying kind or a non-target actor |
 
 The targets of a conversation are its assignee, the owner of its member-owned channel, the members of its
-target department and the internal-chat participants. A closed conversation is excluded; an internal-chat
+target department and the internal-chat participants; a personal conversation notifies only its owner.
+A closed conversation is excluded; an internal-chat
 conversation carries the closed status in its row and stays eligible through its participants. The endpoint is
 a capability URL: it travels only in request bodies, never in paths, logs or error messages. The notification
 carries the department and the channel, or only the channel when there is no department, never the customer
@@ -707,7 +766,8 @@ A customer-channel event triggers it only for an inbound message not written by 
 internal-chat message triggers it for any participant except its author, and an assignment triggers it
 only for the new assignee and never for the actor who made the change; returning a conversation to the
 queue sends no push. On a member-owned channel, an operator who is neither the owner nor the assignee
-is not a target even if they belong to a department.
+of a company conversation is not a target even if they belong to a department, and a personal conversation
+pushes only its owner.
 
 The worker reads `org_events` from its cursor and delivers concurrently up to eight requests in flight
 per batch, at most one per endpoint at a time, so a slow endpoint cannot occupy every slot or hold the
@@ -784,8 +844,10 @@ no real data, number or the 18491 stack is touched.
 
 An inbound individual message also creates or updates the sender's channel contact in the same transaction that
 stores the message, and the org contact when the channel belongs to the company; a failure there never loses the
-message. Outbound-first replies do not create an org contact until the person answers. The contact rules themselves
-are in [Contacts](contacts.md).
+message. Active contact is the one outbound-first exception: after the number is verified on a company line,
+the org contact is created in the same transaction that opens the conversation — also when the destination is
+personal — with no author, date or link to that conversation; a member-owned line ("My WhatsApp") never
+creates an org contact. The contact rules themselves are in [Contacts](contacts.md).
 
 ## 12. Contact avatars
 
@@ -834,8 +896,8 @@ has an integration and a non-empty peer. The scope and limits are in the
   [`retention.md`](retention.md#contact-avatars-and-the-cache).
 - **Isolation.** The key includes the organization, integration, kind and peer (for the account, the integration's
   own number). Visibility is the one of the conversation list and message reads: another organization, another
-  department, an operator outside the conversation's department who is not its assignee, and non-WhatsApp or
-  foreign conversations answer `404` and receive no event. The route, headers, payloads and event are in
+  department, an operator outside the conversation's department who is not its assignee, another person's
+  personal conversation, and non-WhatsApp or foreign conversations answer `404` and receive no event. The route, headers, payloads and event are in
   [`api.md`](../reference/api.md#contact-avatars).
 - **Isolated proof.** `python3 scripts/avatars-sim.py --binary <poph> --out <dir>` runs the full SIMULATED proof:
   fake Evolution, fake CDN and fake LLM against the real binary and real Console, genuine webhook seeding, live

@@ -8,6 +8,29 @@ change; it is always marked **Breaking** in the notes.
 
 ## [Unreleased]
 
+### Added
+
+- **Active contact: start a conversation with anyone, from one place.** The Console modal and the app sheet
+  (organization contacts, channel contacts, a colleague or a new number) verify the number on the selected
+  WhatsApp line before opening anything, then create, reopen or take over the conversation at a personal or
+  department destination — sending nothing until the opener types the first message. The routes are
+  `GET …/active-contact/targets`, `POST …/active-contact/check` (a preview that writes nothing) and
+  `POST …/active-contact`, gated by write level for an identified person, with the check limits (10 per
+  minute per person; 20 per minute and 500 per day per line; a valid result reused for 10 minutes) and
+  `active_contact.available` in `GET /capabilities`. On a company line the verified number becomes an org
+  contact at once, even for a personal destination, with no link back to that conversation. Migration
+  `0048_active_contact` adds `personal_owner_id`, `last_outbound_at` and `assistant_after_first_message` to
+  `conversations`. The full rules — who sees a personal conversation, the reopen matrix and where a
+  customer's reply lands — are in [`docs/concepts/inbox.md`](docs/concepts/inbox.md).
+
+### Changed
+
+- **Breaking: managers, administrators and org tokens no longer see other people's personal conversations.**
+  A personal conversation (`personal_owner_id` set) is now visible only to its owner — in lists, search,
+  counters, detail, messages, files, events, pushes, Cases, flow runs, analytics, the assistant tools, MCP
+  and the Matrix mirror — and answers `404` like a conversation that does not exist. This inverts the
+  previous rule under which a manager authority saw every conversation of the organization.
+
 ## [0.5.1] - 2026-12-30
 
 ### Added

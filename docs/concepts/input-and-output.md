@@ -201,17 +201,38 @@ Closing a conversation (`POST …/conversations/{id}/close`) changes its status 
 active service. A closed conversation is not terminal: the next eligible customer message reopens it, in the same
 write transaction as the message.
 
-The intake (`conversation_from_contact` in `crates/poph-store/src/repos/boxes.rs`) resolves the contact in this
-order:
+The intake (`conversation_route` in `crates/poph-store/src/repos/conversation_route.rs`, called from
+`crates/poph-store/src/repos/boxes.rs`) resolves the contact in this order, all inside the same write
+transaction — a company conversation and a personal one can coexist on the same line and the same number,
+so "the active conversation of this contact" is no longer a single row:
 
-1. an `open` or `transferred` conversation of the same integration and contact, reused as today;
-2. otherwise, the most recent `closed` conversation of the same integration and contact — reopened when its
+1. the conversation that owns the quoted message, when the customer quotes a known message;
+2. otherwise, the conversation that **last wrote to the customer** on this line and number
+   (`conversations.last_outbound_at` is the newest of its accepted or uncertain-result outbound sends),
+   reopened when closed;
+3. otherwise, the company conversation by the standing rules below — never a personal conversation on a
+   company line as the default. When the destination from (1) or (2) would be the personal conversation of
+   a person who has left or is inactive, the company conversation is used instead and the quoted
+   personal text is omitted.
+
+Inside the chosen scope the standing rules still apply:
+
+1. an `open` or `transferred` conversation is reused as today;
+2. otherwise, the most recent `closed` conversation in scope — reopened when its
    `agent_id` is still the integration's current agent and its channel is one of `whatsapp`, `site` or `test`
    (the allowlist in `docs/reference/data.md`). The reopening reuses the conversation id, moves the conversation to
    `open` with no assignee, reopens its Case and writes one `reopen` audit row (`system`/`auto_reopen`) with
    `publish = false`, so the intake still publishes exactly one `conversation.updated` at the end;
 3. otherwise, a new conversation with a new Case, as before. This covers a different current agent (the closed
-   conversation keeps its old agent and stays closed) and channels outside the allowlist.
+   conversation keeps its old agent and stays closed) and channels outside the allowlist. A new conversation
+   on a member-owned line is born personal (`personal_owner_id` = the line's active owner); a new one on a
+   company line is a company conversation.
+
+Examples on a company line, same number, department conversation (Sales) and Ana's personal one: Sales wrote
+last, then Ana — a reply without a quote goes to Ana; Ana wrote last, then Sales — to Sales; a reply quoting
+Ana's message always goes to Ana. Reactions, receipts and media follow the message they belong to, and a
+message typed on the device uses the same route. There is no content guess and no expiry: a customer who
+changes subject without quoting can land in the conversation that wrote last.
 
 A message typed on the device (`receive_from_device`, `from_me`) is accepted on every WhatsApp integration:
 `process_event` sets `Policy.accept_from_me = true`, so webhook, websocket and catch-up share the same path. The
@@ -239,8 +260,11 @@ version change, and a closed conversation stays closed; it writes the channel re
 publishes the same events and audits `device_message` with `{"message_id": …, "stale": true}`. The rule is the
 same for webhook, websocket and catch-up.
 
-Echo invariant: a message this server sent never creates a device message, never pauses and never reopens. Echo
-guards run inside the same write transaction, before any creation, reopening or insertion, in this order:
+Echo invariant: a message this server sent never creates a device message, never pauses and never reopens. Because
+the same number can now have a company and a personal conversation, the unresolved-send guard is not limited
+to the selected conversation: it scans every conversation of the same peer on the integration, so the echo of
+a personal send is never stored in the department conversation (and the reverse). Echo guards run inside the
+same write transaction, before any creation, reopening or insertion, in this order:
 confirmed outbox `external_message_id` (joined through the conversation's integration, so another line of the same
 organization is unaffected); duplicate stored message external id in the same integration; unresolved sends. The
 unresolved-send guard covers `pending`/`sending` text matching the WhatsApp-rendered text; `pending`/`sending`
@@ -318,6 +342,13 @@ Rules and columns: `data.md`, migration `0008`.
 Proofs: `crates/poph-store/tests/customer_name.rs` (delivery records the name, a name failure does not drop the message,
 redelivery does not rewrite it) and `crates/poph-server/tests/webhook_evolution.rs` (create with the name, last name
 wins, cleanup, group and echo do not record, isolated failure, log canary).
+
+**After active contact.** Opening a conversation schedules the same profile lookup in the background, without
+holding the answer (per-line profile limits apply, and a failure or a private photo simply keeps the formatted
+phone and the initials). When the customer's reply later brings a name, or the lookup succeeds, the missing
+name is filled on the org contact and on the conversation; a name a person edited by hand is never replaced.
+The refresh events follow the visibility of §9's routing scope: an update visible only inside a personal
+conversation is announced only to its owner (`inbox.md` §2).
 
 ## 12. The conversation state in the room
 
@@ -443,8 +474,7 @@ answers `Duplicate`. Because `list_pending` selects only `processed_at IS NULL`,
 item up and no turn is created. The intake still publishes `message.created` and `conversation.updated`, the same
 messages and events as a channel with an assistant.
 
-**Existing conversations.** An `open` or `transferred` conversation of the same integration and contact is reused;
-the message is appended normally and a human attendant can take over, answer, transfer, close and reopen it. A
+**Existing conversations.** An `open` or `transferred` conversation of the same integration and contact is reused\n(subject to the §9 routing order when several conversations exist for the same peer);\nthe message is appended normally and a human attendant can take over, answer, transfer, close and reopen it. A
 message typed on the device (`receive_from_device`) pauses the AI as on any line: it audits `device_takeover` (or
 `device_message` with `stale: true` when stale), keeps the conversation `transferred`, its assignee and its
 department, and applies the same echo guards (a stale message on a closed conversation leaves it closed).
@@ -458,12 +488,13 @@ events. Takeover, human replies and close remain available.
 
 **Channel owned by a member.** A member-owned channel is an assistant-less channel whose integration has
 `owner_actor_id` set (`ChannelIntegration.owner_kind() == "member"`, [`data.md`](../reference/data.md)). The owner
-is resolved inside the same write transaction by `conversation_from_contact` and `reopen_conversation_conn`
+is resolved inside the same write transaction by `conversation_route` and `reopen_conversation_conn`
 (`crates/poph-store/src/repos/boxes.rs`, `crates/poph-store/src/repos/conversations.rs`), which also checks
 `actor_offboarding_state.inactive_at IS NULL`. An owner that was released (`owner_actor_id = NULL`), offboarded or
 inactive falls back to the ownerless no-assistant behaviour described above; the inbound never fails. A new
 conversation is created `transferred` with `assignee_id = owner`, `assigned_at = now`, `target_department_id = NULL`,
-the anchor agent and the anchor Case. The inbox row is stored already processed, so there is no turn, no model call
+`personal_owner_id = owner`, the anchor agent and the anchor Case. An existing conversation is reused subject
+to the §9 routing order when several conversations exist for the same peer. The inbox row is stored already processed, so there is no turn, no model call
 and no outbox, and the same `message.created` and `conversation.updated` events are published. An existing `open` or
 `transferred` conversation is reused as is and keeps any reassignment. Reopening a `closed` conversation as
 `Customer`, `Device` or `Manual` assigns the channel's current active owner with `assigned_at = now`; `Human` keeps

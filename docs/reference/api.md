@@ -798,6 +798,12 @@ Proofs: `conversations_transfer.rs` (`transfer_marks_conversation_and_audits_rea
 `transfer_refuses_closed_conversation_from_other_org_and_invalid_body`) and, in the repository,
 `transfer_administrativa_*` in `crates/poph-store/tests/transfer.rs`.
 
+Any identity with write authority may also **take over** a company conversation by opening it through
+active contact (`POST …/active-contact` with `existing: "reopen"` and the preview's `expected_version`):
+a version that no longer matches answers `409 conversation_changed` with the current `existing` and writes
+nothing. Personal conversations are outside transfer and takeover alike: another actor receives `404` and
+the owner receives `409`.
+
 ## Reopening a conversation
 
 `POST /admin/v1/orgs/{org_id}/conversations/{conversation_id}/reopen` keeps reopening a `transferred`
@@ -810,9 +816,10 @@ conversation (`200`). What changed: **a `closed` conversation does not reopen**.
 | `closed` conversation (current version) | `409` `conversation_closed` | nothing changes, nothing is audited |
 
 The `409` comes before any write and also applies to the `reopen` of the test chat. The path for the customer to be
-served again is their new message, which opens another conversation **and another Case**: the closed conversation
-and its Case stay closed as a record of the service. The same applies to the generic situation `PATCH` when it
-would try to return a `closed` conversation to `open`.
+served again is their new message. This refusal is about the manual route only: the customer's next message
+follows the intake routing of [`input-and-output.md`](../concepts/input-and-output.md) §9, which can reopen
+the same conversation (and its Case) on the eligible paths described there. The same applies to the generic
+situation `PATCH` when it would try to return a `closed` conversation to `open`.
 
 Proofs: `reopen_closed_conversation_returns_conflict` in `crates/poph-server/tests/api.rs` and
 `reopening_closed_conversation_is_refused_and_transferred_keeps_reopening` in
@@ -869,6 +876,9 @@ Rules:
 
 - The filters combine (both have to hold). The list is always of the token's org: a conversation from another org
   does not appear in any filter.
+- Every list item and every conversation detail carries `personal` (boolean): `true` exactly when
+  `personal_owner_id` is set. Another person's personal conversation never appears in either, whatever the
+  caller's role.
 - Without `sort`: order of ascending id, with `limit` and `cursor` as before. A `limit` outside 1 to 200 is
   adjusted, not refused.
 - With `sort=recent`: `limit` (default 50, from 1 to 200) and `cursor` paginate by the same order, a keyset on
@@ -1089,6 +1099,49 @@ list is unchanged. Changes are pushed as `contacts.changed` org events with payl
 `{"scope": "org" | "channel", "integration_id": "…" | null}` and nothing else (personal-line events go only to the
 owner).
 
+### Active contact
+
+Starting a conversation with any visible colleague, org contact, channel contact or new number, on a
+compatible channel. The Console modal and the app sheet use these routes; they **send no message** —
+`POST …/active-contact` creates, reopens or takes over the conversation assigned to the caller, who then
+types the first message in the conversation. All three routes require an identified person with write
+level: a token without a person answers `403 actor_required` and a reader `403`. The domain rules (who
+sees a personal conversation, the reopen matrix, where a reply lands) are in
+[`inbox.md`](../concepts/inbox.md#starting-a-conversation-active-contact) and
+[`contacts.md`](../concepts/contacts.md#new-conversation).
+
+| Route | Body / parameters | Response |
+|---|---|---|
+| `GET /admin/v1/orgs/{org_id}/active-contact/targets` | `q` (search, at most 100 chars), `source` (`org` or a channel id), `cursor`, `limit` (default 50, clamped to 1–200) | `{sections: [{source, label, items: [{target: {kind: "contact", id}, name, phone, avatar_url, origins: [{kind, label}]}], next_cursor}]}`: org contacts and contacts of compatible channels. Colleagues do not come from this route; clients use the people list. An unknown or invisible `source` answers `404` |
+| `POST /admin/v1/orgs/{org_id}/active-contact/check` | `{target, integration_id?, destination}`; `target.kind` is `phone` (`{phone}`), `contact` or `channel_contact` (`{id}`); `destination` is `{kind: "personal"}` or `{kind: "department", department_id}` | `200` `{contact: {name, phone, avatar_url}, channels: [{integration_id, label, personal_line, selected}], existing, assistant, suggested}`. Writes nothing. `existing` (when present) is `{conversation_id, scope: "company"\|"personal", version, status, department: {id, name}\|null, attended_by: {kind, name}\|null}` and is only ever a company conversation or the caller's own personal one — another person's personal conversation is never named, directly or indirectly. `suggested` is `"reopen"` or `"create"`; `assistant` is `{agent_id, name}` when the destination department has an active assistant, else `null` |
+| `POST /admin/v1/orgs/{org_id}/active-contact` | `{target, integration_id?, destination, existing?, expected_version?, with_assistant?}`; `existing` is `"reopen"` (default) or `"separate"` (a personal destination only; with a department destination it is `400`) | `201` created, `200` reopened, taken over or repeated: `{conversation_id, outcome: "created"\|"reopened"\|"taken_over"\|"unchanged", personal}`. The number is always verified again on the server (a recent valid result is reused from the cache below), outside the write transaction. `with_assistant` is honoured only for a department destination whose department has an active assistant |
+
+Availability: `GET /capabilities` reports `active_contact.available`. These routes send nothing to the
+customer, and a full phone number never reaches a log or a metric.
+
+| Code | HTTP | When |
+|---|---|---|
+| `invalid_phone` | `422` | Impossible format (not 8–15 digits); the provider is not consulted |
+| `not_on_channel` | `409` | The provider answered that the number has no WhatsApp account |
+| `channel_check_failed` | `503` | The check itself failed: provider error, timeout or unreadable answer. A technical failure never answers as if the number were invalid |
+| `channel_disconnected` | `409` | The selected line is disconnected (`details.integration_id` names it) |
+| `not_compatible` | `409` | The channel cannot start a conversation with this target, or the destination does not fit the line (a department on a member-owned line, an inactive department) |
+| `rate_limited` | `429` | Number-check limit reached (below) |
+| `conversation_changed` | `409` | `expected_version` no longer matches; `details` carries the current `existing`, and nothing is written. A request that already satisfies the desired state answers `unchanged` instead, which covers double clicks and retries |
+| `assistant_unavailable` | `409` | `with_assistant` was asked but the department has no active assistant |
+| `actor_required` | `403` | Token without an identified person |
+
+Limits (uncached provider checks only, separate from the profile limits): **10 checks per minute per
+person** and **20 per minute and 500 per day per line**, answering `429 rate_limited` beyond them. A valid
+("exists") result is cached in memory for **10 minutes per organization and line**, so the check inside
+`POST …/active-contact` normally reuses the check route's answer; failures are never cached. On a company
+line, opening creates or reuses the org contact in the same transaction (also for a personal destination,
+with no link back to that conversation); a member-owned line never creates one.
+
+The older `POST …/contacts/{contact_id}/conversations` route above keeps its contract (first text,
+`client_message_id`) for installed apps and applies the same verification, reopen selection, org-contact
+creation and personal-visibility rules inside.
+
 ### Operation now
 
 `GET /admin/v1/orgs/{org_id}/operation` is the snapshot of the Home block that shows the operation now. It is
@@ -1133,8 +1186,8 @@ actor, so an operator only counts their departments and the conversations assign
 of the whole organization. An org token of another organization is `403`, an unknown org is `404`.
 
 Every conversation counter (`queue`, `ai`, `team`) uses the company line, the same rule as
-`line=company` on the conversation list: only conversations with no integration or whose integration has
-no member owner (`owner_actor_id IS NULL`) count; personal-line conversations are out of every block. The
+`line=company` on the conversation list: only conversations whose `personal_owner_id` is null count;
+personal conversations are out of every block, for managers and readers too. The
 `channels` block still lists every integration kind, member-owned ones included.
 
 Tests: `crates/poph-store/tests/conversations_operation.rs` and
@@ -1208,7 +1261,7 @@ written after it. The kinds are
 `message.created`, `message.updated`, `conversation.updated`, `assignment.changed`, `read.updated`,
 `message.reactions` and `conversation.avatar`; the data is `{seq, org_id, conversation_id, kind, payload, created_at}`.
 `message.updated` carries only `{"message_id": "..."}` in the payload and is written in the same transaction
-that changes a visible attachment state. The feed applies the visibility of the actor (an org token and a manager identity — `admin`/`platform` level or a `write` role with the `manager` role — see every event; any other operator keeps the restricted feed), sends a
+that changes a visible attachment state. The feed applies the visibility of the actor (an org token and a manager identity — `admin`/`platform` level or a `write` role with the `manager` role — see every event of a company conversation and every event without a conversation, but never an event of another person's personal conversation, which reaches only its owner; any other operator keeps the restricted feed), sends a
 keep-alive every 15 seconds and answers `422` for an invalid cursor. An open stream also ends when the external
 actor that opened it was offboarded: every poll tick reads that actor's cutoff once, and when the token's `iat` is
 older than the stored cutoff the server closes the connection before delivering an event appended after the cut;
@@ -1218,8 +1271,9 @@ restarts.
 `GET …/events/page?after=<seq>&limit=<n>` reads the same log as a JSON page for polling clients
 (`events_poll`): `after` is the exclusive cursor (default `0`), `limit` defaults to `100` and accepts
 `1` to `200` (anything else is `422`). It applies the same visibility filter as the SSE feed for the
-calling actor (an org token and a manager identity see every event; any other actor sees only the
-visible conversations and internal events) and answers `{events, next_cursor, head}` with events in
+calling actor (an org token and a manager identity see every event of a company conversation or
+without a conversation, never another person's personal-conversation event, which reaches only its owner;
+any other actor sees only the visible conversations and internal events) and answers `{events, next_cursor, head}` with events in
 ascending `seq` order, the same item shape as the SSE `data:` line, `next_cursor` as the last `seq`
 of the page when more events follow and `head` as the organization log head. An identity from another
 organization receives `403`.
