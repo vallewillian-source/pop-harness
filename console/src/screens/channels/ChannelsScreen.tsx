@@ -15,6 +15,7 @@ import { useAffordance } from "../../assistant";
 import { invalidateHomeData } from "../../components/shell/homeData";
 import { useConsoleMode } from "../../components/shell/mode";
 import { useSession } from "../../session/Session";
+import { actorIdForUserId } from "../../components/internal/internalData";
 import { useI18n } from "../../i18n";
 import { ChannelsEmptyState } from "../../components/channels/ChannelsEmptyState";
 import { ChannelsHeader } from "../../components/channels/ChannelsHeader";
@@ -46,7 +47,7 @@ export function ChannelsScreen() {
     const navigate = useNavigate();
     const { translate: t } = useI18n();
     const { advanced } = useConsoleMode();
-    const { canWrite } = useSession();
+    const { canWrite, session, canAdmin } = useSession();
     const channels = useChannelsData(orgId);
     const matrix = useMatrixOverview(orgId);
     const { home } = channels;
@@ -426,6 +427,12 @@ export function ChannelsScreen() {
                     orgId={orgId}
                     source={contactChannel}
                     canWrite={canWrite}
+                    canConfigureChannels={canAdmin}
+                    currentActorId={
+                        session?.user?.id === undefined || session.user.id === null
+                            ? null
+                            : actorIdForUserId(session.user.id)
+                    }
                     onReconnect={reconnectContactChannel}
                 />
             )}

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { clearAvatarCache } from "../../api/avatars";
@@ -73,7 +73,7 @@ function renderHeader(
     );
 }
 
-function renderStrip(owner: "ai" | "queue" | "human" | "closed") {
+function renderStrip(owner: "ai" | "queue" | "human" | "closed", personal = false) {
     return render(
         <ConversationControlStrip
             owner={owner}
@@ -82,6 +82,7 @@ function renderStrip(owner: "ai" | "queue" | "human" | "closed") {
             departmentName="Reception"
             abilities={ABILITIES}
             busy={false}
+            personal={personal}
             onTakeover={vi.fn()}
             onHandback={vi.fn()}
         />,
@@ -239,6 +240,52 @@ describe("single takeover button", () => {
         renderStrip("ai");
         const button = screen.getByRole("button", { name: "Take over now" });
         expect(button).toBeInTheDocument();
+    });
+});
+
+describe("personal conversation header", () => {
+    it("shows the Personal tag in the header and hides handback and assign from the menu", async () => {
+        const user = userEvent.setup();
+        renderHeader("human", {
+            personal: true,
+            agent_id: "agent_1",
+            agent_name: "Bia",
+            assignee_id: "actor_1",
+            status: "open",
+        });
+
+        const tag = screen.getByRole("note", {
+            name: "Personal conversation: only you see it",
+        });
+        expect(tag).toHaveClass("poph-conv-head__tag");
+        expect(tag).toHaveTextContent("Personal");
+
+        await user.click(screen.getByRole("button", { name: "More actions" }));
+        const menu = await screen.findByRole("menu", { name: "More actions" });
+        expect(within(menu).queryByRole("menuitem", { name: "Hand back to assistant" })).toBeNull();
+        expect(within(menu).queryByRole("menuitem", { name: "Assign" })).toBeNull();
+        expect(within(menu).getByRole("menuitem", { name: "Mark as read" })).toBeInTheDocument();
+        expect(within(menu).getByRole("menuitem", { name: "Close" })).toBeInTheDocument();
+    });
+
+    it("shows the Personal tag on the mobile header too", () => {
+        mobileViewport();
+        renderHeader("human", {
+            personal: true,
+            assignee_id: "actor_1",
+            status: "open",
+        });
+        expect(
+            screen.getByRole("note", { name: "Personal conversation: only you see it" }),
+        ).toBeInTheDocument();
+        expect(screen.getByText("Personal")).toBeInTheDocument();
+    });
+
+    it("hides the strip actions on a personal conversation", () => {
+        renderStrip("human", true);
+        expect(screen.queryByRole("button", { name: "Hand back to AI" })).toBeNull();
+        renderStrip("ai", true);
+        expect(screen.queryByRole("button", { name: "Take over now" })).toBeNull();
     });
 });
 

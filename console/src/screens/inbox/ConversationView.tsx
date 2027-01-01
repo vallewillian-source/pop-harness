@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useMatch, useNavigate, useParams } from "react-router-dom";
+import { useMatch, useLocation, useNavigate, useParams } from "react-router-dom";
 import { SofaConfirmDialog } from "@sofacoding/sofa-ui";
 import { ApiError } from "../../api/client";
 import {
@@ -70,6 +70,7 @@ import {
 } from "../../components/inbox/inboxData";
 import {
     canReopenBySending,
+    composerFocusRequested,
     conversationAbilities,
     conversationActionErrorKey,
     conversationOwner,
@@ -114,6 +115,8 @@ function turnIdOf(event: OrgEvent): string | null {
 export function ConversationView() {
     const { orgId = "", conversationId = "" } = useParams();
     const navigate = useNavigate();
+    const location = useLocation();
+    const focusComposer = composerFocusRequested(location.state);
     const { translate: t } = useI18n();
     const { session, canWrite } = useSession();
     const inboxPanel = useInboxPanelOptional();
@@ -136,9 +139,9 @@ export function ConversationView() {
             `/orgs/${encodeURIComponent(orgId)}/inbox/internal/line/${encodeURIComponent(
                 conversation.id,
             )}`,
-            { replace: true },
+            { replace: true, state: location.state },
         );
-    }, [conversation, lineRoute, navigate, orgId]);
+    }, [conversation, lineRoute, location.state, navigate, orgId]);
     const abilities = conversationAbilities(
         session?.role ?? null,
         canWrite,
@@ -729,6 +732,7 @@ export function ConversationView() {
                 agentAvatarVersion={conversation.agent_avatar_version}
                 agentAvatarBorderColor={conversation.agent_avatar_border_color}
                 memberLabel={memberLabel}
+                personal={conversation.personal === true}
                 abilities={abilities}
                 busy={busy === "takeover" || busy === "handback" || busy === "reopen"}
                 onTakeover={() =>
@@ -806,6 +810,7 @@ export function ConversationView() {
                 canReply={abilities.canReply}
                 closed={conversation.status === "closed"}
                 reopenOnSend={reopenOnSend}
+                autoFocus={focusComposer}
                 aiActive={aiActive}
                 actorName={actorName}
                 sending={sending}

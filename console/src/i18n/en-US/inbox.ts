@@ -5,6 +5,7 @@ export const inbox: Record<keyof typeof ptBRInbox, string> = {
     pageDescription: "Conversations that arrived through the company channels.",
     eyebrow: "Service · {org}",
     scopeInternal: "Internal",
+    newConversation: "New conversation",
     scopeLabel: "List scope",
     scopeMine: "Mine",
     scopeQueue: "Department queue",

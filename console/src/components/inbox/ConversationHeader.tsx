@@ -23,6 +23,7 @@ import { DepartmentAvatar } from "../departments/DepartmentAvatar";
 import { conversationName, useMemberLineOwner } from "./inboxData";
 import type { ConversationAbilities } from "./conversationData";
 import type { ConversationOwner } from "./ConversationControlStrip";
+import { PersonalTag } from "./PersonalTag";
 import { useIsMobile } from "./responsive";
 
 export type ConversationHeaderProps = {
@@ -93,12 +94,13 @@ export function ConversationHeader({
     const resolvedDepartmentId = departmentId ?? conversation.target_department_id ?? "";
     const showDepartment = departmentName.trim() !== "";
     const closed = conversation.status === "closed";
+    const personal = conversation.personal === true;
     const noAssistant = conversation.agent_id === null;
     const noAssistantLabel = memberLabel ?? t("inbox.noAssistant");
     const peer = formatPhone(conversation.external_peer);
     const subtitle = mobile
         ? [
-              noAssistant ? noAssistantLabel : statusLabel(owner, t),
+              noAssistant && !personal ? noAssistantLabel : statusLabel(owner, t),
               departmentName.trim() === "" ? channelLabel : departmentName,
           ]
               .filter((value) => value.trim() !== "")
@@ -107,6 +109,7 @@ export function ConversationHeader({
 
     const menu: SofaMenuItemSpec[] = [];
     if (
+        !personal &&
         (owner === "human" || owner === "queue") &&
         abilities.canHandback &&
         !noAssistant
@@ -119,7 +122,7 @@ export function ConversationHeader({
             onSelect: onHandback,
         });
     }
-    if (abilities.canAssignSelf || abilities.canAssignOthers) {
+    if (!personal && (abilities.canAssignSelf || abilities.canAssignOthers)) {
         menu.push({
             id: "assign",
             label: t("conversation.assign"),
@@ -203,7 +206,7 @@ export function ConversationHeader({
                             />
                         )}
                         <h1 className="poph-conv-head__title">{name === "" ? "—" : name}</h1>
-                        {!mobile && noAssistant && (
+                        {!mobile && !personal && noAssistant && (
                             <SofaTag tier="quiet" className="poph-conv-head__tag">
                                 {noAssistantLabel}
                             </SofaTag>
@@ -213,6 +216,7 @@ export function ConversationHeader({
                                 {channelLabel.toLocaleUpperCase()}
                             </SofaTag>
                         )}
+                        {personal && <PersonalTag className="poph-conv-head__tag" />}
                         {!mobile && departmentName !== "" && (
                             <SofaTag tier="quiet" className="poph-conv-head__tag">
                                 {departmentName.toLocaleUpperCase()}

@@ -1377,3 +1377,8 @@ button.poph-conv-msg__preview {
         gap: 4px;
     }
 }
+
+.poph-conv-head .poph-personal-tag .sofa-tag {
+    background: var(--pop-surface-hover);
+    color: var(--pop-text-secondary);
+}

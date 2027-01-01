@@ -173,6 +173,7 @@ export function InboxRightPanel({
     const advanced = useConsoleAdvanced();
     const kind = ownerKind(conversation, actorId);
     const closed = owner === "closed";
+    const personal = conversation.personal === true;
     const assignee = conversation.assignee_id ?? "";
     const contactName = conversationName(conversation);
     const peer = formatPhone(conversation.external_peer);
@@ -421,7 +422,7 @@ export function InboxRightPanel({
                             </div>
                         </div>
 
-                        {!closed && (
+                        {!closed && !personal && (
                             <div className="poph-inbox-panel__transfer">
                                 <h4 className="poph-inbox-panel__subtitle">
                                     {t("conversation.transferTitle")}

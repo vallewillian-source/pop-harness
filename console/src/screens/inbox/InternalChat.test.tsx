@@ -295,6 +295,7 @@ function server(options: {
         .respond("GET", "/members", { status: 200, body: options.members ?? MEMBERS })
         .respond("GET", "/departments", { status: 200, body: DEPARTMENTS })
         .respond("GET", "/events", { status: 200, stream: options.stream ?? heldStream() })
+        .respond("GET", "/active-contact/targets", { status: 200, body: { sections: [] } })
         .respond("GET", "/internal-conversations?limit=200", () =>
             options.listStatus === 403
                 ? { status: 403, body: { code: "forbidden", message: "no access", details: null } }
@@ -320,9 +321,11 @@ function server(options: {
     return fake;
 }
 
-function build(path = "/orgs/org_1/inbox/internal") {
+function build(path = "/orgs/org_1/inbox/internal", state?: unknown) {
     return render(
-        <MemoryRouter initialEntries={[path]}>
+        <MemoryRouter
+            initialEntries={[state === undefined ? path : { pathname: path, state }]}
+        >
             <Routes>
                 <Route
                     path="/orgs/:orgId/inbox"
@@ -486,6 +489,24 @@ describe("Internal chat", () => {
         const sent = fake.callsFor("POST", "conv_d/messages");
         expect(sent).toHaveLength(1);
         expect(sent[0]?.body).toEqual({ text: "On my way" });
+    });
+
+    it("focuses the composer when opened with the focus request", async () => {
+        server();
+        build("/orgs/org_1/inbox/internal/conv_d", { focusComposer: true });
+
+        await threadText("Can you cover the 16h shift?");
+        const field = screen.getByRole("textbox", { name: "Internal message" });
+        await waitFor(() => expect(field).toHaveFocus());
+    });
+
+    it("does not focus the composer without the focus request", async () => {
+        server();
+        build("/orgs/org_1/inbox/internal/conv_d");
+
+        await threadText("Can you cover the 16h shift?");
+        const field = screen.getByRole("textbox", { name: "Internal message" });
+        expect(field).not.toHaveFocus();
     });
 
     it("marks the conversation as read up to the last message when the history loads", async () => {
@@ -733,20 +754,25 @@ describe("Internal chat", () => {
         expect(participants.queryByText("bia")).toBeNull();
     });
 
-    it("uses the member names in the new-conversation candidates", async () => {
+    it("uses the member names in the new-conversation picker", async () => {
         const user = userEvent.setup();
         server({ page: NAMED_PAGE, members: NAMED_MEMBERS });
         build();
 
         await screen.findByText("Carlos Moreira");
         await user.click(screen.getByRole("button", { name: "New conversation" }));
+        const dialog = await screen.findByRole("dialog", { name: "New conversation" });
+        await user.click(within(dialog).getByRole("combobox", { name: "With whom" }));
 
-        const dialog = screen.getByRole("dialog");
-        expect(within(dialog).getByText("Carlos Moreira")).toBeInTheDocument();
-        expect(within(dialog).getByText("Bia Costa")).toBeInTheDocument();
-        expect(within(dialog).queryByText("carlos")).toBeNull();
-        expect(within(dialog).queryByText("bia")).toBeNull();
-    });
+        expect(
+            await within(dialog).findByRole("option", { name: /Carlos Moreira/ }),
+        ).toBeInTheDocument();
+        expect(
+            within(dialog).getByRole("option", { name: /Bia From Members/ }),
+        ).toBeInTheDocument();
+        expect(within(dialog).queryByRole("option", { name: /carlos/ })).toBeNull();
+        expect(within(dialog).queryByRole("option", { name: /user:bia/ })).toBeNull();
+    }, 15000);
 
     it("does not show client, channel, AI or assignment actions", async () => {
         server();

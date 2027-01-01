@@ -9,7 +9,7 @@ import { clearPeopleCache } from "../../hooks/usePeople";
 import { FakeServer, apiError, textStream, type Call } from "../../testing/server";
 import type { InstallPromptEvent } from "../../components/pwa/PwaBanners";
 
-const access = vi.hoisted(() => ({ canAdmin: false }));
+const access = vi.hoisted(() => ({ canAdmin: false, canWrite: true }));
 
 vi.mock("../../session/Session", () => ({
     useSession: () => ({
@@ -27,7 +27,7 @@ vi.mock("../../session/Session", () => ({
                 organizations: [],
             },
         },
-        canWrite: true,
+        canWrite: access.canWrite,
         canAdmin: access.canAdmin,
     }),
 }));
@@ -164,6 +164,11 @@ function installPage(page: unknown = PAGE, events: () => unknown = () => ({ stat
         })
         .respond("GET", "/admin/v1/orgs/org_1/departments", { status: 200, body: DEPARTMENTS })
         .respond("GET", "/admin/v1/orgs/org_1/events", () => events() as never)
+        .respond("GET", "/active-contact/targets", { status: 200, body: { sections: [] } })
+        .respond("GET", "/admin/v1/orgs/org_1/members", {
+            status: 200,
+            body: { items: [], next_cursor: null },
+        })
         .install();
 }
 
@@ -240,6 +245,7 @@ afterEach(() => {
     setToken(null);
     vi.unstubAllGlobals();
     access.canAdmin = false;
+    access.canWrite = true;
 });
 
 describe("Inbox list", () => {
@@ -268,6 +274,27 @@ describe("Inbox list", () => {
         expect(
             container.querySelector(".poph-inbox-tab__count--queue"),
         ).not.toBeNull();
+    });
+
+    it("opens the new conversation modal from the header", async () => {
+        const user = userEvent.setup();
+        installPage();
+        build();
+
+        await screen.findByText("Ana Old");
+        await user.click(screen.getByRole("button", { name: "New conversation" }));
+
+        const dialog = await screen.findByRole("dialog", { name: "New conversation" });
+        expect(within(dialog).getByRole("combobox", { name: "With whom" })).toBeInTheDocument();
+    });
+
+    it("hides the new conversation button from a reader", async () => {
+        access.canWrite = false;
+        installPage();
+        build();
+
+        await screen.findByText("Ana Old");
+        expect(screen.queryByRole("button", { name: "New conversation" })).toBeNull();
     });
 
     it("applies the closed filter from the closed-today link", async () => {

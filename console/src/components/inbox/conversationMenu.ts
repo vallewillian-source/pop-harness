@@ -33,22 +33,24 @@ export function conversationMenuActions(
 ): ConversationMenuAction[] {
     const owner = ownerKind(conversation, actorId);
     const closed = owner === "closed";
+    const personal = conversation.personal === true;
     const actions: ConversationMenuActionId[] = [];
     if (!closed) {
-        if (abilities.canTakeover && (owner === "ai" || owner === "queue")) {
+        if (!personal && abilities.canTakeover && (owner === "ai" || owner === "queue")) {
             actions.push("takeover");
         }
         if (
+            !personal &&
             abilities.canHandback &&
             conversation.agent_id !== null &&
             (owner === "human-you" || owner === "human-other" || owner === "queue")
         ) {
             actions.push("handback");
         }
-        if (abilities.canAssignSelf || abilities.canAssignOthers) {
+        if (!personal && (abilities.canAssignSelf || abilities.canAssignOthers)) {
             actions.push("assign");
         }
-        if (abilities.canAssignSelf && owner === "human-you") {
+        if (!personal && abilities.canAssignSelf && owner === "human-you") {
             actions.push("unassign");
         }
         if (abilities.canClose) {

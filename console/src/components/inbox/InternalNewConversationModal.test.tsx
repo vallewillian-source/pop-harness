@@ -60,6 +60,14 @@ describe("InternalNewConversationModal", () => {
         });
     });
 
+    it("starts in group mode when asked", () => {
+        setup({ initialType: "group" });
+
+        expect(screen.getByLabelText(/Group name/)).toBeInTheDocument();
+        expect(screen.getByRole("checkbox", { name: "Leo Mendes" })).toBeInTheDocument();
+        expect(screen.queryByRole("radio", { name: "Leo Mendes" })).toBeNull();
+    });
+
     it("filters the colleagues by the search field", async () => {
         setup();
 

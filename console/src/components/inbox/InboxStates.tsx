@@ -157,7 +157,13 @@ export function InboxMineEmpty({ onSeeQueue }: { onSeeQueue: () => void }) {
     );
 }
 
-export function InternalWelcome({ onStart }: { onStart?: () => void }) {
+export function InternalWelcome({
+    onStart,
+    onStartGroup,
+}: {
+    onStart?: () => void;
+    onStartGroup?: () => void;
+}) {
     const { translate: t } = useI18n();
     return (
         <ListEmptyState
@@ -168,6 +174,11 @@ export function InternalWelcome({ onStart }: { onStart?: () => void }) {
             action={
                 onStart !== undefined
                     ? { label: t("internal.newConversation"), onClick: onStart }
+                    : undefined
+            }
+            secondaryAction={
+                onStartGroup !== undefined
+                    ? { label: t("internal.newGroup"), onClick: onStartGroup }
                     : undefined
             }
             hintsTitle={t("internal.emptyHintsTitle")}

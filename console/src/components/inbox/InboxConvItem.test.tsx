@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { clearAvatarCache } from "../../api/avatars";
@@ -113,6 +113,35 @@ function renderItem(item: InboxConversation, options: ItemOptions = {}) {
 }
 
 describe("InboxConvItem", () => {
+    it("shows the neutral Personal tag after the name on a personal conversation", () => {
+        const { container } = renderItem(
+            conversation({
+                personal: true,
+                client_name: "Juliana Prado",
+                last_message: {
+                    text: "Sure, see you tomorrow.",
+                    at: NOW - 60_000,
+                    origin: "human",
+                    author_name: "Marina Souza",
+                },
+            }),
+        );
+
+        const name = container.querySelector(".poph-conv-item__name");
+        const tag = screen.getByRole("note", {
+            name: "Personal conversation: only you see it",
+        });
+        expect(tag).toHaveClass("poph-conv-item__personal");
+        expect(tag.previousElementSibling).toBe(name);
+        expect(within(tag).getByText("Personal")).toBeInTheDocument();
+        expect(tag.querySelector(".sofa-tag")).toHaveClass("poph-personal-tag__chip");
+    });
+
+    it("shows no Personal tag on a company conversation", () => {
+        renderItem(conversation());
+        expect(screen.queryByText("Personal")).toBeNull();
+    });
+
     it("shows the AI owner with the agent name, preview author and typing indicator", () => {
         const { container } = renderItem(
             conversation({

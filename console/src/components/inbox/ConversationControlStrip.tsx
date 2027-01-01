@@ -21,6 +21,7 @@ export type ConversationControlStripProps = {
     onTakeover: () => void;
     onHandback: () => void;
     devicePaused?: boolean;
+    personal?: boolean;
     orgId?: string;
     agentId?: string | null;
     agentAvatarVersion?: string | null;
@@ -47,6 +48,7 @@ export function ConversationControlStrip({
     onTakeover,
     onHandback,
     devicePaused = false,
+    personal = false,
     orgId = "",
     agentId = "",
     agentAvatarVersion,
@@ -74,7 +76,9 @@ export function ConversationControlStrip({
             badge: t("conversation.stripHumanBadge"),
             title: t("conversation.stripHumanTitle"),
             body: noAssistant
-                ? noAssistantLabel
+                ? personal
+                    ? ""
+                    : noAssistantLabel
                 : t("conversation.stripHumanBody", { agent: agent }),
         },
         ai: {
@@ -123,21 +127,22 @@ export function ConversationControlStrip({
 
     const visual = visuals[owner];
 
-    const action =
-        owner === "human"
-            ? abilities.canHandback &&
-              !noAssistant && (
-                  <SofaButton
-                      className="poph-conv-strip__cta"
-                      variant="secondary"
-                      size="sm"
-                      loading={busy}
-                      onClick={onHandback}
-                  >
-                      {t("conversation.stripHumanAction")}
-                  </SofaButton>
-              )
-            : owner === "ai"
+    const action = personal
+        ? null
+        : owner === "human"
+          ? abilities.canHandback &&
+            !noAssistant && (
+                <SofaButton
+                    className="poph-conv-strip__cta"
+                    variant="secondary"
+                    size="sm"
+                    loading={busy}
+                    onClick={onHandback}
+                >
+                    {t("conversation.stripHumanAction")}
+                </SofaButton>
+            )
+          : owner === "ai"
               ? abilities.canTakeover && (
                     <SofaButton
                         className="poph-conv-strip__cta"

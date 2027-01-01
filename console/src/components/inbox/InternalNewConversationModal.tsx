@@ -25,6 +25,7 @@ export type NewInternalConversationInput = {
 export type InternalNewConversationModalProps = {
     open: boolean;
     onOpenChange: (open: boolean) => void;
+    initialType?: NewInternalConversationType;
     actors: string[];
     names: InternalNames;
     creating: boolean;
@@ -35,6 +36,7 @@ export type InternalNewConversationModalProps = {
 export function InternalNewConversationModal({
     open,
     onOpenChange,
+    initialType = "direct",
     actors,
     names,
     creating,
@@ -42,7 +44,7 @@ export function InternalNewConversationModal({
     onCreate,
 }: InternalNewConversationModalProps) {
     const { translate: t } = useI18n();
-    const [type, setType] = useState<NewInternalConversationType>("direct");
+    const [type, setType] = useState<NewInternalConversationType>(initialType);
     const [name, setName] = useState("");
     const [search, setSearch] = useState("");
     const [selected, setSelected] = useState<string[]>([]);
@@ -50,12 +52,12 @@ export function InternalNewConversationModal({
 
     useEffect(() => {
         if (!open) return;
-        setType("direct");
+        setType(initialType);
         setName("");
         setSearch("");
         setSelected([]);
         setAttempted(false);
-    }, [open]);
+    }, [open, initialType]);
 
     const filtered = useMemo(() => {
         const query = search.trim().toLowerCase();

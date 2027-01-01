@@ -82,6 +82,7 @@ export type ConversationComposerProps = {
     canReply: boolean;
     closed: boolean;
     reopenOnSend?: boolean;
+    autoFocus?: boolean;
     aiActive: boolean;
     actorName: string;
     sending: boolean;
@@ -107,6 +108,7 @@ export function ConversationComposer({
     canReply,
     closed,
     reopenOnSend = false,
+    autoFocus = false,
     aiActive,
     actorName,
     sending,
@@ -224,6 +226,19 @@ export function ConversationComposer({
             afterPaint(() => field.current?.focus());
         }
     }, [reply, draftKey]);
+
+    useEffect(() => {
+        if (!autoFocus) return;
+        const element = field.current;
+        if (element === null || element.disabled) return;
+        element.focus();
+        const caret = element.value.length;
+        element.setSelectionRange(caret, caret);
+        afterPaint(() => {
+            const current = field.current;
+            if (current !== null && !current.disabled) current.focus();
+        });
+    }, [autoFocus, draftKey]);
 
     const cancelReply = useCallback(() => {
         clearReply();

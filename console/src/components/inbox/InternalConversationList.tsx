@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { Link, useMatch, useNavigate } from "react-router-dom";
 import {
     IconPlus,
+    IconUsers,
     SofaAvatar,
     SofaCountChip,
     SofaFilterSelect,
@@ -43,6 +44,7 @@ import {
 } from "../internal/internalData";
 import { useInternalInbox } from "./internalInbox";
 import { InternalNewConversationModal } from "./InternalNewConversationModal";
+import { ActiveContactModal } from "../contacts/activeContact";
 import "../../styles/internal.css";
 
 type InternalTab = "all" | "unread" | "direct" | "group";
@@ -232,7 +234,7 @@ export function InternalConversationList() {
     const navigate = useNavigate();
     const mobile = useIsMobile();
     const inbox = useInternalInbox();
-    const { session } = useSession();
+    const { session, canAdmin } = useSession();
     const orgName = session?.orgs.find((item) => item.id === inbox.orgId)?.name ?? "";
     const accountName = session?.user?.display_name ?? "";
     const actorId = session?.user?.id ?? null;
@@ -244,6 +246,7 @@ export function InternalConversationList() {
     const [tab, setTab] = useState<InternalTab>("all");
     const [department, setDepartment] = useState("all");
     const [filterOpen, setFilterOpen] = useState(false);
+    const [startOpen, setStartOpen] = useState(false);
 
     const departmentsOf = useMemo(
         () => (conversation: InternalConversation) =>
@@ -425,7 +428,8 @@ export function InternalConversationList() {
                 />
             ) : (
                 <InternalWelcome
-                    onStart={inbox.canWrite ? () => inbox.setNewOpen(true) : undefined}
+                    onStart={inbox.canWrite ? () => setStartOpen(true) : undefined}
+                    onStartGroup={inbox.canWrite ? () => inbox.setNewOpen(true) : undefined}
                 />
             )
         ) : (
@@ -474,14 +478,24 @@ export function InternalConversationList() {
                 live={inbox.feedStatus === "open" || inbox.feedStatus === "idle"}
                 action={
                     inbox.canWrite ? (
-                        <SofaIconButton
-                            className="poph-inbox-head__new"
-                            label={t("internal.newConversation")}
-                            size={28}
-                            onClick={() => inbox.setNewOpen(true)}
-                        >
-                            <IconPlus size={16} />
-                        </SofaIconButton>
+                        <>
+                            <SofaIconButton
+                                className="poph-inbox-head__new"
+                                label={t("internal.newConversation")}
+                                size={28}
+                                onClick={() => setStartOpen(true)}
+                            >
+                                <IconPlus size={16} />
+                            </SofaIconButton>
+                            <SofaIconButton
+                                className="poph-inbox-head__new"
+                                label={t("internal.newGroup")}
+                                size={28}
+                                onClick={() => inbox.setNewOpen(true)}
+                            >
+                                <IconUsers size={16} />
+                            </SofaIconButton>
+                        </>
                     ) : undefined
                 }
                 search={search}
@@ -529,11 +543,20 @@ export function InternalConversationList() {
             <InternalNewConversationModal
                 open={inbox.newOpen}
                 onOpenChange={inbox.setNewOpen}
+                initialType="group"
                 actors={inbox.newCandidates}
                 names={inbox.names}
                 creating={inbox.creating}
                 error={inbox.createError}
                 onCreate={inbox.startConversation}
+            />
+
+            <ActiveContactModal
+                orgId={inbox.orgId}
+                open={startOpen}
+                onOpenChange={setStartOpen}
+                canConfigureChannels={canAdmin}
+                currentActorId={inbox.selfId}
             />
         </section>
     );

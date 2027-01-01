@@ -6,6 +6,7 @@ import type { OrgEvent } from "../../api/events";
 import type { ContactDetail, ContactItem, ContactSource, ContactSyncState } from "../../api/contacts";
 import { formatContactDateTime } from "../../contacts/contactFormat";
 import { contacts as enUSContacts } from "../../i18n/en-US/contacts";
+import { activeContact as enUSActiveContact } from "../../i18n/en-US/activeContact";
 import { contacts as ptBRContacts } from "../../i18n/pt-BR/contacts";
 import { setLocale } from "../../i18n";
 import { apiError, FakeServer, type Call } from "../../testing/server";
@@ -208,6 +209,46 @@ function installOrg(server: FakeServer, orgId: string, options: OrgOptions = {})
             integrationId === null ? null : makeSync({ total: items.length }),
         );
     });
+}
+
+function activeContactRoutes(server: FakeServer, checkBodies: unknown[] = []): void {
+    server
+        .respond("GET", `/admin/v1/orgs/${ORG}/active-contact/targets`, {
+            status: 200,
+            body: { sections: [] },
+        })
+        .respond("GET", `/admin/v1/orgs/${ORG}/members`, {
+            status: 200,
+            body: { items: [], next_cursor: null },
+        })
+        .respond("GET", `/admin/v1/orgs/${ORG}/departments`, {
+            status: 200,
+            body: { items: [], next_cursor: null },
+        })
+        .respond("POST", `/admin/v1/orgs/${ORG}/active-contact/check`, (call) => {
+            checkBodies.push(call.body);
+            return {
+                status: 200,
+                body: {
+                    contact: {
+                        name: "Alice Novak",
+                        phone: "+55 11 91234-5678",
+                        avatar_url: null,
+                    },
+                    channels: [
+                        {
+                            integration_id: "int_store",
+                            label: "Store Channel",
+                            personal_line: false,
+                            selected: true,
+                        },
+                    ],
+                    existing: null,
+                    assistant: null,
+                    suggested: "create",
+                },
+            };
+        });
 }
 
 function listCalls(server: FakeServer, orgId: string): Call[] {
@@ -751,6 +792,126 @@ describe("ContactsScreen details and navigation", () => {
         await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
         expect(paramsOf(router).has(CONTACTS_PARAM_CONTACT)).toBe(false);
         expect(await screen.findByText("Alice Novak")).toBeInTheDocument();
+    });
+
+    it("opens the new conversation modal from the contacts header", async () => {
+        const user = userEvent.setup();
+        const server = new FakeServer();
+        installOrg(server, ORG, {
+            items: [ALICE, BRUNO],
+            details: { [ALICE.id]: makeDetail(ALICE), [BRUNO.id]: makeDetail(BRUNO) },
+        });
+        activeContactRoutes(server);
+        mount(server, `/orgs/${ORG}/contacts`);
+
+        await screen.findByRole("button", { name: "Alice Novak" });
+        await user.click(screen.getByRole("button", { name: enUSContacts.newConversation }));
+
+        expect(
+            await screen.findByRole("dialog", { name: enUSActiveContact.title }),
+        ).toBeInTheDocument();
+    });
+
+    it("hides the new conversation button from a reader", async () => {
+        access.canWrite = false;
+        const server = new FakeServer();
+        installOrg(server, ORG, { items: [ALICE] });
+        mount(server, `/orgs/${ORG}/contacts`);
+
+        await screen.findByRole("button", { name: "Alice Novak" });
+        expect(
+            screen.queryByRole("button", { name: enUSContacts.newConversation }),
+        ).toBeNull();
+    });
+
+    it("opens the new conversation modal from the detail modal with the contact selected", async () => {
+        const user = userEvent.setup();
+        const checkBodies: unknown[] = [];
+        const server = new FakeServer();
+        installOrg(server, ORG, {
+            items: [ALICE, BRUNO],
+            details: { [ALICE.id]: makeDetail(ALICE), [BRUNO.id]: makeDetail(BRUNO) },
+        });
+        activeContactRoutes(server, checkBodies);
+        mount(server, `/orgs/${ORG}/contacts`);
+
+        await user.click(await screen.findByRole("button", { name: "Alice Novak" }));
+        const detailDialog = await screen.findByRole("dialog", { name: "Alice Novak" });
+        await waitFor(() =>
+            expect(detailDialog.querySelector(".poph-contact-details__name")?.textContent).toBe(
+                "Alice Novak",
+            ),
+        );
+        await user.click(
+            within(detailDialog).getByRole("button", { name: enUSContacts.newConversation }),
+        );
+
+        const activeDialog = await screen.findByRole("dialog", {
+            name: enUSActiveContact.title,
+        });
+        expect(
+            await within(activeDialog).findByRole("button", { name: enUSActiveContact.change }),
+        ).toBeInTheDocument();
+        expect(checkBodies).toHaveLength(1);
+        expect(checkBodies[0]).toMatchObject({
+            target: { kind: "contact", id: ALICE.id },
+        });
+
+        await user.click(within(activeDialog).getByRole("button", { name: enUSActiveContact.cancel }));
+        await waitFor(() =>
+            expect(screen.queryByRole("dialog", { name: enUSActiveContact.title })).toBeNull(),
+        );
+        expect(screen.getByRole("dialog", { name: "Alice Novak" })).toBeInTheDocument();
+    });
+
+    it("creates from the contact detail and opens the personal conversation with the focus request", async () => {
+        const user = userEvent.setup();
+        const checkBodies: unknown[] = [];
+        const server = new FakeServer();
+        installOrg(server, ORG, {
+            items: [ALICE],
+            details: { [ALICE.id]: makeDetail(ALICE) },
+        });
+        activeContactRoutes(server, checkBodies);
+        server.respond("POST", `/admin/v1/orgs/${ORG}/active-contact`, {
+            status: 201,
+            body: { conversation_id: "conv_new", outcome: "created", personal: true },
+        });
+        const { router } = mount(server, `/orgs/${ORG}/contacts`);
+
+        await user.click(await screen.findByRole("button", { name: "Alice Novak" }));
+        const detailDialog = await screen.findByRole("dialog", { name: "Alice Novak" });
+        await waitFor(() =>
+            expect(detailDialog.querySelector(".poph-contact-details__name")?.textContent).toBe(
+                "Alice Novak",
+            ),
+        );
+        await user.click(
+            within(detailDialog).getByRole("button", { name: enUSContacts.newConversation }),
+        );
+        const activeDialog = await screen.findByRole("dialog", {
+            name: enUSActiveContact.title,
+        });
+        expect(
+            await within(activeDialog).findByRole("button", { name: enUSActiveContact.change }),
+        ).toBeInTheDocument();
+
+        await user.click(within(activeDialog).getByRole("button", { name: enUSActiveContact.open }));
+
+        await waitFor(() =>
+            expect(router.state.location.pathname).toBe("/orgs/org_1/inbox/internal/line/conv_new"),
+        );
+        expect(router.state.location.state).toEqual({ focusComposer: true });
+        const opens = server.calls.filter(
+            (call) =>
+                call.method === "POST" &&
+                call.url.endsWith(`/admin/v1/orgs/${ORG}/active-contact`),
+        );
+        expect(opens).toHaveLength(1);
+        expect(opens[0]?.body).toMatchObject({
+            target: { kind: "contact", id: ALICE.id },
+            destination: { kind: "personal" },
+        });
     });
 
     it("shows the not found state when a direct link points to an invisible contact", async () => {
