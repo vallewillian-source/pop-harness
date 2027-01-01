@@ -51,6 +51,7 @@ import { setup as ptBRSetup } from "./pt-BR/setup";
 import { assistant as ptBRAssistant } from "./pt-BR/assistant";
 import { documentTitle as ptBRDocumentTitle } from "./pt-BR/documentTitle";
 import { contacts as ptBRContacts } from "./pt-BR/contacts";
+import { activeContact as ptBRActiveContact } from "./pt-BR/activeContact";
 import { documentFields as ptBRDocumentFields } from "./pt-BR/documentFields";
 import { agents as enUSAgents } from "./en-US/agents";
 import { inbox as enUSInbox } from "./en-US/inbox";
@@ -105,6 +106,7 @@ import { setup as enUSSetup } from "./en-US/setup";
 import { assistant as enUSAssistant } from "./en-US/assistant";
 import { documentTitle as enUSDocumentTitle } from "./en-US/documentTitle";
 import { contacts as enUSContacts } from "./en-US/contacts";
+import { activeContact as enUSActiveContact } from "./en-US/activeContact";
 import { documentFields as enUSDocumentFields } from "./en-US/documentFields";
 import type { Locale } from "./types";
 
@@ -161,6 +163,7 @@ export const ptBR = {
     notifications: ptBRNotifications,
     documentTitle: ptBRDocumentTitle,
     contacts: ptBRContacts,
+    activeContact: ptBRActiveContact,
     documentFields: ptBRDocumentFields,
 };
 
@@ -217,6 +220,7 @@ export const enUS = {
     notifications: enUSNotifications,
     documentTitle: enUSDocumentTitle,
     contacts: enUSContacts,
+    activeContact: enUSActiveContact,
     documentFields: enUSDocumentFields,
 };
 
