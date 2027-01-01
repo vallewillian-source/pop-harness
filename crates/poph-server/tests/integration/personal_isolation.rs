@@ -3090,7 +3090,7 @@ async fn personal_isolation_is_proven_across_all_read_surfaces() {
         assert_eq!(
             thread.status,
             StatusCode::CREATED,
-            "pop bot thread {label}: {}",
+            "assistant thread {label}: {}",
             thread.text
         );
         popbot_threads.push((
@@ -3119,12 +3119,12 @@ async fn personal_isolation_is_proven_across_all_read_surfaces() {
         assert_eq!(
             response.status,
             StatusCode::OK,
-            "pop bot turn {label}: {}",
+            "assistant turn {label}: {}",
             response.text
         );
         if *label != "ana" {
             assert_no_secrets(
-                &format!("pop bot {label}"),
+                &format!("assistant {label}"),
                 &format!("/admin/v1/orgs/{org}/assistant/threads/{thread_id}/messages"),
                 response.status,
                 &response.bytes,
@@ -3136,32 +3136,32 @@ async fn personal_isolation_is_proven_across_all_read_surfaces() {
     for (label, _, _, _) in &popbot_threads {
         let conversations = outputs
             .get(&format!("{label}-conversations"))
-            .unwrap_or_else(|| panic!("pop bot conversations output for {label}"));
+            .unwrap_or_else(|| panic!("assistant conversations output for {label}"));
         let cases = outputs
             .get(&format!("{label}-cases"))
-            .unwrap_or_else(|| panic!("pop bot cases output for {label}"));
+            .unwrap_or_else(|| panic!("assistant cases output for {label}"));
         if *label == "ana" {
             assert!(
                 conversations.contains(&personal_id),
-                "the owner sees her personal conversation in pop bot: {conversations}"
+                "the owner sees her personal conversation in assistant: {conversations}"
             );
             assert!(
                 conversations.contains("CTA17-ANA-"),
-                "the owner sees her personal display name in pop bot: {conversations}"
+                "the owner sees her personal display name in assistant: {conversations}"
             );
             assert!(
                 cases.contains(&personal_case_id),
-                "the owner sees her personal case in pop bot: {cases}"
+                "the owner sees her personal case in assistant: {cases}"
             );
         } else {
             for secret in &secrets {
                 assert!(
                     !conversations.contains(secret),
-                    "pop bot {label} conversations leaked `{secret}`: {conversations}"
+                    "assistant {label} conversations leaked `{secret}`: {conversations}"
                 );
                 assert!(
                     !cases.contains(secret),
-                    "pop bot {label} cases leaked `{secret}`: {cases}"
+                    "assistant {label} cases leaked `{secret}`: {cases}"
                 );
             }
         }
