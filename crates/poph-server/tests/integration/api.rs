@@ -1693,6 +1693,7 @@ const ROUTES_WITHOUT_ORG_AUDIT: &[(&str, &str)] = &[
         "post",
         "/admin/v1/orgs/{org_id}/agents/{agent_id}/files/{file_id}/fields/preview",
     ),
+    ("post", "/admin/v1/orgs/{org_id}/active-contact/check"),
 ];
 
 #[tokio::test]
