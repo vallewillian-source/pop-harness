@@ -205,7 +205,7 @@ jobs:
         with:
           shared-key: rust-${{ hashFiles('Cargo.toml') }}
           cache-on-failure: true
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 10
           run_install: false
@@ -241,7 +241,7 @@ jobs:
         with:
           shared-key: desktop
           cache-on-failure: true
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 12
           run_install: false
@@ -300,7 +300,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 12
           run_install: false
