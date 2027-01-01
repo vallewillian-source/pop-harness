@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import {
     IconCheck,
     IconUsers,
@@ -17,6 +17,7 @@ import { formatTime } from "../../i18n/format";
 import { audioSession } from "../../media/audioSession";
 import type { AttachmentUploadHandler } from "../../components/inbox/AttachmentQueue";
 import { ConversationComposer } from "../../components/inbox/ConversationComposer";
+import { composerFocusRequested } from "../../components/inbox/conversationData";
 import { ConversationMessage as ConversationMessageView } from "../../components/inbox/ConversationMessage";
 import { ConversationSkeleton, InboxFeedBanner } from "../../components/inbox/InboxStates";
 import { InternalParticipantsDrawer } from "../../components/inbox/InternalParticipantsDrawer";
@@ -123,6 +124,8 @@ function systemText(
 
 export function InternalChat() {
     const navigate = useNavigate();
+    const location = useLocation();
+    const focusComposer = composerFocusRequested(location.state);
     const { translate: t } = useI18n();
     const inbox = useInternalInbox();
     const conversation = inbox.selected;
@@ -359,6 +362,7 @@ export function InternalChat() {
             <ConversationComposer
                 canReply={inbox.canWrite}
                 closed={false}
+                autoFocus={focusComposer}
                 aiActive={false}
                 actorName={inbox.selfName}
                 sending={inbox.sending}

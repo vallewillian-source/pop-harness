@@ -6,6 +6,7 @@ export const internal: Record<keyof typeof ptBRInternal, string> = {
         "Direct and group conversations between colleagues and conversations from your personal WhatsApp channels.",
     eyebrow: "Team · {org}",
     newConversation: "New conversation",
+    newGroup: "New group",
     cancel: "Cancel",
     selectConversationTitle: "Select a conversation",
     selectConversationDescription: "Choose an internal conversation to start.",

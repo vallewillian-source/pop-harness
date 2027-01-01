@@ -106,6 +106,31 @@ describe("conversationMenuActions", () => {
         expect(close?.labelKey).toBe("conversation.close");
     });
 
+    it("removes takeover, handback, assign and unassign from personal conversations", () => {
+        const personalMine = conversation({
+            personal: true,
+            assignee_id: ACTOR,
+            assignee: { id: ACTOR, name: "Marina" },
+        });
+        expect(ids(writer, personalMine)).toEqual(["close"]);
+        expect(ids(manager, personalMine)).toEqual(["close"]);
+        expect(
+            ids(
+                writer,
+                conversation({
+                    personal: true,
+                    status: "transferred",
+                    owner_type: "queue",
+                    agent_id: "agent_1",
+                }),
+            ),
+        ).toEqual(["close"]);
+        expect(ids(writer, conversation({ personal: true, status: "closed" }))).toEqual([
+            "reopen",
+        ]);
+        expect(ids(viewer, personalMine)).toEqual([]);
+    });
+
     it("offers nothing to a viewer, not even reopen", () => {
         expect(ids(viewer, conversation())).toEqual([]);
         expect(ids(viewer, conversation({ status: "closed" }))).toEqual([]);

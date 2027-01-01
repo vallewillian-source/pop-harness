@@ -86,6 +86,11 @@ export function canReopenBySending(
     );
 }
 
+export function composerFocusRequested(state: unknown): boolean {
+    if (state === null || typeof state !== "object") return false;
+    return (state as { focusComposer?: unknown }).focusComposer === true;
+}
+
 export type MessageSide = "in" | "agent" | "human" | "system";
 
 export function normalizeEmoji(emoji: string): string {

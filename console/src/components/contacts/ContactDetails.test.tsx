@@ -7,6 +7,7 @@ import type { ContactDetail } from "../../api/contacts";
 import { formatContactDateTime, formatContactPhone } from "../../contacts/contactFormat";
 import { setLocale } from "../../i18n";
 import { contacts as enUSContacts } from "../../i18n/en-US/contacts";
+import { activeContact as enUSActiveContact } from "../../i18n/en-US/activeContact";
 import { contacts as ptBRContacts } from "../../i18n/pt-BR/contacts";
 import { apiError, FakeServer } from "../../testing/server";
 import { ContactDetails } from "./ContactDetails";
@@ -93,7 +94,7 @@ function installRefreshGate(): { gate: ReturnType<typeof deferred<void>>; fetchM
 function renderDetails(props: Partial<ComponentProps<typeof ContactDetails>> = {}) {
     return render(
         <MemoryRouter initialEntries={[`/orgs/${ORG}/inbox`]}>
-            <ContactDetails orgId={ORG} contactId={CONTACT_ID} {...props} />
+            <ContactDetails orgId={ORG} contactId={CONTACT_ID} canWrite {...props} />
         </MemoryRouter>,
     );
 }
@@ -389,45 +390,84 @@ describe("ContactDetails", () => {
         expect(within(conversationsSection).getAllByText(enUSContacts.conversationStatusOpen)).toHaveLength(5);
     });
 
-    it("opens the new conversation dialog without sending and returns focus on Escape", async () => {
+    it("opens the new conversation modal with the contact preselected and returns focus on Escape", async () => {
         const user = userEvent.setup();
         const detail = baseDetail();
+        const checkCalls: unknown[] = [];
         const server = new FakeServer()
-            .respond("GET", CHANNELS_PATH, {
-                status: 200,
-                body: {
-                    items: [
-                        {
-                            integration_id: "int_1",
-                            label: "Store Main",
-                            kind: "whatsapp",
-                            personal: false,
-                            status: "active",
-                            connection_state: "connected",
-                            available: true,
-                            open_conversation_id: null,
-                            reason: null,
-                        },
-                    ],
-                },
-            })
             .respond("GET", DETAIL_PATH, { status: 200, body: detail })
             .respond("POST", REFRESH_PATH, { status: 200, body: detail })
+            .respond("GET", "/admin/v1/orgs/org_1/active-contact/targets", {
+                status: 200,
+                body: { sections: [] },
+            })
+            .respond("GET", "/admin/v1/orgs/org_1/members", {
+                status: 200,
+                body: { items: [], next_cursor: null },
+            })
+            .respond("GET", "/admin/v1/orgs/org_1/departments", {
+                status: 200,
+                body: { items: [], next_cursor: null },
+            })
+            .respond("POST", "/admin/v1/orgs/org_1/active-contact/check", (call) => {
+                checkCalls.push(call.body);
+                return {
+                    status: 200,
+                    body: {
+                        contact: {
+                            name: "Alice Novak",
+                            phone: "+55 11 91234-5678",
+                            avatar_url: null,
+                        },
+                        channels: [
+                            {
+                                integration_id: "int_1",
+                                label: "Store Main",
+                                personal_line: false,
+                                selected: true,
+                            },
+                        ],
+                        existing: null,
+                        assistant: null,
+                        suggested: "create",
+                    },
+                };
+            })
             .install();
         renderDetails();
 
         expect(await screen.findByText("Alice Novak")).toBeInTheDocument();
         const trigger = screen.getByRole("button", { name: enUSContacts.newConversation });
         await user.click(trigger);
-        const dialog = await screen.findByRole("dialog", { name: enUSContacts.newConversation });
-        expect(await within(dialog).findByRole("radio", { name: /Store Main/ })).toBeChecked();
+        const dialog = await screen.findByRole("dialog", {
+            name: enUSActiveContact.title,
+        });
+        expect(await within(dialog).findByRole("button", { name: enUSActiveContact.change })).toBeInTheDocument();
+        expect(checkCalls).toHaveLength(1);
+        expect(checkCalls[0]).toMatchObject({
+            target: { kind: "contact", id: CONTACT_ID },
+        });
         expect(server.callsFor("POST", CONVERSATIONS_PATH)).toHaveLength(0);
-        expect(server.callsFor("GET", CHANNELS_PATH)).toHaveLength(1);
+        expect(server.callsFor("GET", CHANNELS_PATH)).toHaveLength(0);
 
         await user.keyboard("{Escape}");
         await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
         expect(trigger).toHaveFocus();
         expect(server.callsFor("POST", CONVERSATIONS_PATH)).toHaveLength(0);
+    });
+
+    it("hides the new conversation action from a reader", async () => {
+        const detail = baseDetail();
+        new FakeServer()
+            .respond("GET", DETAIL_PATH, { status: 200, body: detail })
+            .respond("POST", REFRESH_PATH, { status: 200, body: detail })
+            .install();
+        renderDetails({ canWrite: false });
+
+        expect(await screen.findByText("Alice Novak")).toBeInTheDocument();
+        expect(
+            screen.queryByRole("button", { name: enUSContacts.newConversation }),
+        ).toBeNull();
     });
 
     it("renders the details labels in English and Brazilian Portuguese", async () => {

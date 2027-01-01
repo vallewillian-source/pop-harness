@@ -301,9 +301,11 @@ function LocationProbe() {
     return <output data-testid="location">{location.pathname}</output>;
 }
 
-function build(path = `/orgs/${ORG}/inbox/${CONVERSATION}`) {
+function build(path = `/orgs/${ORG}/inbox/${CONVERSATION}`, state?: unknown) {
     return render(
-        <MemoryRouter initialEntries={[path]}>
+        <MemoryRouter
+            initialEntries={[state === undefined ? path : { pathname: path, state }]}
+        >
             <Routes>
                 <Route path="/orgs/:orgId/inbox/:conversationId" element={<ConversationView />} />
                 <Route
@@ -593,6 +595,55 @@ describe("conversation view", () => {
             server.callsFor("POST", `/conversations/${CONVERSATION}/close`)[0]?.headers["if-match"],
         ).toBe("3");
         expect(await screen.findByRole("button", { name: "Reopen" })).toBeInTheDocument();
+    });
+
+    it("hides transfer, assign and handback actions on a personal conversation", async () => {
+        const user = userEvent.setup();
+        install({
+            conversation: conversation({
+                personal: true,
+                status: "open",
+                assignee_id: "actor_1",
+                agent_id: "agent_1",
+                agent_name: "Bia",
+                target_department_id: "dep_1",
+            }),
+        });
+        build();
+
+        expect(
+            await screen.findByRole("heading", { level: 1, name: "Ana Paula" }),
+        ).toBeInTheDocument();
+        expect(
+            screen.getByRole("note", { name: "Personal conversation: only you see it" }),
+        ).toBeInTheDocument();
+        expect(screen.queryByRole("button", { name: "Hand back to AI" })).toBeNull();
+        expect(screen.queryByText("Transfer")).toBeNull();
+        expect(screen.queryByLabelText("Department")).toBeNull();
+        expect(screen.queryByLabelText("Responsible")).toBeNull();
+
+        await user.click(screen.getByRole("button", { name: "More actions" }));
+        const menu = await screen.findByRole("menu", { name: "More actions" });
+        expect(within(menu).queryByRole("menuitem", { name: "Hand back to assistant" })).toBeNull();
+        expect(within(menu).queryByRole("menuitem", { name: "Assign" })).toBeNull();
+        expect(within(menu).getByRole("menuitem", { name: "Mark as read" })).toBeInTheDocument();
+        expect(within(menu).getByRole("menuitem", { name: "Close" })).toBeInTheDocument();
+    });
+
+    it("focuses the composer when the conversation opens with the focus request", async () => {
+        install();
+        build(`/orgs/${ORG}/inbox/${CONVERSATION}`, { focusComposer: true });
+
+        const field = await screen.findByRole("textbox", { name: "Message to the customer" });
+        await waitFor(() => expect(field).toHaveFocus());
+    });
+
+    it("does not focus the composer without the focus request", async () => {
+        install();
+        build();
+
+        const field = await screen.findByRole("textbox", { name: "Message to the customer" });
+        expect(field).not.toHaveFocus();
     });
 
     it("keeps a viewer reading without any write action", async () => {

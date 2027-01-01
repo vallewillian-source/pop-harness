@@ -48,6 +48,8 @@ export type ChannelContactsModalProps = {
     orgId: string;
     source: ContactSource;
     canWrite: boolean;
+    currentActorId?: string | null;
+    canConfigureChannels?: boolean;
     onReconnect?: () => void;
     events?: readonly ContactChangeEventLike[];
     fetcher?: ContactListFetcher;
@@ -74,6 +76,8 @@ export function ChannelContactsModal({
     orgId,
     source,
     canWrite,
+    currentActorId = null,
+    canConfigureChannels = false,
     onReconnect,
     events,
     fetcher,
@@ -382,6 +386,9 @@ export function ChannelContactsModal({
                         orgId={orgId}
                         contactId={selectedId}
                         onBack={compact ? backToList : undefined}
+                        canWrite={canWrite}
+                        canConfigureChannels={canConfigureChannels}
+                        currentActorId={currentActorId}
                         className="poph-contacts-modal__details-body"
                     />
                 </div>

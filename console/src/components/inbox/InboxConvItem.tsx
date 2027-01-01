@@ -18,6 +18,7 @@ import { useI18n } from "../../i18n";
 import type { Locale } from "../../i18n/types";
 import { messagePreviewText } from "../../media/mediaText";
 import { agentRingAccent } from "../agents/agentAvatarColors";
+import { PersonalTag } from "./PersonalTag";
 import {
     channelKey,
     compactDuration,
@@ -261,6 +262,9 @@ export function InboxConvItem({
                         <span className="poph-conv-item__name">
                             {name === "" ? "—" : name}
                         </span>
+                        {conversation.personal === true && (
+                            <PersonalTag className="poph-conv-item__personal" />
+                        )}
                         {ownerAvatar !== null && <OwnerAvatar spec={ownerAvatar} />}
                         {waiting !== null ? (
                             <span className="poph-conv-item__wait">

@@ -1158,3 +1158,16 @@
 [data-theme="light"] .poph-conv-item__badge--group {
     box-shadow: inset 0 0 0 1px var(--pop-line);
 }
+
+.poph-personal-tag {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+}
+
+.poph-personal-tag .sofa-tag {
+    height: 22px;
+    border-radius: var(--pop-radius-tag);
+    background: var(--pop-surface-hover);
+    color: var(--pop-text-secondary);
+}

@@ -3,6 +3,7 @@ export const inbox = {
     pageDescription: "Atendimentos que chegaram pelos canais da empresa.",
     eyebrow: "Atendimento · {org}",
     scopeInternal: "Interno",
+    newConversation: "Nova conversa",
     scopeLabel: "Escopo da lista",
     scopeMine: "Minhas",
     scopeQueue: "Fila do departamento",

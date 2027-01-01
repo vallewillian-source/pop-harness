@@ -12,6 +12,8 @@ import { FakeServer } from "../../testing/server";
 import type { InboxConversation } from "../../api/inbox";
 import type { InternalConversation, InternalMessage } from "../../api/internalChat";
 
+const access = vi.hoisted(() => ({ canWrite: true }));
+
 vi.mock("../../session/Session", () => ({
     useSession: () => ({
         session: {
@@ -19,8 +21,8 @@ vi.mock("../../session/Session", () => ({
             scope: "org",
             orgs: [{ id: "org_1", name: "Aurora Clinic", slug: "aurora", status: "active" }],
             kind: "human",
-            role: "operator",
-            level: "write",
+            role: access.canWrite ? "operator" : "viewer",
+            level: access.canWrite ? "write" : "read",
             user: {
                 id: "user:me",
                 email: "marina@example.com",
@@ -28,7 +30,7 @@ vi.mock("../../session/Session", () => ({
                 organizations: [],
             },
         },
-        canWrite: true,
+        canWrite: access.canWrite,
         canAdmin: false,
     }),
 }));
@@ -160,6 +162,7 @@ function personalConversation(overrides: Partial<InboxConversation> = {}): Inbox
         id: "conv_wa",
         org_id: "org_1",
         agent_id: null,
+        personal: true,
         channel_owner_actor_id: "user:me",
         channel: "whatsapp",
         status: "transferred",
@@ -238,7 +241,11 @@ function install(page: unknown = DEFAULT_PAGE, options: ServerOptions = {}): Fak
                 next_cursor: null,
             },
         })
-        .respond("GET", "/events", { status: 200, stream: options.stream ?? heldStream() });
+        .respond("GET", "/events", { status: 200, stream: options.stream ?? heldStream() })
+        .respond("GET", "/active-contact/targets", {
+            status: 200,
+            body: { sections: [] },
+        });
     for (const [conversationId, items] of Object.entries(options.messages ?? {})) {
         server.respond("GET", `${conversationId}/messages`, {
             status: 200,
@@ -275,6 +282,7 @@ function row(conversationId: string): HTMLElement {
 
 afterEach(() => {
     vi.useRealTimers();
+    access.canWrite = true;
 });
 
 describe("InternalConversationList", () => {
@@ -468,10 +476,37 @@ describe("InternalConversationList", () => {
         await screen.findByText("Reception shift");
         await user.click(screen.getByRole("button", { name: "New conversation" }));
 
-        expect(screen.getByRole("heading", { name: "New internal conversation" })).toBeInTheDocument();
+        expect(await screen.findByRole("dialog", { name: "New conversation" })).toBeInTheDocument();
+        expect(
+            screen.getByRole("combobox", { name: "With whom" }),
+        ).toBeInTheDocument();
     });
 
-    it("shows the empty state with the new conversation action", async () => {
+    it("keeps the internal group reachable from the header", async () => {
+        const user = userEvent.setup();
+        install();
+        build();
+
+        await screen.findByText("Reception shift");
+        await user.click(screen.getByRole("button", { name: "New group" }));
+
+        expect(
+            await screen.findByRole("heading", { name: "New internal conversation" }),
+        ).toBeInTheDocument();
+        expect(screen.getByLabelText(/Group name/)).toBeInTheDocument();
+    });
+
+    it("hides the new conversation and group buttons from a reader", async () => {
+        access.canWrite = false;
+        install();
+        build();
+
+        await screen.findByText("Reception shift");
+        expect(screen.queryByRole("button", { name: "New conversation" })).toBeNull();
+        expect(screen.queryByRole("button", { name: "New group" })).toBeNull();
+    });
+
+    it("shows the empty state with the new conversation and group actions", async () => {
         install({ items: [], next_cursor: null });
         build();
 
@@ -479,8 +514,39 @@ describe("InternalConversationList", () => {
         expect(screen.getByRole("button", { name: "More information" })).toBeInTheDocument();
         const actions = screen.getAllByRole("button", { name: "New conversation" });
         expect(actions).toHaveLength(2);
+        const groups = screen.getAllByRole("button", { name: "New group" });
+        expect(groups).toHaveLength(2);
         await userEvent.setup().click(actions[1]!);
-        expect(screen.getByRole("heading", { name: "New internal conversation" })).toBeInTheDocument();
+        expect(await screen.findByRole("dialog", { name: "New conversation" })).toBeInTheDocument();
+        await userEvent.setup().keyboard("{Escape}");
+        await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+        await userEvent.setup().click(groups[1]!);
+        expect(
+            await screen.findByRole("heading", { name: "New internal conversation" }),
+        ).toBeInTheDocument();
+    });
+
+    it("shows a personal conversation from the company line with the Personal tag", async () => {
+        const personal = personalConversation({
+            id: "conv_wa_company",
+            channel_owner_actor_id: null,
+            client_name: "Ana Company Line",
+        });
+        install(DEFAULT_PAGE, { personal: { items: [personal], next_cursor: null } });
+        build();
+
+        expect(await screen.findByText("Ana Company Line")).toBeInTheDocument();
+        const companyRow = row("conv_wa_company");
+        expect(within(companyRow).getByText("Personal")).toBeInTheDocument();
+        expect(
+            within(companyRow).getByRole("note", {
+                name: "Personal conversation: only you see it",
+            }),
+        ).toBeInTheDocument();
+        expect(companyRow.querySelector("a")).toHaveAttribute(
+            "href",
+            "/orgs/org_1/inbox/internal/line/conv_wa_company",
+        );
     });
 
     it("shows the no results state for a search and clears it", async () => {

@@ -8,9 +8,11 @@ import {
 } from "react";
 import { useMatch, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
+    IconPlus,
     SofaButton,
     SofaFilterSelect,
     SofaFilterToggle,
+    SofaIconButton,
 } from "@sofacoding/sofa-ui";
 import { ApiError } from "../../api/client";
 import {
@@ -40,6 +42,8 @@ import { useI18n } from "../../i18n";
 import { useSession } from "../../session/Session";
 import { ConversationAssignDialog } from "../../components/inbox/ConversationAssignDialog";
 import { ConversationContextMenu } from "../../components/inbox/ConversationContextMenu";
+import { ActiveContactModal } from "../../components/contacts/activeContact";
+import { actorIdForUserId } from "../../components/internal/internalData";
 import { conversationMenuActions, type ConversationMenuActionId } from "../../components/inbox/conversationMenu";
 import {
     conversationAbilities,
@@ -160,6 +164,7 @@ function ExternalInboxList() {
         scope: inboxScopeFromParam(searchParams.get("scope")),
     }));
     const [filterOpen, setFilterOpen] = useState(false);
+    const [startOpen, setStartOpen] = useState(false);
     const [assumingId, setAssumingId] = useState<string | null>(null);
     const [actionError, setActionError] = useState<string | null>(null);
     const [cursorId, setCursorId] = useState<string | null>(null);
@@ -810,6 +815,18 @@ function ExternalInboxList() {
                           }
                         : undefined
                 }
+                action={
+                    canWrite ? (
+                        <SofaIconButton
+                            className="poph-inbox-head__new"
+                            label={t("inbox.newConversation")}
+                            size={28}
+                            onClick={() => setStartOpen(true)}
+                        >
+                            <IconPlus size={16} />
+                        </SofaIconButton>
+                    ) : undefined
+                }
                 live={live}
                 search={filters.search}
                 onSearch={(search) => update({ search })}
@@ -1000,6 +1017,14 @@ function ExternalInboxList() {
                     onAssign={(actor) => void submitAssign(actor)}
                 />
             )}
+
+            <ActiveContactModal
+                orgId={orgId}
+                open={startOpen}
+                onOpenChange={setStartOpen}
+                canConfigureChannels={canAdmin}
+                currentActorId={actorId === null ? null : actorIdForUserId(actorId)}
+            />
         </section>
     );
 }

@@ -4,6 +4,7 @@ export const internal = {
         "Conversas diretas e em grupo entre colegas e conversas dos seus canais pessoais do WhatsApp.",
     eyebrow: "Equipe · {org}",
     newConversation: "Nova conversa",
+    newGroup: "Novo grupo",
     cancel: "Cancelar",
     selectConversationTitle: "Selecione uma conversa",
     selectConversationDescription: "Escolha uma conversa interna para começar.",

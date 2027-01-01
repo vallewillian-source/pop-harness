@@ -12,6 +12,7 @@ import {
     SofaBanner,
     SofaButton,
     IconAlertCircle,
+    IconPlus,
     SofaModal,
     SofaPagination,
     SofaSearchField,
@@ -31,6 +32,8 @@ import { LetterIndex } from "../../components/contacts/LetterIndex";
 import { buildContactIndex } from "../../contacts/contactIndex";
 import { useContactSections } from "../../contacts/useContactSections";
 import { ContactDetails } from "../../components/contacts/ContactDetails";
+import { ActiveContactModal } from "../../components/contacts/activeContact";
+import { actorIdForUserId } from "../../components/internal/internalData";
 import {
     ContactChannelDisconnected,
     ContactEmptyChannelState,
@@ -107,7 +110,12 @@ type ContactsScreenContentProps = {
 function ContactsScreenContent({ orgId }: ContactsScreenContentProps) {
     const navigate = useNavigate();
     const { translate: t, locale } = useI18n();
-    const { canWrite } = useSession();
+    const { session, canWrite, canAdmin } = useSession();
+    const [startOpen, setStartOpen] = useState(false);
+    const currentActorId =
+        session?.user?.id === undefined || session.user.id === null
+            ? null
+            : actorIdForUserId(session.user.id);
     const [searchParams, setSearchParams] = useSearchParams();
     const integrationId = readTextParam(searchParams, CONTACTS_PARAM_INTEGRATION);
     const page = parseContactsPage(searchParams.get(CONTACTS_PARAM_PAGE));
@@ -511,6 +519,17 @@ function ContactsScreenContent({ orgId }: ContactsScreenContentProps) {
                 title={t("contacts.title")}
                 count={headerCount}
                 countLabel={countLabel}
+                actions={
+                    canWrite ? (
+                        <SofaButton
+                            variant="primary"
+                            icon={<IconPlus size={14} aria-hidden="true" />}
+                            onClick={() => setStartOpen(true)}
+                        >
+                            {t("contacts.newConversation")}
+                        </SofaButton>
+                    ) : undefined
+                }
             />
 
             {disconnected && (list.total > 0 || query !== "") && (
@@ -592,9 +611,20 @@ function ContactsScreenContent({ orgId }: ContactsScreenContentProps) {
                         key={`${orgId}:${contactId}`}
                         orgId={orgId}
                         contactId={contactId}
+                        canWrite={canWrite}
+                        canConfigureChannels={canAdmin}
+                        currentActorId={currentActorId}
                     />
                 )}
             </SofaModal>
+
+            <ActiveContactModal
+                orgId={orgId}
+                open={startOpen}
+                onOpenChange={setStartOpen}
+                canConfigureChannels={canAdmin}
+                currentActorId={currentActorId}
+            />
         </div>
     );
 }

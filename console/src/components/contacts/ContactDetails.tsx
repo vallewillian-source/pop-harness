@@ -22,14 +22,16 @@ import {
     ContactErrorState,
     ContactNotFoundState,
 } from "./ContactStates";
-import { StartConversationDialog } from "./StartConversationDialog";
+import { ActiveContactModal } from "./activeContact";
 import "../../styles/contacts.css";
 
 export type ContactDetailsProps = {
     orgId: string;
     contactId: string;
     onBack?: () => void;
-    onStarted?: (conversationId: string) => void;
+    canWrite?: boolean;
+    canConfigureChannels?: boolean;
+    currentActorId?: string | null;
     className?: string;
 };
 
@@ -176,7 +178,15 @@ function BackButton({ onBack }: { onBack: () => void }) {
     );
 }
 
-export function ContactDetails({ orgId, contactId, onBack, onStarted, className }: ContactDetailsProps) {
+export function ContactDetails({
+    orgId,
+    contactId,
+    onBack,
+    canWrite = false,
+    canConfigureChannels = false,
+    currentActorId = null,
+    className,
+}: ContactDetailsProps) {
     const { translate: t, locale } = useI18n();
     const headingId = useId();
     const [detail, setDetail] = useState<ContactDetail | null>(null);
@@ -343,16 +353,18 @@ export function ContactDetails({ orgId, contactId, onBack, onStarted, className 
                         )}
                     </div>
                 </div>
-                <div className="poph-contact-details__actions" role="group" aria-label={t("contacts.contactActions")}>
-                    <SofaButton
-                        variant="primary"
-                        size="md"
-                        icon={<IconMessage size={14} aria-hidden="true" />}
-                        onClick={() => setStartOpen(true)}
-                    >
-                        {t("contacts.newConversation")}
-                    </SofaButton>
-                </div>
+                {canWrite && (
+                    <div className="poph-contact-details__actions" role="group" aria-label={t("contacts.contactActions")}>
+                        <SofaButton
+                            variant="primary"
+                            size="md"
+                            icon={<IconMessage size={14} aria-hidden="true" />}
+                            onClick={() => setStartOpen(true)}
+                        >
+                            {t("contacts.newConversation")}
+                        </SofaButton>
+                    </div>
+                )}
             </header>
 
             <div className="poph-contact-details__body">
@@ -503,13 +515,18 @@ export function ContactDetails({ orgId, contactId, onBack, onStarted, className 
                 {t("contacts.updatedAt", { date: updated })}
             </footer>
 
-            <StartConversationDialog
+            <ActiveContactModal
                 orgId={orgId}
-                contactId={contactId}
-                contactName={name}
                 open={startOpen}
-                onClose={() => setStartOpen(false)}
-                onStarted={onStarted}
+                onOpenChange={setStartOpen}
+                initialContact={{
+                    id: contactId,
+                    name,
+                    phone: detail.phone ?? null,
+                    avatarUrl: null,
+                }}
+                canConfigureChannels={canConfigureChannels}
+                currentActorId={currentActorId}
             />
         </section>
     );
