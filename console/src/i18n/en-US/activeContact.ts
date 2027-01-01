@@ -43,6 +43,7 @@ export const activeContact: Record<keyof typeof ptBRActiveContact, string> = {
     resultsCountOne: "{count} result",
     resultsCountMany: "{count} results",
     loading: "Searching contacts…",
+    checking: "Checking on WhatsApp…",
     loadMore: "Load more",
     emptyTitle: "No contacts found",
     emptyBody: "Check the name or type a number with area code to start a new conversation.",

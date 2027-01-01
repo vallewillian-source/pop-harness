@@ -41,6 +41,7 @@ export const activeContact = {
     resultsCountOne: "{count} resultado",
     resultsCountMany: "{count} resultados",
     loading: "Buscando contatos…",
+    checking: "Conferindo no WhatsApp…",
     loadMore: "Carregar mais",
     emptyTitle: "Nenhum contato encontrado",
     emptyBody: "Confira o nome ou digite um número com DDD para abrir uma conversa nova.",
