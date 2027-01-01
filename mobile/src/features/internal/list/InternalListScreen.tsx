@@ -4,22 +4,32 @@ import { useRouter } from "expo-router";
 import { ApiError } from "@console/api/client";
 import type { InboxConversation } from "@console/api/inbox";
 import type { InternalConversation } from "@console/api/internalChat";
+import type { ActiveContactOpenSuccess } from "@console/contacts/activeContactState";
 import { isGroup } from "@console/components/internal/internalData";
 import { useI18n } from "../../../i18n";
-import { IconLock, IconMessage, IconSearch } from "../../../icons";
+import { IconLock, IconMessage, IconPlus, IconSearch } from "../../../icons";
+import {
+    conversationPath,
+    internalConversationPath,
+    internalNewConversationPath,
+} from "../../../shell/routes";
 import { spacing, useTheme } from "../../../theme";
 import {
     AppText,
     Button,
     EmptyState,
+    IconButton,
     Screen,
     Skeleton,
     Surface,
     TextField,
     UnderlineTabs,
 } from "../../../ui";
+import { NewConversationSheet } from "../../activeContact/NewConversationSheet";
+import { useActiveContactCapability } from "../../contacts/contactsCapability";
 import { ConversationRow } from "../../inbox/ConversationRow";
 import {
+    useInboxDepartments,
     useInboxWhatsappNumbers,
     useOrgPeople,
     viaNumberFor,
@@ -77,9 +87,15 @@ export function InternalListScreen() {
     const personal = usePersonalConversations(inbox.orgId);
     const [search, setSearch] = useState("");
     const [tab, setTab] = useState<InternalTab>("all");
+    const [newConversationOpen, setNewConversationOpen] = useState(false);
     const hasPersonal = personal.conversations.length > 0;
     const whatsappNumbers = useInboxWhatsappNumbers(inbox.orgId);
-    const people = useOrgPeople(inbox.orgId, hasPersonal);
+    const departments = useInboxDepartments(inbox.orgId, newConversationOpen);
+    const people = useOrgPeople(inbox.orgId, hasPersonal || newConversationOpen);
+    const activeContactAvailable = useActiveContactCapability(
+        inbox.orgId,
+        newConversationOpen,
+    );
 
     const entries = useMemo(
         () => mergeListEntries(inbox.conversations, personal.conversations),
@@ -136,6 +152,18 @@ export function InternalListScreen() {
         personal.reload();
     };
 
+    const openNewConversation = (opened: ActiveContactOpenSuccess) => {
+        if (opened.kind === "internal") {
+            router.push(internalConversationPath(inbox.orgId, opened.conversationId));
+            return;
+        }
+        router.push(conversationPath(inbox.orgId, opened.conversationId, opened.personal));
+    };
+
+    const openNewGroup = () => {
+        router.push(internalNewConversationPath(inbox.orgId, "group"));
+    };
+
     const memberLabelOf = (conversation: InboxConversation): string | undefined => {
         const name = personalOwnerName(
             conversation,
@@ -175,6 +203,7 @@ export function InternalListScreen() {
                 viaNumber={viaNumberFor(conversation, whatsappNumbers)}
                 people={people}
                 memberLabel={memberLabelOf(conversation)}
+                personal
                 onPress={() => router.push(personalRoute(inbox.orgId, conversation.id))}
             />
         );
@@ -182,14 +211,34 @@ export function InternalListScreen() {
 
     const header = (
         <View style={{ gap: spacing.md }}>
-            <AppText
-                testID="internal-list-title"
-                variant="displaySm"
-                tone="primary"
-                accessibilityRole="header"
+            <View
+                style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: spacing.md,
+                }}
             >
-                {translate("internal.pageTitle")}
-            </AppText>
+                <AppText
+                    testID="internal-list-title"
+                    variant="displaySm"
+                    tone="primary"
+                    accessibilityRole="header"
+                    style={{ flex: 1 }}
+                    numberOfLines={1}
+                >
+                    {translate("internal.pageTitle")}
+                </AppText>
+                {inbox.canWrite ? (
+                    <IconButton
+                        testID="internal-new-conversation"
+                        label={translate("internal.newConversation")}
+                        variant="ghost"
+                        onPress={() => setNewConversationOpen(true)}
+                    >
+                        <IconPlus size={18} />
+                    </IconButton>
+                ) : null}
+            </View>
             <TextField
                 testID="internal-search"
                 hideLabel
@@ -309,6 +358,16 @@ export function InternalListScreen() {
             }
         >
             {body}
+            <NewConversationSheet
+                visible={newConversationOpen}
+                orgId={inbox.orgId}
+                onClose={() => setNewConversationOpen(false)}
+                onOpened={openNewConversation}
+                onOpenGroup={openNewGroup}
+                people={people}
+                departments={departments}
+                activeContactAvailable={activeContactAvailable}
+            />
         </Screen>
     );
 }

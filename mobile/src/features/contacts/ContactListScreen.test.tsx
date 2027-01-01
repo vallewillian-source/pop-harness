@@ -61,6 +61,7 @@ import { flattenedStyle, positiveBorderWidths } from "../../ui/testStyles";
 import { renderWithTheme } from "../../ui/testUtils";
 import { ContactListScreen } from "./ContactListScreen";
 import { readContactsListSnapshot, resetContactsListSnapshots } from "./contactListData";
+import { resetContactsCapabilityCache } from "./contactsCapability";
 
 jest.mock(
     "vitest",
@@ -235,8 +236,57 @@ const serverState = {
     shopSync: "ok" as "ok" | "syncing" | "error",
     emptySyncing: false,
     sourcesFail: false,
+    activeContact: true,
+    conversationPersonal: true,
     syncRequests: [] as Array<Record<string, unknown>>,
 };
+
+const MEMBERS_PAGE = {
+    items: [
+        {
+            department_id: "dep_1",
+            actor_ids: ["user:lia"],
+            actors: [{ actor_id: "user:lia", display_name: "Lia Prado" }],
+        },
+    ],
+    next_cursor: null,
+};
+
+const TARGETS_PAGE = {
+    sections: [
+        {
+            source: "org",
+            label: "Company contacts",
+            items: [
+                {
+                    target: { kind: "contact", id: "ct_target" },
+                    name: "Target Person",
+                    phone: "5511900000099",
+                    avatar_url: null,
+                    origins: [{ kind: "whatsapp", label: "WhatsApp" }],
+                },
+            ],
+            next_cursor: null,
+        },
+    ],
+};
+
+function checkPreview() {
+    return {
+        contact: { name: "Target Person", phone: "5511900000099", avatar_url: null },
+        channels: [
+            {
+                integration_id: "int_personal",
+                label: "My WhatsApp",
+                personal_line: true,
+                selected: true,
+            },
+        ],
+        existing: null,
+        assistant: null,
+        suggested: "create",
+    };
+}
 
 function syncFor(integrationId: string, total: number) {
     if (integrationId === EMPTY_CHANNEL) {
@@ -306,6 +356,55 @@ function installServer() {
                 },
             };
         })
+        .respond("GET", `/admin/v1/orgs/${ORG}/capabilities`, () => ({
+            status: 200,
+            body: {
+                contacts: { available: true },
+                active_contact: { available: serverState.activeContact },
+            },
+        }))
+        .respond("GET", `/admin/v1/orgs/${ORG}/members`, () => ({
+            status: 200,
+            body: MEMBERS_PAGE,
+        }))
+        .respond("GET", `/admin/v1/orgs/${ORG}/departments`, () => ({
+            status: 200,
+            body: { items: [] },
+        }))
+        .respond("GET", `/admin/v1/orgs/${ORG}/active-contact/targets`, () => ({
+            status: 200,
+            body: TARGETS_PAGE,
+        }))
+        .respond("POST", `/admin/v1/orgs/${ORG}/active-contact/check`, () => ({
+            status: 200,
+            body: checkPreview(),
+        }))
+        .respond("POST", `/admin/v1/orgs/${ORG}/active-contact`, () => ({
+            status: 201,
+            body: {
+                conversation_id: "cv_new",
+                outcome: "created",
+                personal: serverState.conversationPersonal,
+            },
+        }))
+        .respond("POST", `/admin/v1/orgs/${ORG}/internal-conversations`, () => ({
+            status: 200,
+            body: {
+                id: "cv_internal",
+                org_id: ORG,
+                channel: "internal",
+                title: null,
+                type: "direct",
+                created_by: "user:actor_1",
+                participants: [
+                    { actor_id: "user:actor_1", role: "creator", added_at: NOW },
+                    { actor_id: "user:lia", role: "member", added_at: NOW },
+                ],
+                created_at: NOW,
+                updated_at: NOW,
+                last_message_at: null,
+            },
+        }))
         .install();
     return server;
 }
@@ -326,8 +425,11 @@ beforeEach(() => {
     serverState.shopSync = "ok";
     serverState.emptySyncing = false;
     serverState.sourcesFail = false;
+    serverState.activeContact = true;
+    serverState.conversationPersonal = true;
     serverState.syncRequests = [];
     resetContactsListSnapshots();
+    resetContactsCapabilityCache();
     configurePlatform({ fetch: defaultFetch as never });
 });
 
@@ -612,12 +714,64 @@ describe("ContactListScreen", () => {
         mockSessionValue.canWrite = false;
         await renderWithTheme(<ContactListScreen orgId={ORG} />);
         await waitFor(() => expect(screen.getByTestId("contact-row-ct_1")).toBeTruthy());
+        expect(screen.queryByTestId("contacts-new-conversation")).toBeNull();
         await fireEvent.press(screen.getByTestId("contacts-source-button"));
         await fireEvent.press(screen.getByTestId(`source-option-${EMPTY_CHANNEL}`));
         await waitFor(() => expect(screen.getByTestId("contacts-empty-channel")).toBeTruthy(), {
             timeout: 2_000,
         });
         expect(screen.queryByTestId("contacts-sync")).toBeNull();
+    });
+
+    it("opens the new conversation sheet with the active contact picker and opens the personal conversation", async () => {
+        const server = installServer();
+        await renderWithTheme(<ContactListScreen orgId={ORG} />);
+        await waitFor(() => expect(screen.getByTestId("contact-row-ct_1")).toBeTruthy());
+        await fireEvent.press(screen.getByTestId("contacts-new-conversation"));
+        expect(await screen.findByTestId("active-contact-sheet")).toBeTruthy();
+        const item = await screen.findByTestId("active-contact-picker-item-contact-ct_target");
+        await fireEvent.press(item);
+        await waitFor(() =>
+            expect(screen.getByTestId("active-contact-primary").props.accessibilityState).toMatchObject({
+                disabled: false,
+            }),
+        );
+        await fireEvent.press(screen.getByTestId("active-contact-primary"));
+        await waitFor(() =>
+            expect(mockPush).toHaveBeenCalledWith(`/orgs/${ORG}/internal/line/cv_new`),
+        );
+        expect(
+            server.calls.filter(
+                (call) =>
+                    call.method === "POST" &&
+                    call.url.endsWith(`/admin/v1/orgs/${ORG}/active-contact`),
+            ),
+        ).toHaveLength(1);
+    });
+
+    it("shows only colleagues when the server has no active contact capability", async () => {
+        serverState.activeContact = false;
+        const server = installServer();
+        await renderWithTheme(<ContactListScreen orgId={ORG} />);
+        await waitFor(() => expect(screen.getByTestId("contact-row-ct_1")).toBeTruthy());
+        await fireEvent.press(screen.getByTestId("contacts-new-conversation"));
+        await screen.findByTestId("active-contact-sheet");
+        await waitFor(() =>
+            expect(screen.getByTestId("active-contact-picker-person-user:lia")).toBeTruthy(),
+        );
+        expect(screen.queryByTestId("active-contact-picker-new-number")).toBeNull();
+        expect(screen.queryByTestId("active-contact-picker-group-org")).toBeNull();
+        await fireEvent.press(screen.getByTestId("active-contact-picker-person-user:lia"));
+        await fireEvent.press(screen.getByTestId("active-contact-primary"));
+        await waitFor(() =>
+            expect(mockPush).toHaveBeenCalledWith(`/orgs/${ORG}/internal/cv_internal`),
+        );
+        expect(
+            server.callsFor("GET", `/admin/v1/orgs/${ORG}/active-contact/targets`),
+        ).toHaveLength(0);
+        expect(
+            server.callsFor("POST", `/admin/v1/orgs/${ORG}/active-contact/check`),
+        ).toHaveLength(0);
     });
 
     it("shows the syncing banner while a channel list grows", async () => {

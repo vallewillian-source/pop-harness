@@ -4,7 +4,9 @@ jest.mock("@console/platform", () =>
 
 import { configurePlatform } from "@console/platform";
 import {
+    fetchActiveContactAvailable,
     fetchContactsAvailable,
+    parseActiveContactAvailable,
     parseContactsAvailable,
     resetContactsCapabilityCache,
 } from "./contactsCapability";
@@ -69,5 +71,47 @@ describe("contacts capability", () => {
             }) as never,
         });
         await expect(fetchContactsAvailable("org_3")).resolves.toBe(false);
+    });
+
+    it("reads the active contact availability from the capabilities payload", () => {
+        expect(parseActiveContactAvailable({ active_contact: { available: true } })).toBe(true);
+        expect(parseActiveContactAvailable({ active_contact: { available: false } })).toBe(false);
+        expect(parseActiveContactAvailable({ contacts: { available: true } })).toBe(false);
+        expect(parseActiveContactAvailable({ active_contact: null })).toBe(false);
+        expect(parseActiveContactAvailable(null)).toBe(false);
+    });
+
+    it("reports active contact from the same capabilities request as contacts", async () => {
+        const fetchMock = jest.fn(async (url: string | URL | Request) => {
+            expect(String(url)).toBe("/admin/v1/orgs/org_active/capabilities");
+            return response(200, {
+                contacts: { available: true },
+                active_contact: { available: true },
+            });
+        });
+        configurePlatform({ fetch: fetchMock as never });
+        await expect(fetchActiveContactAvailable("org_active")).resolves.toBe(true);
+        await expect(fetchContactsAvailable("org_active")).resolves.toBe(true);
+        await expect(fetchActiveContactAvailable("org_active")).resolves.toBe(true);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("reports no active contact against an old server without the key", async () => {
+        configurePlatform({
+            fetch: jest.fn(async () =>
+                response(200, { contacts: { available: true } }),
+            ) as never,
+        });
+        await expect(fetchActiveContactAvailable("org_old")).resolves.toBe(false);
+        await expect(fetchContactsAvailable("org_old")).resolves.toBe(true);
+    });
+
+    it("reports no active contact when the capabilities route is missing", async () => {
+        configurePlatform({
+            fetch: jest.fn(async () =>
+                response(404, { code: "not_found", message: "not found" }),
+            ) as never,
+        });
+        await expect(fetchActiveContactAvailable("org_missing")).resolves.toBe(false);
     });
 });

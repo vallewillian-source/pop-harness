@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { useLocalSearchParams, usePathname, useRouter } from "expo-router";
 import { useConversationDetail } from "@console/components/inbox/useConversation";
+import { isPersonalConversation } from "../../../../../src/features/conversation/personalConversation";
 import { DetailsScreen } from "../../../../../src/features/details";
 
 function paramValue(value: string | string[] | undefined): string {
@@ -23,8 +24,7 @@ export default function ConversationDetailsRoute() {
     const conversation = detail.conversation;
     useEffect(() => {
         if (insideInternalLine || conversation === null) return;
-        const owner = conversation.channel_owner_actor_id?.trim() ?? "";
-        if (owner === "") return;
+        if (!isPersonalConversation(conversation)) return;
         router.replace(
             `/orgs/${encodeURIComponent(orgId)}/internal/line/${encodeURIComponent(conversation.id)}/details`,
         );

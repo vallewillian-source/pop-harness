@@ -511,6 +511,60 @@ describe("NewConversationSheet existing conversation", () => {
     });
 });
 
+describe("NewConversationSheet without active contact capability", () => {
+    it("shows only colleagues, skips the target search and opens the internal chat", async () => {
+        const listTargets = jest.fn(async () => ({ sections: [] }));
+        const { client, props } = await renderSheet({
+            activeContactAvailable: false,
+            client: makeClient({ listTargets: listTargets as never }),
+        });
+        await waitFor(() =>
+            expect(screen.getByTestId("active-contact-picker-person-user:leo")).toBeTruthy(),
+        );
+        expect(screen.queryByTestId("active-contact-picker-new-number")).toBeNull();
+        expect(screen.queryByTestId("active-contact-picker-group-org")).toBeNull();
+        expect(screen.queryByTestId("active-contact-picker-group-team")).toBeTruthy();
+        expect(listTargets).not.toHaveBeenCalled();
+        expect(screen.getByTestId("active-contact-primary").props.accessibilityState).toMatchObject({
+            disabled: true,
+        });
+
+        await fireEvent.press(screen.getByTestId("active-contact-picker-person-user:leo"));
+        await waitFor(() =>
+            expect(screen.getByTestId("active-contact-colleague-info")).toBeTruthy(),
+        );
+        await fireEvent.press(screen.getByTestId("active-contact-primary"));
+        await waitFor(() => expect(props.onOpened).toHaveBeenCalledTimes(1));
+        expect(client.openInternal).toHaveBeenCalledWith(ORG_ID, {
+            participant_ids: ["user:leo"],
+        });
+        expect(client.check).not.toHaveBeenCalled();
+        expect(client.open).not.toHaveBeenCalled();
+        expect(props.onOpened).toHaveBeenCalledWith({
+            kind: "internal",
+            conversationId: "conv_internal",
+        });
+    });
+
+    it("ignores an initial contact selection and keeps only colleagues", async () => {
+        const { client } = await renderSheet({
+            activeContactAvailable: false,
+            initialSelection: {
+                kind: "contact",
+                id: "ct_juliana",
+                name: "Juliana Prado",
+                phone: "+5511987654321",
+            },
+        });
+        await waitFor(() =>
+            expect(screen.getByTestId("active-contact-picker-person-user:leo")).toBeTruthy(),
+        );
+        expect(screen.queryByTestId("active-contact-existing-card")).toBeNull();
+        expect(screen.queryByTestId("active-contact-picker-item-contact-ct_juliana")).toBeNull();
+        expect(client.check).not.toHaveBeenCalled();
+    });
+});
+
 describe("NewConversationSheet colleague", () => {
     it("opens the internal chat with a colleague and hides number, line and destination", async () => {
         const { client, props } = await renderSheet();

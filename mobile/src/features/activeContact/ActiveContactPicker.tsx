@@ -26,6 +26,7 @@ export type ActiveContactPickerProps = {
     people: readonly ActiveContactPerson[];
     phoneOption: PhoneQueryOption | null;
     showHint: boolean;
+    colleagueOnly?: boolean;
     onSelectPerson: (person: ActiveContactPerson) => void;
     onSelectItem: (item: ActiveContactListItem) => void;
     onSelectNewNumber: () => void;
@@ -56,9 +57,11 @@ function PickerSkeletonRow({ testID }: { testID: string }) {
 function PickerFooter({
     active,
     count,
+    showLoadMore = true,
 }: {
     active: UseActiveContactResult;
     count: number;
+    showLoadMore?: boolean;
 }) {
     const { translate: t } = useI18n();
     const { tokens } = useTheme();
@@ -83,7 +86,7 @@ function PickerFooter({
             >
                 {resultCountText(t, count)}
             </AppText>
-            {active.hasMore ? (
+            {showLoadMore && active.hasMore ? (
                 <Button
                     testID="active-contact-picker-load-more"
                     variant="secondary"
@@ -126,6 +129,7 @@ export function ActiveContactPicker({
     people,
     phoneOption,
     showHint,
+    colleagueOnly = false,
     onSelectPerson,
     onSelectItem,
     onSelectNewNumber,
@@ -140,12 +144,14 @@ export function ActiveContactPicker({
         backgroundColor: tokens.popSurfaceGlass,
     };
     const peopleMatches = filterPeople(people, active.query);
-    const sections = active.sections;
+    const sections = colleagueOnly ? [] : active.sections;
     const itemCount = sections.reduce((total, section) => total + section.items.length, 0);
-    const hasRows = phoneOption !== null || peopleMatches.length > 0 || itemCount > 0;
+    const hasRows =
+        peopleMatches.length > 0 ||
+        (!colleagueOnly && (phoneOption !== null || itemCount > 0));
 
     let panel;
-    if (active.searchStatus === "loading") {
+    if (!colleagueOnly && active.searchStatus === "loading") {
         panel = (
             <View
                 testID="active-contact-picker"
@@ -175,7 +181,7 @@ export function ActiveContactPicker({
                 </View>
             </View>
         );
-    } else if (active.searchStatus === "error") {
+    } else if (!colleagueOnly && active.searchStatus === "error") {
         panel = (
             <View testID="active-contact-picker" style={panelStyle}>
                 <EmptyState
@@ -202,26 +208,28 @@ export function ActiveContactPicker({
                 <EmptyState
                     testID="active-contact-picker-empty"
                     icon={<IconSearch size={22} />}
-                    title={t("activeContact.emptyTitle")}
-                    description={t("activeContact.emptyBody")}
+                    title={t(colleagueOnly ? "internal.membersEmpty" : "activeContact.emptyTitle")}
+                    description={colleagueOnly ? undefined : t("activeContact.emptyBody")}
                     action={
-                        <Button
-                            testID="active-contact-picker-empty-action"
-                            variant="secondary"
-                            size="sm"
-                            onPress={onSelectNewNumber}
-                        >
-                            {t("activeContact.emptyAction")}
-                        </Button>
+                        colleagueOnly ? undefined : (
+                            <Button
+                                testID="active-contact-picker-empty-action"
+                                variant="secondary"
+                                size="sm"
+                                onPress={onSelectNewNumber}
+                            >
+                                {t("activeContact.emptyAction")}
+                            </Button>
+                        )
                     }
                 />
-                <PickerFooter active={active} count={0} />
+                {colleagueOnly ? null : <PickerFooter active={active} count={0} />}
             </View>
         );
     } else {
         panel = (
             <View testID="active-contact-picker" style={panelStyle}>
-                {phoneOption === null ? null : (
+                {phoneOption === null || colleagueOnly ? null : (
                     <ListRow
                         testID="active-contact-picker-phone-option"
                         title={t("activeContact.usePhone", { phone: phoneOption.display })}
@@ -295,7 +303,7 @@ export function ActiveContactPicker({
                         </View>
                     ),
                 )}
-                {phoneOption === null ? (
+                {phoneOption === null && !colleagueOnly ? (
                     <ListRow
                         testID="active-contact-picker-new-number"
                         title={t("activeContact.useNewNumber")}
@@ -310,10 +318,13 @@ export function ActiveContactPicker({
                 <PickerFooter
                     active={active}
                     count={
-                        peopleMatches.length + itemCount + (phoneOption === null ? 0 : 1)
+                        peopleMatches.length +
+                        itemCount +
+                        (phoneOption === null || colleagueOnly ? 0 : 1)
                     }
+                    showLoadMore={!colleagueOnly}
                 />
-                {active.moreError === null ? null : (
+                {colleagueOnly || active.moreError === null ? null : (
                     <View
                         role="alert"
                         accessibilityLiveRegion="polite"

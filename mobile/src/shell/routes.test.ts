@@ -2,6 +2,9 @@ import {
     activeTabFromPath,
     contactDetailsPath,
     contactsPath,
+    conversationPath,
+    internalConversationPath,
+    internalNewConversationPath,
     isContactDetailPath,
     isConversationPath,
     orgPath,
@@ -20,6 +23,23 @@ describe("shell routes", () => {
         expect(contactsPath("org_1")).toBe("/orgs/org_1/contacts");
         expect(contactDetailsPath("org_1", "ct_1")).toBe("/orgs/org_1/contacts/ct_1");
         expect(contactDetailsPath("a/b", "c/d")).toBe("/orgs/a%2Fb/contacts/c%2Fd");
+    });
+
+    it("builds company, personal and internal conversation paths", () => {
+        expect(conversationPath("org_1", "cv_1", false)).toBe("/orgs/org_1/inbox/cv_1");
+        expect(conversationPath("org_1", "cv_1", true)).toBe(
+            "/orgs/org_1/internal/line/cv_1",
+        );
+        expect(conversationPath("org 1", "cv/1", true)).toBe(
+            "/orgs/org%201/internal/line/cv%2F1",
+        );
+        expect(internalConversationPath("org_1", "cv_1")).toBe(
+            "/orgs/org_1/internal/cv_1",
+        );
+        expect(internalNewConversationPath("org_1")).toBe("/orgs/org_1/internal/new");
+        expect(internalNewConversationPath("org_1", "group")).toBe(
+            "/orgs/org_1/internal/new?type=group",
+        );
     });
 
     it("resolves the active tab from the pathname", () => {

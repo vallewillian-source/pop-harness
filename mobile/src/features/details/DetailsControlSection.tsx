@@ -22,6 +22,7 @@ export type DetailsControlSectionProps = {
     owner: OwnerCardInfo;
     closed: boolean;
     abilities: ConversationAbilities;
+    personal?: boolean;
     actorId: string | null;
     actorName: string;
     memberOwner: MemberLineOwner | null;
@@ -101,6 +102,7 @@ export function DetailsControlSection({
     owner,
     closed,
     abilities,
+    personal = false,
     actorId,
     actorName,
     memberOwner,
@@ -129,10 +131,10 @@ export function DetailsControlSection({
         memberOwner,
         translate: t,
     });
-    const canTransfer = !closed;
+    const canTransfer = !closed && !personal;
     const transferDisabled = busy || !abilities.canTakeover;
     const assignDisabled = busy || !(abilities.canAssignSelf || abilities.canAssignOthers);
-    const showAssign = !closed;
+    const showAssign = !closed && !personal;
     const canClose = !closed && abilities.canClose;
     const canReopen = closed && abilities.canReopen;
     const canCloseSheet = busyAction === null;

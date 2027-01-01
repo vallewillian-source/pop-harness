@@ -3,6 +3,8 @@ import "../../../markdown/testEsm";
 const mockSessionState = { canWrite: true, role: "operator" };
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
+const mockBack = jest.fn();
+const mockCanGoBack = { current: false };
 const mockResetInternalUnread = jest.fn();
 const mockClipboardSetString = jest.fn(async (_value: string) => true);
 let mockEvents: import("@console/api/events").OrgEvent[] = [];
@@ -36,7 +38,12 @@ jest.mock("../../messaging/attachmentUpload", () => ({
     uploadConversationAttachment: jest.fn(),
 }));
 jest.mock("expo-router", () => ({
-    useRouter: () => ({ push: mockPush, replace: mockReplace }),
+    useRouter: () => ({
+        push: mockPush,
+        replace: mockReplace,
+        back: mockBack,
+        canGoBack: () => mockCanGoBack.current,
+    }),
 }));
 jest.mock("../../../session", () => ({
     useSession: () => ({
@@ -182,6 +189,8 @@ beforeEach(() => {
     mockSessionState.canWrite = true;
     mockPush.mockReset();
     mockReplace.mockReset();
+    mockBack.mockReset();
+    mockCanGoBack.current = false;
     mockResetInternalUnread.mockReset();
     mockEvents = [];
     listConversationsMock.mockReset();
@@ -530,6 +539,16 @@ describe("InternalThreadScreen", () => {
         await act(async () => {
             resolveList({ items: [DIRECT], next_cursor: null });
         });
+    });
+
+    it("returns to the origin list when history exists instead of replacing the internal list", async () => {
+        mockCanGoBack.current = true;
+        const view = await build("conv_d");
+        await waitFor(() => expect(screen.getByTestId("internal-thread-screen")).toBeTruthy());
+        await fireEvent.press(screen.getByTestId("internal-thread-back"));
+        expect(mockBack).toHaveBeenCalledTimes(1);
+        expect(mockReplace).not.toHaveBeenCalledWith("/orgs/org_1/internal");
+        await view.unmount();
     });
 
     it("keeps the header with the back arrow on error and denied states", async () => {

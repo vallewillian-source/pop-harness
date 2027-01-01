@@ -26,7 +26,6 @@ import {
     type InboxConversation,
 } from "@console/api/inbox";
 import {
-    conversationAbilities,
     conversationOwner,
     isAiActive,
     messageSide,
@@ -52,6 +51,10 @@ import {
     channelLabelKey,
     conversationDisplayName,
 } from "../../../../../src/features/conversation/header";
+import {
+    conversationAbilitiesFor,
+    isPersonalConversation,
+} from "../../../../../src/features/conversation/personalConversation";
 import { MessageSheet } from "../../../../../src/features/conversation/reply/MessageSheet";
 import { ConversationTimeline } from "../../../../../src/features/conversation/timeline";
 import type { ReplyConversationMessage } from "../../../../../src/features/conversation/timeline/ConversationMessage";
@@ -108,12 +111,13 @@ export default function ConversationScreen() {
     const detail = useConversationDetail(orgId, conversationId);
     const conversation = detail.conversation;
     const lineOwnerId = conversation === null ? null : memberLineOwnerId(conversation);
+    const personalConversation = isPersonalConversation(conversation);
     const isOwnerPersonalLine =
-        lineOwnerId !== null && actorId !== null && sameActor(lineOwnerId, actorId);
+        personalConversation ||
+        (lineOwnerId !== null && actorId !== null && sameActor(lineOwnerId, actorId));
     useEffect(() => {
         if (insideInternalLine || conversation === null) return;
-        const owner = conversation.channel_owner_actor_id?.trim() ?? "";
-        if (owner === "") return;
+        if (!isPersonalConversation(conversation)) return;
         router.replace(
             `/orgs/${encodeURIComponent(orgId)}/internal/line/${encodeURIComponent(conversation.id)}`,
         );
@@ -126,10 +130,11 @@ export default function ConversationScreen() {
         openGeneration,
     } = useOrgEventsContext();
 
-    const abilities = conversationAbilities(
+    const abilities = conversationAbilitiesFor(
         session?.role ?? null,
         canWrite,
         conversation?.agent_id,
+        personalConversation,
     );
     const owner = conversationOwner(
         conversation?.status ?? "open",

@@ -20,6 +20,29 @@ export function contactDetailsPath(orgId: string, contactId: string): string {
     return `${contactsPath(orgId)}/${encodeURIComponent(contactId)}`;
 }
 
+export function conversationPath(
+    orgId: string,
+    conversationId: string,
+    personal: boolean,
+): string {
+    const base = `/orgs/${encodeURIComponent(orgId)}`;
+    return personal
+        ? `${base}/internal/line/${encodeURIComponent(conversationId)}`
+        : `${base}/inbox/${encodeURIComponent(conversationId)}`;
+}
+
+export function internalConversationPath(orgId: string, conversationId: string): string {
+    return `/orgs/${encodeURIComponent(orgId)}/internal/${encodeURIComponent(conversationId)}`;
+}
+
+export function internalNewConversationPath(
+    orgId: string,
+    type?: "direct" | "group",
+): string {
+    const base = `${orgPath(orgId, "internal")}/new`;
+    return type === "group" ? `${base}?type=group` : base;
+}
+
 export function activeTabFromPath(pathname: string): ShellTabId {
     const area = pathname.split("/").filter(Boolean)[2];
     if (area === "internal" || area === "contacts" || area === "bot" || area === "account") {

@@ -20,9 +20,9 @@ import {
     type ActiveContactClient,
 } from "@console/contacts/useActiveContact";
 import { useI18n } from "../../i18n";
-import { IconRefresh } from "../../icons";
+import { IconChevronRight, IconRefresh, IconUsers } from "../../icons";
 import { spacing, useTheme } from "../../theme";
-import { AppText, Button, EmptyState, Sheet } from "../../ui";
+import { AppText, Button, EmptyState, ListRow, Sheet } from "../../ui";
 import { ActiveContactBanner } from "./ActiveContactBanner";
 import {
     AssistantSwitch,
@@ -68,6 +68,8 @@ export type NewConversationSheetProps = {
     pageSize?: number;
     country?: PhoneCountry;
     destination?: ActiveContactDestinationChoice;
+    activeContactAvailable?: boolean;
+    onOpenGroup?: () => void;
 };
 
 export function NewConversationSheet({
@@ -85,11 +87,14 @@ export function NewConversationSheet({
     pageSize,
     country,
     destination,
+    activeContactAvailable = true,
+    onOpenGroup,
 }: NewConversationSheetProps) {
     const { translate: t } = useI18n();
     const { tokens } = useTheme();
+    const colleagueOnly = !activeContactAvailable;
     const active = useActiveContact(orgId, {
-        enabled: visible,
+        enabled: visible && !colleagueOnly,
         client,
         debounceMs,
         pageSize,
@@ -157,11 +162,12 @@ export function NewConversationSheet({
             return;
         }
         if (appliedInitial.current) return;
+        if (colleagueOnly) return;
         appliedInitial.current = true;
         if (initialSelection !== null) {
             void selectTarget(initialSelection);
         }
-    }, [visible, initialSelection, selectTarget]);
+    }, [visible, initialSelection, selectTarget, colleagueOnly]);
 
     useEffect(() => {
         if (!visible) {
@@ -177,8 +183,11 @@ export function NewConversationSheet({
 
     const target = active.target;
     const phoneOption = useMemo(
-        () => phoneQueryOption(active.query, active.phoneCountry),
-        [active.query, active.phoneCountry],
+        () =>
+            colleagueOnly
+                ? null
+                : phoneQueryOption(active.query, active.phoneCountry),
+        [colleagueOnly, active.query, active.phoneCountry],
     );
     const pickerVisible = target === null || layer === "target";
     const channels =
@@ -543,24 +552,42 @@ export function NewConversationSheet({
         );
     } else if (pickerVisible) {
         body = (
-            <FieldGroup
-                testID="active-contact-field-target"
-                label={t("activeContact.fieldTarget")}
-                infoKey="target"
-                openInfo={openInfo}
-                onToggleInfo={toggleInfo}
-            >
-                <ActiveContactPicker
-                    active={active}
-                    people={people}
-                    phoneOption={phoneOption}
-                    showHint={target === null}
-                    onSelectPerson={choosePerson}
-                    onSelectItem={chooseItem}
-                    onSelectNewNumber={chooseNewNumber}
-                    onSelectPhoneOption={choosePhoneOption}
-                />
-            </FieldGroup>
+            <>
+                <FieldGroup
+                    testID="active-contact-field-target"
+                    label={t("activeContact.fieldTarget")}
+                    infoKey="target"
+                    openInfo={openInfo}
+                    onToggleInfo={toggleInfo}
+                >
+                    <ActiveContactPicker
+                        active={active}
+                        people={people}
+                        phoneOption={phoneOption}
+                        showHint={target === null && !colleagueOnly}
+                        colleagueOnly={colleagueOnly}
+                        onSelectPerson={choosePerson}
+                        onSelectItem={chooseItem}
+                        onSelectNewNumber={chooseNewNumber}
+                        onSelectPhoneOption={choosePhoneOption}
+                    />
+                </FieldGroup>
+                {onOpenGroup === undefined ? null : (
+                    <ListRow
+                        testID="active-contact-group"
+                        title={t("internal.newGroup")}
+                        description={t("internal.typeGroup")}
+                        leading={<IconUsers size={18} color={tokens.popTextSecondary} />}
+                        trailing={<IconChevronRight size={16} color={tokens.popTextMuted} />}
+                        onPress={() => {
+                            setOpenInfo(null);
+                            setLayer(null);
+                            onClose();
+                            onOpenGroup();
+                        }}
+                    />
+                )}
+            </>
         );
     } else if (colleague && target !== null && target.kind === "colleague") {
         body = (

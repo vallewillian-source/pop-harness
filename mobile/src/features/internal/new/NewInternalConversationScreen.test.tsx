@@ -1,6 +1,7 @@
 const mockSessionState = { canWrite: true, role: "operator" };
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
+const mockParams: { type?: string } = {};
 
 jest.mock("@console/platform", () =>
     jest.requireActual("../../../platform/testPlatform").createMockPlatformModule(),
@@ -21,6 +22,7 @@ jest.mock("@console/api/structure", () => ({
 }));
 jest.mock("expo-router", () => ({
     useRouter: () => ({ push: mockPush, replace: mockReplace }),
+    useLocalSearchParams: () => mockParams,
 }));
 jest.mock("../../../session", () => ({
     useSession: () => ({
@@ -126,6 +128,7 @@ beforeEach(() => {
     mockSessionState.canWrite = true;
     mockPush.mockReset();
     mockReplace.mockReset();
+    delete mockParams.type;
     listConversationsMock.mockReset();
     listConversationsMock.mockResolvedValue({ items: [], next_cursor: null });
     listMessagesMock.mockReset();
@@ -159,6 +162,15 @@ beforeEach(() => {
 });
 
 describe("NewInternalConversationScreen", () => {
+    it("starts on the group flow when the route requests a new group", async () => {
+        mockParams.type = "group";
+        await build();
+        expect(await screen.findByTestId("internal-new-group-name-input")).toBeTruthy();
+        expect(screen.getByTestId("tab-group").props.accessibilityState).toMatchObject({
+            selected: true,
+        });
+    });
+
     it("hides the search label while keeping the accessible name", async () => {
         await build();
         await screen.findByTestId("internal-new-member-user:leo");
@@ -251,7 +263,7 @@ describe("NewInternalConversationScreen", () => {
             }),
         );
         await waitFor(() =>
-            expect(mockPush).toHaveBeenCalledWith("/orgs/org_1/internal/conv_new"),
+            expect(mockReplace).toHaveBeenCalledWith("/orgs/org_1/internal/conv_new"),
         );
     });
 
@@ -265,7 +277,7 @@ describe("NewInternalConversationScreen", () => {
         await fireEvent.press(screen.getByTestId("internal-new-member-user:leo"));
         await fireEvent.press(screen.getByTestId("internal-new-start"));
         await waitFor(() =>
-            expect(mockPush).toHaveBeenCalledWith("/orgs/org_1/internal/conv_d"),
+            expect(mockReplace).toHaveBeenCalledWith("/orgs/org_1/internal/conv_d"),
         );
         expect(createConversationMock).not.toHaveBeenCalled();
     });
@@ -302,7 +314,7 @@ describe("NewInternalConversationScreen", () => {
             }),
         );
         await waitFor(() =>
-            expect(mockPush).toHaveBeenCalledWith("/orgs/org_1/internal/conv_direct"),
+            expect(mockReplace).toHaveBeenCalledWith("/orgs/org_1/internal/conv_direct"),
         );
     });
 

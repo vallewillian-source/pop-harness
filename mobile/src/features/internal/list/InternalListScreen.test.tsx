@@ -81,6 +81,7 @@ import { ApiError } from "@console/api/client";
 import { request } from "@console/api/client";
 import { listConversations, type InboxConversation } from "@console/api/inbox";
 import {
+    createInternalConversation,
     listInternalConversations,
     listInternalMessages,
     listOrganizationMembers,
@@ -89,6 +90,7 @@ import { listStructure } from "@console/api/structure";
 import { I18nProvider, setLocale } from "../../../i18n";
 import { flatCatalogs } from "../../../i18n/catalog";
 import { ThemeProvider } from "../../../theme";
+import { resetContactsCapabilityCache } from "../../contacts/contactsCapability";
 import { InternalInboxProvider } from "../InternalInboxProvider";
 import { InternalListScreen } from "./InternalListScreen";
 import { conversation, NOW, personalConversation } from "./testFixtures";
@@ -98,6 +100,7 @@ const listMessagesMock = listInternalMessages as jest.Mock;
 const membersMock = listOrganizationMembers as jest.Mock;
 const structureMock = listStructure as jest.Mock;
 const personalListMock = listConversations as jest.Mock;
+const createConversationMock = createInternalConversation as jest.Mock;
 const requestMock = request as jest.Mock;
 
 const DIRECT = conversation({
@@ -155,6 +158,7 @@ function personalPage(items: InboxConversation[]) {
 
 beforeEach(() => {
     setLocale("en-US");
+    mockSessionState.canWrite = true;
     mockPush.mockReset();
     mockReplace.mockReset();
     listConversationsMock.mockReset();
@@ -172,6 +176,8 @@ beforeEach(() => {
     });
     listMessagesMock.mockReset();
     listMessagesMock.mockResolvedValue({ items: [], next_cursor: null });
+    createConversationMock.mockReset();
+    resetContactsCapabilityCache();
     membersMock.mockReset();
     membersMock.mockResolvedValue([
         {
@@ -368,6 +374,14 @@ describe("InternalListScreen", () => {
                 "Customer message",
             );
             expect(screen.getByTestId("internal-conversation-conv_d")).toBeTruthy();
+            expect(
+                within(screen.getByTestId("conversation-row-p_null")).getByText(
+                    catalog["activeContact.personalTag"],
+                ),
+            ).toBeTruthy();
+            expect(screen.getByTestId("conversation-personal-p_null")).toBeTruthy();
+            expect(screen.getByTestId("conversation-personal-p_set")).toBeTruthy();
+            expect(screen.queryByTestId("conversation-personal-conv_d")).toBeNull();
             await fireEvent.press(screen.getByTestId("conversation-row-p_null"));
             expect(mockPush).toHaveBeenCalledWith("/orgs/org_1/internal/line/p_null");
             expect(personalListMock).toHaveBeenCalledWith("org_1", {
@@ -378,6 +392,123 @@ describe("InternalListScreen", () => {
             });
         },
     );
+
+    it("hides the new conversation action from readers", async () => {
+        mockSessionState.canWrite = false;
+        await build();
+        await waitFor(() => expect(screen.getByTestId("internal-conversation-conv_d")).toBeTruthy());
+        expect(screen.queryByTestId("internal-new-conversation")).toBeNull();
+    });
+
+    it("opens the new conversation sheet from the internal list and keeps group creation reachable", async () => {
+        requestMock.mockImplementation(async (path: string) => {
+            if (path.includes("/org_cap/capabilities")) {
+                return {
+                    contacts: { available: true },
+                    active_contact: { available: true },
+                };
+            }
+            if (path.includes("/org_cap/members")) {
+                return {
+                    items: [
+                        {
+                            department_id: "dep_1",
+                            actor_ids: ["user:lia"],
+                            actors: [{ actor_id: "user:lia", display_name: "Lia Prado" }],
+                        },
+                    ],
+                    next_cursor: null,
+                };
+            }
+            if (path.includes("/org_cap/active-contact/targets")) {
+                return {
+                    sections: [
+                        {
+                            source: "org",
+                            label: "Company contacts",
+                            items: [
+                                {
+                                    target: { kind: "contact", id: "ct_target" },
+                                    name: "Target Person",
+                                    phone: "5511900000099",
+                                    avatar_url: null,
+                                    origins: [{ kind: "whatsapp", label: "WhatsApp" }],
+                                },
+                            ],
+                            next_cursor: null,
+                        },
+                    ],
+                };
+            }
+            if (path.includes("/org_cap/departments")) return { items: [] };
+            return { items: [], next_cursor: null };
+        });
+        await build("org_cap");
+        await waitFor(() => expect(screen.getByTestId("internal-new-conversation")).toBeTruthy());
+        await fireEvent.press(screen.getByTestId("internal-new-conversation"));
+        expect(await screen.findByTestId("active-contact-sheet")).toBeTruthy();
+        expect(
+            await screen.findByTestId("active-contact-picker-item-contact-ct_target"),
+        ).toBeTruthy();
+        expect(screen.getByTestId("active-contact-group")).toBeTruthy();
+        await fireEvent.press(screen.getByTestId("active-contact-group"));
+        expect(mockPush).toHaveBeenCalledWith("/orgs/org_cap/internal/new?type=group");
+    });
+
+    it("shows only colleagues in the new conversation sheet when the server lacks the capability", async () => {
+        requestMock.mockImplementation(async (path: string) => {
+            if (path.includes("/org_leaf/capabilities")) {
+                return {
+                    contacts: { available: true },
+                    active_contact: { available: false },
+                };
+            }
+            if (path.includes("/org_leaf/members")) {
+                return {
+                    items: [
+                        {
+                            department_id: "dep_1",
+                            actor_ids: ["user:lia"],
+                            actors: [{ actor_id: "user:lia", display_name: "Lia Prado" }],
+                        },
+                    ],
+                    next_cursor: null,
+                };
+            }
+            if (path.includes("/org_leaf/departments")) return { items: [] };
+            return { items: [], next_cursor: null };
+        });
+        createConversationMock.mockResolvedValue(
+            conversation({
+                id: "conv_internal",
+                participants: [
+                    { actor_id: "user:me", role: "creator", added_at: NOW },
+                    { actor_id: "user:lia", role: "member", added_at: NOW },
+                ],
+            }),
+        );
+        await build("org_leaf");
+        await fireEvent.press(await screen.findByTestId("internal-new-conversation"));
+        await screen.findByTestId("active-contact-sheet");
+        expect(
+            await screen.findByTestId("active-contact-picker-person-user:lia"),
+        ).toBeTruthy();
+        expect(screen.queryByTestId("active-contact-picker-new-number")).toBeNull();
+        expect(screen.queryByTestId("active-contact-picker-group-org")).toBeNull();
+        await fireEvent.press(screen.getByTestId("active-contact-picker-person-user:lia"));
+        await fireEvent.press(screen.getByTestId("active-contact-primary"));
+        await waitFor(() =>
+            expect(mockPush).toHaveBeenCalledWith("/orgs/org_leaf/internal/conv_internal"),
+        );
+        expect(createConversationMock).toHaveBeenCalledWith("org_leaf", {
+            participant_ids: ["user:lia"],
+        });
+        expect(
+            requestMock.mock.calls.some(([path]) =>
+                String(path).includes("/active-contact/targets"),
+            ),
+        ).toBe(false);
+    });
 
     it("resolves the owner from the people list when it is not in the session or team names", async () => {
         requestMock.mockImplementation(async (path: string) => {

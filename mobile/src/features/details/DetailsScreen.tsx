@@ -12,10 +12,13 @@ import {
 } from "@console/api/conversation";
 import type { InboxConversation } from "@console/api/inbox";
 import {
-    conversationAbilities,
     conversationActionErrorKey,
     conversationOwner,
 } from "@console/components/inbox/conversationData";
+import {
+    conversationAbilitiesFor,
+    isPersonalConversation,
+} from "../conversation/personalConversation";
 import {
     useConversationDetail,
     useConversationMessages,
@@ -59,10 +62,12 @@ export function DetailsScreen({ orgId, conversationId, onBack }: DetailsScreenPr
     const conversation = detail.conversation;
     const messageState = useConversationMessages(orgId, conversationId);
     const { events, lastEventId, openGeneration } = useOrgEventsContext();
-    const abilities = conversationAbilities(
+    const personal = isPersonalConversation(conversation);
+    const abilities = conversationAbilitiesFor(
         session?.role ?? null,
         canWrite,
         conversation?.agent_id,
+        personal,
     );
     const owner = conversationOwner(
         conversation?.status ?? "open",
@@ -318,6 +323,7 @@ export function DetailsScreen({ orgId, conversationId, onBack }: DetailsScreenPr
                 owner={ownerInfo}
                 closed={closed}
                 abilities={abilities}
+                personal={personal}
                 actorId={actorId}
                 actorName={actorName}
                 memberOwner={memberOwner}

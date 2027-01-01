@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { View } from "react-native";
+import { useLocalSearchParams } from "expo-router";
 import { actorLabel } from "@console/components/internal/internalData";
 import { useI18n } from "../../../i18n";
 import { IconSearch } from "../../../icons";
@@ -61,7 +62,11 @@ function MemberOption({
 export function NewInternalConversationScreen() {
     const { translate } = useI18n();
     const inbox = useInternalInbox();
-    const [type, setType] = useState<NewConversationType>("direct");
+    const params = useLocalSearchParams<{ type?: string | string[] }>();
+    const requestedType = Array.isArray(params.type) ? params.type[0] : params.type;
+    const [type, setType] = useState<NewConversationType>(
+        requestedType === "group" ? "group" : "direct",
+    );
     const [name, setName] = useState("");
     const [search, setSearch] = useState("");
     const [selected, setSelected] = useState<string[]>([]);

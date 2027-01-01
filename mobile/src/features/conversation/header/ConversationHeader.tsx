@@ -7,6 +7,8 @@ import { useI18n } from "../../../i18n";
 import { IconArrowLeft, IconInfo } from "../../../icons";
 import { radii, sizes, spacing, useTheme } from "../../../theme";
 import { AppText, Avatar, IconButton, Surface } from "../../../ui";
+import { PersonalTag } from "../PersonalTag";
+import { isPersonalConversation } from "../personalConversation";
 import {
     conversationDisplayName,
     ownerStatusKey,
@@ -82,6 +84,7 @@ export function ConversationHeader({
         version: avatarVersion,
     });
     const name = conversationDisplayName(conversation);
+    const personal = isPersonalConversation(conversation);
     const statusLabel = translate(ownerStatusKey(owner));
     const detailsLabel = translate("conversation.rightTabDetails");
 
@@ -99,12 +102,17 @@ export function ConversationHeader({
                     gap: spacing.md,
                 }}
             >
-                <Avatar
-                    testID="conversation-header-avatar"
-                    name={name === "" ? "?" : name}
-                    imageSource={avatarUrl === null ? null : { uri: avatarUrl }}
-                    size={36}
-                />
+                <View style={{ alignItems: "center", gap: 2 }}>
+                    <Avatar
+                        testID="conversation-header-avatar"
+                        name={name === "" ? "?" : name}
+                        imageSource={avatarUrl === null ? null : { uri: avatarUrl }}
+                        size={36}
+                    />
+                    {personal ? (
+                        <PersonalTag testID="conversation-personal-tag" compact />
+                    ) : null}
+                </View>
                 <View style={{ flex: 1, minWidth: 0, gap: spacing.micro }}>
                     <AppText
                         testID="conversation-header-name"
