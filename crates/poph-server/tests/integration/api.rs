@@ -1836,6 +1836,7 @@ async fn all_openapi_writes_require_audit_coverage() {
         ("patch", "/admin/v1/orgs/{org_id}/products/{product_id}"),
         ("delete", "/admin/v1/orgs/{org_id}/products/{product_id}"),
         ("post", "/admin/v1/orgs/{org_id}/contacts/{contact_id}/conversations"),
+        ("post", "/admin/v1/orgs/{org_id}/active-contact"),
         ("post", "/admin/v1/orgs/{org_id}/agents/{agent_id}/files"),
         ("post", "/admin/v1/orgs/{org_id}/categories"),
         ("patch", "/admin/v1/orgs/{org_id}/categories/{category_id}"),
@@ -2052,6 +2053,10 @@ async fn all_openapi_writes_require_audit_coverage() {
         (
             "post".to_owned(),
             "/admin/v1/orgs/{org_id}/contacts/{contact_id}/refresh".to_owned(),
+        ),
+        (
+            "post".to_owned(),
+            "/admin/v1/orgs/{org_id}/active-contact/check".to_owned(),
         ),
         (
             "post".to_owned(),
