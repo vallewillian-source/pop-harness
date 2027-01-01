@@ -340,7 +340,7 @@ jobs:
           cat "$out/SHA256SUMS"
       - name: Upload the tested image for publishing
         if: needs.resolve.outputs.publish == 'true' && github.repository == 'vallewillian-source/pop-harness'
-        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: server-image-${{ matrix.arch }}
           path: ${{ runner.temp }}/publish-${{ matrix.arch }}
@@ -479,7 +479,7 @@ jobs:
           PY
           cat "$metadata_dir/pop-harness-server-image-${VERSION}.json"
       - name: Upload the image metadata
-        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: server-image-metadata
           path: ${{ runner.temp }}/image-metadata
@@ -576,7 +576,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           printf 'PROMOTED %s:%s digest %s stable true\n' "$IMAGE_REPOSITORY" "$EXPECTED_VERSION" "$digest"
       - name: Upload the image metadata
-        uses: actions/upload-artifact@65c4c4a1ddee5b72f698fdd19549f0f0fb45cf08
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: server-image-metadata
           path: ${{ runner.temp }}/image-metadata

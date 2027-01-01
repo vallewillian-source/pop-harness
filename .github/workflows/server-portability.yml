@@ -132,7 +132,7 @@ jobs:
           process.stdout.write(`${sizes.join("\n")}\n`);
           NODE
       - name: Upload server binaries
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: poph-${{ matrix.target }}
           path: artifact

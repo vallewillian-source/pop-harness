@@ -96,7 +96,7 @@ jobs:
           node scripts/server-smoke.mjs --poph "$FOLDER/poph" --extractor-check --skip-model --out server-smoke-results
           cat server-smoke-results/results.json
       - name: Upload the server package
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pop-harness-server-${{ matrix.arch }}
           path: ${{ steps.pkg.outputs.folder }}.tar.gz
@@ -236,7 +236,7 @@ jobs:
           done
           (cd signing && sha256sum -c SHA256SUMS)
       - name: Upload the signatures
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: pop-harness-server-signatures
           path: |
