@@ -17,7 +17,9 @@ import { darkTokens, ThemeProvider } from "../../../theme";
 import { ConversationHeader } from "./ConversationHeader";
 import { ownerStatusKey } from "./conversationLabels";
 
-function conversation(overrides: Partial<InboxConversation> = {}): InboxConversation {
+function conversation(
+    overrides: Partial<InboxConversation> & { personal?: boolean } = {},
+): InboxConversation & { personal?: boolean } {
     return {
         id: "conv_1",
         org_id: "org_1",
@@ -273,5 +275,34 @@ describe("ConversationHeader", () => {
             "Detalhes",
         );
         expect(screen.queryByText("Detalhes")).toBeNull();
+    });
+
+    it("shows the Personal tag on the avatar for personal conversations only", async () => {
+        const company = await wrap(
+            <ConversationHeader
+                orgId="org_1"
+                conversation={conversation()}
+                channelLabel="WhatsApp"
+                owner="human"
+                onBack={jest.fn()}
+                onOpenDetails={jest.fn()}
+            />,
+        );
+        expect(screen.queryByTestId("conversation-personal-tag")).toBeNull();
+        await company.unmount();
+
+        await wrap(
+            <ConversationHeader
+                orgId="org_1"
+                conversation={conversation({ personal: true })}
+                channelLabel="WhatsApp"
+                owner="human"
+                onBack={jest.fn()}
+                onOpenDetails={jest.fn()}
+            />,
+        );
+        const tag = screen.getByTestId("conversation-personal-tag");
+        expect(tag.props.accessibilityLabel).toBe(translate("activeContact.personalTagAria"));
+        expect(screen.getByText(translate("activeContact.personalTag"))).toBeTruthy();
     });
 });

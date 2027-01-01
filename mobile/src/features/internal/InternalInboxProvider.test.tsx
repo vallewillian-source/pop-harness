@@ -696,7 +696,7 @@ describe("InternalInboxProvider", () => {
         await act(async () => {
             current!.startConversation({ type: "direct", participantIds: ["user:leo"] });
         });
-        expect(mockPush).toHaveBeenCalledWith("/orgs/org_1/internal/conv_d");
+        expect(mockReplace).toHaveBeenCalledWith("/orgs/org_1/internal/conv_d");
         expect(createConversationMock).not.toHaveBeenCalled();
 
         listConversationsMock.mockResolvedValue({

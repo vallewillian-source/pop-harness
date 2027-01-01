@@ -3,35 +3,59 @@ import { request } from "@console/api/client";
 
 type CapabilitiesResponse = {
     contacts?: { available?: unknown } | null;
+    active_contact?: { available?: unknown } | null;
 };
 
-const cache = new Map<string, boolean>();
-const inflight = new Map<string, Promise<boolean>>();
+type CapabilitiesSnapshot = {
+    contacts: boolean;
+    activeContact: boolean;
+};
+
+const cache = new Map<string, CapabilitiesSnapshot>();
+const inflight = new Map<string, Promise<CapabilitiesSnapshot>>();
+
+function availableFlag(capability: unknown): boolean {
+    if (typeof capability !== "object" || capability === null) return false;
+    return (capability as { available?: unknown }).available === true;
+}
 
 export function parseContactsAvailable(body: unknown): boolean {
     if (typeof body !== "object" || body === null) return false;
-    const contacts = (body as CapabilitiesResponse).contacts;
-    if (typeof contacts !== "object" || contacts === null) return false;
-    return contacts.available === true;
+    return availableFlag((body as CapabilitiesResponse).contacts);
 }
 
-export async function fetchContactsAvailable(orgId: string): Promise<boolean> {
-    if (orgId.trim() === "") return false;
+export function parseActiveContactAvailable(body: unknown): boolean {
+    if (typeof body !== "object" || body === null) return false;
+    return availableFlag((body as CapabilitiesResponse).active_contact);
+}
+
+function parseCapabilities(body: unknown): CapabilitiesSnapshot {
+    return {
+        contacts: parseContactsAvailable(body),
+        activeContact: parseActiveContactAvailable(body),
+    };
+}
+
+function loadCapabilities(orgId: string): Promise<CapabilitiesSnapshot> {
+    if (orgId.trim() === "") {
+        return Promise.resolve({ contacts: false, activeContact: false });
+    }
     const cached = cache.get(orgId);
-    if (cached !== undefined) return cached;
+    if (cached !== undefined) return Promise.resolve(cached);
     const pending = inflight.get(orgId);
     if (pending !== undefined) return pending;
     const task = request<CapabilitiesResponse>(
         `/admin/v1/orgs/${encodeURIComponent(orgId)}/capabilities`,
     )
         .then((body) => {
-            const available = parseContactsAvailable(body);
-            cache.set(orgId, available);
-            return available;
+            const snapshot = parseCapabilities(body);
+            cache.set(orgId, snapshot);
+            return snapshot;
         })
         .catch(() => {
-            cache.set(orgId, false);
-            return false;
+            const snapshot: CapabilitiesSnapshot = { contacts: false, activeContact: false };
+            cache.set(orgId, snapshot);
+            return snapshot;
         })
         .finally(() => {
             if (inflight.get(orgId) === task) inflight.delete(orgId);
@@ -40,33 +64,55 @@ export async function fetchContactsAvailable(orgId: string): Promise<boolean> {
     return task;
 }
 
+export async function fetchContactsAvailable(orgId: string): Promise<boolean> {
+    return (await loadCapabilities(orgId)).contacts;
+}
+
+export async function fetchActiveContactAvailable(orgId: string): Promise<boolean> {
+    return (await loadCapabilities(orgId)).activeContact;
+}
+
 export function resetContactsCapabilityCache(): void {
     cache.clear();
     inflight.clear();
 }
 
-export function useContactsCapability(orgId: string): boolean {
-    const [available, setAvailable] = useState(() =>
-        orgId === "" ? false : (cache.get(orgId) ?? false),
-    );
+function useCapability(
+    orgId: string,
+    enabled: boolean,
+    pick: (snapshot: CapabilitiesSnapshot) => boolean,
+): boolean {
+    const [available, setAvailable] = useState(() => {
+        if (!enabled || orgId === "") return false;
+        const cached = cache.get(orgId);
+        return cached === undefined ? false : pick(cached);
+    });
     useEffect(() => {
-        if (orgId === "") {
+        if (!enabled || orgId === "") {
             setAvailable(false);
             return;
         }
         const cached = cache.get(orgId);
         if (cached !== undefined) {
-            setAvailable(cached);
+            setAvailable(pick(cached));
             return;
         }
         let alive = true;
         setAvailable(false);
-        void fetchContactsAvailable(orgId).then((value) => {
-            if (alive) setAvailable(value);
+        void loadCapabilities(orgId).then((snapshot) => {
+            if (alive) setAvailable(pick(snapshot));
         });
         return () => {
             alive = false;
         };
-    }, [orgId]);
+    }, [orgId, enabled]);
     return available;
+}
+
+export function useContactsCapability(orgId: string): boolean {
+    return useCapability(orgId, true, (snapshot) => snapshot.contacts);
+}
+
+export function useActiveContactCapability(orgId: string, enabled = true): boolean {
+    return useCapability(orgId, enabled, (snapshot) => snapshot.activeContact);
 }

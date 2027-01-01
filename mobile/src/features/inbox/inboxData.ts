@@ -427,11 +427,12 @@ export function refreshInboxDepartments(orgId: string): void {
     void loadDepartments(orgId, entry);
 }
 
-export function useInboxDepartments(orgId: string): Department[] {
-    const [departments, setDepartments] = useState<Department[]>(
-        () => departmentsByOrg.get(orgId)?.value ?? [],
+export function useInboxDepartments(orgId: string, enabled = true): Department[] {
+    const [departments, setDepartments] = useState<Department[]>(() =>
+        enabled ? (departmentsByOrg.get(orgId)?.value ?? []) : [],
     );
     useEffect(() => {
+        if (!enabled) return;
         const existing = departmentsByOrg.get(orgId);
         const entry = existing ?? newEntry<Department[]>();
         if (existing === undefined) departmentsByOrg.set(orgId, entry);
@@ -447,7 +448,7 @@ export function useInboxDepartments(orgId: string): Department[] {
             unsubscribe();
             if (entry.listeners.size === 0) departmentsByOrg.delete(orgId);
         };
-    }, [orgId]);
+    }, [orgId, enabled]);
     return departments;
 }
 

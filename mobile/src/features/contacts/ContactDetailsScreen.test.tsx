@@ -26,6 +26,11 @@ jest.mock("expo-router", () => ({
     useLocalSearchParams: () => mockParams,
 }));
 
+const mockSessionState = { canWrite: true };
+jest.mock("../../session", () => ({
+    useSession: () => ({ canWrite: mockSessionState.canWrite }),
+}));
+
 import "../../ui/testMocks";
 import { render, fireEvent, screen, waitFor } from "@testing-library/react-native";
 import { Linking } from "react-native";
@@ -41,6 +46,7 @@ import { renderWithTheme } from "../../ui/testUtils";
 import { ThemeProvider } from "../../theme";
 import { ContactDetailsScreen } from "./ContactDetailsScreen";
 import ContactDetailsRoute from "../../../app/orgs/[orgId]/contacts/[contactId]";
+import { resetContactsCapabilityCache } from "./contactsCapability";
 
 jest.mock(
     "vitest",
@@ -76,8 +82,11 @@ jest.mock(
 
 const ORG = "org_screen";
 const CONTACT_ID = "ct_1";
-const CHANNELS_PATH = `/admin/v1/orgs/${ORG}/contacts/${CONTACT_ID}/channels`;
-const CONVERSATIONS_PATH = `/admin/v1/orgs/${ORG}/contacts/${CONTACT_ID}/conversations`;
+const CAPABILITIES_PATH = `/admin/v1/orgs/${ORG}/capabilities`;
+const MEMBERS_PATH = `/admin/v1/orgs/${ORG}/members`;
+const ACTIVE_CONTACT_PATH = `/admin/v1/orgs/${ORG}/active-contact`;
+const ACTIVE_CONTACT_CHECK_PATH = `${ACTIVE_CONTACT_PATH}/check`;
+const INTERNAL_CONVERSATIONS_PATH = `/admin/v1/orgs/${ORG}/internal-conversations`;
 const NOW = new Date(2026, 10, 24, 15, 30, 0).getTime();
 const FIRST = new Date(2025, 0, 10, 9, 0, 0).getTime();
 const LAST = new Date(2026, 10, 20, 18, 15, 0).getTime();
@@ -152,38 +161,99 @@ function installServer() {
         .install();
 }
 
-function conversationChannel(overrides: Record<string, unknown> = {}) {
+const MEMBERS_PAGE = {
+    items: [
+        {
+            department_id: "dep_1",
+            actor_ids: ["user:lia"],
+            actors: [{ actor_id: "user:lia", display_name: "Lia Prado" }],
+        },
+    ],
+    next_cursor: null,
+};
+
+function activeContactPreview() {
     return {
-        integration_id: "int_shop",
-        label: "Fictional Shop",
-        kind: "whatsapp",
-        personal: false,
-        status: "active",
-        connection_state: "connected",
-        available: true,
-        open_conversation_id: null,
-        reason: null,
-        ...overrides,
+        contact: { name: "Alice Novak", phone: "5511900000001", avatar_url: null },
+        channels: [
+            {
+                integration_id: "int_personal",
+                label: "My WhatsApp",
+                personal_line: true,
+                selected: true,
+            },
+        ],
+        existing: null,
+        assistant: null,
+        suggested: "create",
     };
 }
 
 function installConversationServer(options: {
-    channels?: Array<ReturnType<typeof conversationChannel>>;
+    activeContact?: boolean;
     conversationId?: string;
+    personal?: boolean;
+    check?: () => Record<string, unknown>;
+    openStatus?: number;
 } = {}) {
-    const channels = options.channels ?? [conversationChannel()];
+    const activeContact = options.activeContact ?? true;
     const conversationId = options.conversationId ?? "cv_new";
-    return new FakeServer()
-        .respond("GET", CHANNELS_PATH, () => ({ status: 200, body: { items: channels } }))
+    const personal = options.personal ?? true;
+    const server = new FakeServer()
+        .respond("GET", CAPABILITIES_PATH, () => ({
+            status: 200,
+            body: {
+                contacts: { available: true },
+                active_contact: { available: activeContact },
+            },
+        }))
+        .respond("GET", MEMBERS_PATH, () => ({ status: 200, body: MEMBERS_PAGE }))
+        .respond("GET", `/admin/v1/orgs/${ORG}/departments`, () => ({
+            status: 200,
+            body: { items: [] },
+        }))
         .respond("GET", `/admin/v1/orgs/${ORG}/contacts/${CONTACT_ID}`, () => ({
             status: 200,
             body: serverState.detail,
         }))
-        .respond("POST", CONVERSATIONS_PATH, () => ({
-            status: 201,
-            body: { conversation_id: conversationId, message_id: "msg_new" },
+        .respond("POST", ACTIVE_CONTACT_CHECK_PATH, () => ({
+            status: 200,
+            body: options.check?.() ?? activeContactPreview(),
         }))
-        .install();
+        .respond("POST", ACTIVE_CONTACT_PATH, () => ({
+            status: options.openStatus ?? 201,
+            body: {
+                conversation_id: conversationId,
+                outcome: "created",
+                personal,
+            },
+        }))
+        .respond("POST", INTERNAL_CONVERSATIONS_PATH, () => ({
+            status: 200,
+            body: {
+                id: "cv_internal",
+                org_id: ORG,
+                channel: "internal",
+                title: null,
+                type: "direct",
+                created_by: "user:actor_1",
+                participants: [
+                    { actor_id: "user:actor_1", role: "creator", added_at: NOW },
+                    { actor_id: "user:lia", role: "member", added_at: NOW },
+                ],
+                created_at: NOW,
+                updated_at: NOW,
+                last_message_at: null,
+            },
+        }));
+    server.install();
+    return server;
+}
+
+function openCalls(server: FakeServer) {
+    return server.calls.filter(
+        (call) => call.method === "POST" && call.url.endsWith(ACTIVE_CONTACT_PATH),
+    );
 }
 
 function defaultFetch(input: string | URL | Request, init?: RequestInit) {
@@ -206,6 +276,8 @@ beforeEach(() => {
     mockParams.contactId = CONTACT_ID;
     mockAvatar.mockReset();
     mockAvatar.mockReturnValue(null);
+    mockSessionState.canWrite = true;
+    resetContactsCapabilityCache();
     serverState.detail = makeDetail();
     serverState.fail = false;
     configurePlatform({ fetch: defaultFetch as never });
@@ -376,13 +448,13 @@ describe("ContactDetailsScreen", () => {
             { wrapper: ThemeProvider },
         );
         await fireEvent.press(await screen.findByTestId("contact-new-conversation"));
-        await screen.findByTestId("start-conversation-channel-int_shop");
+        await screen.findByTestId("active-contact-sheet");
         await view.rerender(
             <ContactDetailsScreen orgId={ORG} contactId="" onBack={jest.fn()} />,
         );
         expect(await screen.findByTestId("contact-details-error")).toBeTruthy();
         expect(screen.queryByText("Alice Novak")).toBeNull();
-        expect(screen.queryByTestId("contact-start-conversation")).toBeNull();
+        expect(screen.queryByTestId("active-contact-sheet")).toBeNull();
     });
 
     it("shows a skeleton while loading and an error with retry", async () => {
@@ -436,75 +508,112 @@ describe("ContactDetailsScreen", () => {
         expect(mockReplace).toHaveBeenCalledWith(`/orgs/${ORG}/contacts`);
     });
 
-    it("opens the new conversation sheet from the details button without sending anything", async () => {
+    it("opens the new conversation sheet with the contact already selected and sends nothing", async () => {
         const server = installConversationServer();
         await renderWithTheme(
             <ContactDetailsScreen orgId={ORG} contactId={CONTACT_ID} onBack={jest.fn()} />,
         );
         await waitFor(() => expect(screen.getByTestId("contact-new-conversation")).toBeTruthy());
-        expect(screen.queryByTestId("contact-start-conversation")).toBeNull();
-        expect(server.callsFor("POST", "")).toHaveLength(0);
+        expect(screen.queryByTestId("active-contact-sheet")).toBeNull();
+        expect(server.callsFor("POST", ACTIVE_CONTACT_PATH)).toHaveLength(0);
 
         await fireEvent.press(screen.getByTestId("contact-new-conversation"));
-        expect(await screen.findByTestId("contact-start-conversation")).toBeTruthy();
-        expect(await screen.findByTestId("start-conversation-channel-int_shop")).toBeTruthy();
-        expect(server.callsFor("POST", "")).toHaveLength(0);
+        expect(await screen.findByTestId("active-contact-sheet")).toBeTruthy();
+        await waitFor(() =>
+            expect(server.callsFor("POST", ACTIVE_CONTACT_CHECK_PATH)).toHaveLength(1),
+        );
+        expect(server.callsFor("POST", ACTIVE_CONTACT_CHECK_PATH)[0]?.body).toEqual({
+            target: { kind: "contact", id: CONTACT_ID },
+            integration_id: null,
+            destination: { kind: "personal" },
+        });
+        expect(openCalls(server)).toHaveLength(0);
+        expect(await screen.findByTestId("active-contact-primary")).toBeTruthy();
     });
 
-    it("opens the conversation after sending and leaves the sheet closed when Back returns to the details", async () => {
-        installConversationServer({ conversationId: "cv_new" });
+    it("opens the personal conversation with replace so back returns to the contacts list", async () => {
+        const server = installConversationServer({
+            conversationId: "cv_personal",
+            personal: true,
+        });
         const view = await renderWithTheme(
             <ContactDetailsScreen orgId={ORG} contactId={CONTACT_ID} onBack={jest.fn()} />,
         );
         await waitFor(() => expect(screen.getByTestId("contact-new-conversation")).toBeTruthy());
         await fireEvent.press(screen.getByTestId("contact-new-conversation"));
-        await screen.findByTestId("start-conversation-channel-int_shop");
-        await fireEvent.changeText(
-            screen.getByTestId("start-conversation-text-input"),
-            "Hello there",
+        await screen.findByTestId("active-contact-sheet");
+        await waitFor(() =>
+            expect(screen.getByTestId("active-contact-primary").props.accessibilityState).toMatchObject({
+                disabled: false,
+            }),
         );
-        await fireEvent.press(screen.getByTestId("start-conversation-send"));
+        await fireEvent.press(screen.getByTestId("active-contact-primary"));
 
         await waitFor(() =>
-            expect(mockPush).toHaveBeenCalledWith(`/orgs/${ORG}/inbox/cv_new`),
+            expect(mockReplace).toHaveBeenCalledWith(
+                `/orgs/${ORG}/internal/line/cv_personal`,
+            ),
         );
-        await waitFor(() => expect(screen.queryByTestId("contact-start-conversation")).toBeNull());
+        expect(openCalls(server)).toHaveLength(1);
+        await waitFor(() => expect(screen.queryByTestId("active-contact-sheet")).toBeNull());
         expect(screen.getByTestId("contact-detail-name")).toBeTruthy();
         await view.unmount();
-
-        installConversationServer();
-        await renderWithTheme(
-            <ContactDetailsScreen orgId={ORG} contactId={CONTACT_ID} onBack={jest.fn()} />,
-        );
-        await waitFor(() => expect(screen.getByTestId("contact-detail-name")).toBeTruthy());
-        expect(screen.queryByTestId("contact-start-conversation")).toBeNull();
     });
 
-    it("uses the personal line route for a personal channel of the owner", async () => {
-        installConversationServer({
-            channels: [
-                conversationChannel({
-                    personal: true,
-                    label: "My WhatsApp",
-                }),
-            ],
-            conversationId: "cv_personal",
-        });
+    it("keeps the company conversation route when the opened conversation is not personal", async () => {
+        installConversationServer({ conversationId: "cv_company", personal: false });
         await renderWithTheme(
             <ContactDetailsScreen orgId={ORG} contactId={CONTACT_ID} onBack={jest.fn()} />,
         );
         await waitFor(() => expect(screen.getByTestId("contact-new-conversation")).toBeTruthy());
         await fireEvent.press(screen.getByTestId("contact-new-conversation"));
-        await screen.findByTestId("start-conversation-channel-int_shop");
-        await fireEvent.changeText(
-            screen.getByTestId("start-conversation-text-input"),
-            "Hello personal line",
-        );
-        await fireEvent.press(screen.getByTestId("start-conversation-send"));
+        await screen.findByTestId("active-contact-sheet");
         await waitFor(() =>
-            expect(mockPush).toHaveBeenCalledWith(`/orgs/${ORG}/internal/line/cv_personal`),
+            expect(screen.getByTestId("active-contact-primary").props.accessibilityState).toMatchObject({
+                disabled: false,
+            }),
         );
-        await waitFor(() => expect(screen.queryByTestId("contact-start-conversation")).toBeNull());
+        await fireEvent.press(screen.getByTestId("active-contact-primary"));
+        await waitFor(() =>
+            expect(mockReplace).toHaveBeenCalledWith(`/orgs/${ORG}/inbox/cv_company`),
+        );
+    });
+
+    it("shows only colleagues when the server has no active contact capability", async () => {
+        const server = installConversationServer({ activeContact: false });
+        await renderWithTheme(
+            <ContactDetailsScreen orgId={ORG} contactId={CONTACT_ID} onBack={jest.fn()} />,
+        );
+        await waitFor(() => expect(screen.getByTestId("contact-new-conversation")).toBeTruthy());
+        await fireEvent.press(screen.getByTestId("contact-new-conversation"));
+        const sheet = await screen.findByTestId("active-contact-sheet");
+        expect(sheet).toBeTruthy();
+        await waitFor(() =>
+            expect(screen.getByTestId("active-contact-picker-person-user:lia")).toBeTruthy(),
+        );
+        expect(screen.queryByTestId("active-contact-picker-new-number")).toBeNull();
+        expect(screen.queryByTestId("active-contact-picker-group-org")).toBeNull();
+        expect(server.callsFor("POST", ACTIVE_CONTACT_CHECK_PATH)).toHaveLength(0);
+        expect(server.callsFor("POST", ACTIVE_CONTACT_PATH)).toHaveLength(0);
+
+        await fireEvent.press(screen.getByTestId("active-contact-picker-person-user:lia"));
+        await fireEvent.press(screen.getByTestId("active-contact-primary"));
+        await waitFor(() =>
+            expect(mockReplace).toHaveBeenCalledWith(`/orgs/${ORG}/internal/cv_internal`),
+        );
+        expect(server.callsFor("POST", INTERNAL_CONVERSATIONS_PATH)[0]?.body).toEqual({
+            participant_ids: ["user:lia"],
+        });
+    });
+
+    it("hides the new conversation action from readers", async () => {
+        mockSessionState.canWrite = false;
+        installConversationServer();
+        await renderWithTheme(
+            <ContactDetailsScreen orgId={ORG} contactId={CONTACT_ID} onBack={jest.fn()} />,
+        );
+        await waitFor(() => expect(screen.getByTestId("contact-detail-name")).toBeTruthy());
+        expect(screen.queryByTestId("contact-new-conversation")).toBeNull();
     });
 
     it("shows the Portuguese texts from the catalog", async () => {

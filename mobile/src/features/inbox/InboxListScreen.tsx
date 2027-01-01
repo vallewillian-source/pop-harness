@@ -14,6 +14,7 @@ import {
 } from "@console/api/events";
 import type { InboxConversation } from "@console/api/inbox";
 import type { Department } from "@console/api/structure";
+import type { ActiveContactOpenSuccess } from "@console/contacts/activeContactState";
 import { useI18n } from "../../i18n";
 import {
     IconBuilding,
@@ -22,15 +23,22 @@ import {
     IconChevronRight,
     IconClose,
     IconMessage,
+    IconPlus,
     IconRefresh,
     IconSearch,
     IconSliders,
     IconUser,
 } from "../../icons";
 import { useOrgEventsContext } from "../../shell/OrgEventsProvider";
+import {
+    conversationPath,
+    internalConversationPath,
+} from "../../shell/routes";
 import { useSession } from "../../session";
 import { controlBackground, radii, spacing, useTheme } from "../../theme";
 import { AppText, Button, DepartmentSeal, IconButton, TextField } from "../../ui";
+import { NewConversationSheet } from "../activeContact/NewConversationSheet";
+import { useActiveContactCapability } from "../contacts/contactsCapability";
 import { ConversationRow } from "./ConversationRow";
 import { DepartmentSheet } from "./DepartmentSheet";
 import { FilterSheet } from "./FilterSheet";
@@ -100,7 +108,7 @@ export function InboxListScreen({ orgId }: InboxListScreenProps) {
     const router = useRouter();
     const { translate: t, locale } = useI18n();
     const { tokens, mode, fontFamilies } = useTheme();
-    const { session } = useSession();
+    const { session, canWrite } = useSession();
     const orgEvents = useOrgEventsContext();
     const departmentFromUrl = paramText(params.department).trim() || "all";
     const scopeFromUrl = inboxScopeFromParam(paramText(params.scope).trim() || null);
@@ -115,6 +123,7 @@ export function InboxListScreen({ orgId }: InboxListScreenProps) {
     const syncedScope = useRef(scopeFromUrl);
     const [filterOpen, setFilterOpen] = useState(false);
     const [departmentOpen, setDepartmentOpen] = useState(false);
+    const [newConversationOpen, setNewConversationOpen] = useState(false);
     const [refreshing, setRefreshing] = useState(false);
     const [now, setNow] = useState(() => Date.now());
     const actorId = session?.user?.id ?? null;
@@ -129,7 +138,11 @@ export function InboxListScreen({ orgId }: InboxListScreenProps) {
         () => list.items.some((item) => memberLineOwnerId(item) !== null),
         [list.items],
     );
-    const people = useOrgPeople(orgId, hasMemberLine);
+    const people = useOrgPeople(orgId, hasMemberLine || newConversationOpen);
+    const activeContactAvailable = useActiveContactCapability(
+        orgId,
+        newConversationOpen,
+    );
 
     const syncFilterParams = useCallback(
         (change: { scope?: InboxScope; department?: string }) => {
@@ -394,6 +407,19 @@ export function InboxListScreen({ orgId }: InboxListScreenProps) {
         [orgId, router],
     );
 
+    const openNewConversation = useCallback(
+        (opened: ActiveContactOpenSuccess) => {
+            if (opened.kind === "internal") {
+                router.push(internalConversationPath(orgId, opened.conversationId));
+                return;
+            }
+            router.push(
+                conversationPath(orgId, opened.conversationId, opened.personal),
+            );
+        },
+        [orgId, router],
+    );
+
     const rows = useMemo<RowItem[]>(() => {
         if (groups === null) {
             return visibleItems.map((conversation) => ({
@@ -638,6 +664,16 @@ export function InboxListScreen({ orgId }: InboxListScreenProps) {
                     >
                         {panelTitle}
                     </AppText>
+                    {canWrite ? (
+                        <IconButton
+                            testID="inbox-new-conversation"
+                            label={t("internal.newConversation")}
+                            variant="ghost"
+                            onPress={() => setNewConversationOpen(true)}
+                        >
+                            <IconPlus size={18} />
+                        </IconButton>
+                    ) : null}
                     <IconButton
                         testID="inbox-refresh"
                         label={t("inbox.refresh")}
@@ -910,6 +946,15 @@ export function InboxListScreen({ orgId }: InboxListScreenProps) {
                 departments={departments}
                 onChange={update}
                 onClear={clearPopoverFilters}
+            />
+            <NewConversationSheet
+                visible={newConversationOpen}
+                orgId={orgId}
+                onClose={() => setNewConversationOpen(false)}
+                onOpened={openNewConversation}
+                people={people}
+                departments={departments}
+                activeContactAvailable={activeContactAvailable}
             />
             </View>
         </View>

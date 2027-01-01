@@ -15,6 +15,7 @@ jest.mock("expo-router", () => ({
 }));
 
 const mockSessionValue = {
+    canWrite: true,
     session: {
         token: "poph_test_token",
         scope: "org",
@@ -103,6 +104,7 @@ jest.mock(
 
 import { FakeServer } from "@console/testing/server";
 import { setLocale } from "../../i18n";
+import { resetContactsCapabilityCache } from "../contacts/contactsCapability";
 import { controlBackground, darkTokens } from "../../theme";
 import { flattenedStyle, positiveBorderWidths } from "../../ui/testStyles";
 import { renderWithTheme } from "../../ui/testUtils";
@@ -238,11 +240,90 @@ function filterFixtures(url: string): InboxConversation[] {
     return items;
 }
 
+const serverState = {
+    activeContact: true,
+    conversationPersonal: true,
+};
+
+const MEMBERS_PAGE = {
+    items: [
+        {
+            department_id: "dep_1",
+            actor_ids: ["user:lia"],
+            actors: [{ actor_id: "user:lia", display_name: "Lia Prado" }],
+        },
+    ],
+    next_cursor: null,
+};
+
+const TARGETS_PAGE = {
+    sections: [
+        {
+            source: "org",
+            label: "Company contacts",
+            items: [
+                {
+                    target: { kind: "contact", id: "ct_target" },
+                    name: "Target Person",
+                    phone: "5511900000099",
+                    avatar_url: null,
+                    origins: [{ kind: "whatsapp", label: "WhatsApp" }],
+                },
+            ],
+            next_cursor: null,
+        },
+    ],
+};
+
+function checkPreview() {
+    return {
+        contact: { name: "Target Person", phone: "5511900000099", avatar_url: null },
+        channels: [
+            {
+                integration_id: "int_personal",
+                label: "My WhatsApp",
+                personal_line: true,
+                selected: true,
+            },
+        ],
+        existing: null,
+        assistant: null,
+        suggested: "create",
+    };
+}
+
 function installServer() {
     const server = new FakeServer()
         .respond("GET", `/admin/v1/orgs/${ORG}/conversations?`, (call) => ({
             status: 200,
             body: { items: filterFixtures(call.url), counts: COUNTS, next_cursor: null },
+        }))
+        .respond("GET", `/admin/v1/orgs/${ORG}/capabilities`, () => ({
+            status: 200,
+            body: {
+                contacts: { available: true },
+                active_contact: { available: serverState.activeContact },
+            },
+        }))
+        .respond("GET", `/admin/v1/orgs/${ORG}/members`, () => ({
+            status: 200,
+            body: MEMBERS_PAGE,
+        }))
+        .respond("GET", `/admin/v1/orgs/${ORG}/active-contact/targets`, () => ({
+            status: 200,
+            body: TARGETS_PAGE,
+        }))
+        .respond("POST", `/admin/v1/orgs/${ORG}/active-contact/check`, () => ({
+            status: 200,
+            body: checkPreview(),
+        }))
+        .respond("POST", `/admin/v1/orgs/${ORG}/active-contact`, () => ({
+            status: 201,
+            body: {
+                conversation_id: "cv_new",
+                outcome: "created",
+                personal: serverState.conversationPersonal,
+            },
         }))
         .respond("GET", `/admin/v1/orgs/${ORG}/departments`, {
             status: 200,
@@ -300,6 +381,10 @@ beforeEach(() => {
     mockEventsValue.status = "open";
     mockEventsValue.openGeneration = 1;
     mockEventsValue.reconnect.mockReset();
+    mockSessionValue.canWrite = true;
+    serverState.activeContact = true;
+    serverState.conversationPersonal = true;
+    resetContactsCapabilityCache();
 });
 
 afterEach(() => {
@@ -623,5 +708,53 @@ describe("InboxListScreen", () => {
         await renderWithTheme(<InboxListScreen orgId={ORG} />);
         await waitFor(() => expect(screen.getByTestId("inbox-denied")).toBeTruthy());
         expect(screen.getByText("You do not have access to this department")).toBeTruthy();
+    });
+
+    it("opens the new conversation sheet from the inbox and pushes the personal route", async () => {
+        const server = installServer();
+        await renderWithTheme(<InboxListScreen orgId={ORG} />);
+        await waitFor(() => expect(screen.getByTestId("conversation-row-conv_ai")).toBeTruthy());
+        await fireEvent.press(screen.getByTestId("inbox-new-conversation"));
+        expect(await screen.findByTestId("active-contact-sheet")).toBeTruthy();
+        const item = await screen.findByTestId("active-contact-picker-item-contact-ct_target");
+        await fireEvent.press(item);
+        await waitFor(() =>
+            expect(screen.getByTestId("active-contact-primary").props.accessibilityState).toMatchObject({
+                disabled: false,
+            }),
+        );
+        await fireEvent.press(screen.getByTestId("active-contact-primary"));
+        await waitFor(() =>
+            expect(mockPush).toHaveBeenCalledWith(`/orgs/${ORG}/internal/line/cv_new`),
+        );
+        expect(
+            server.calls.filter(
+                (call) =>
+                    call.method === "POST" &&
+                    call.url.endsWith(`/admin/v1/orgs/${ORG}/active-contact`),
+            ),
+        ).toHaveLength(1);
+    });
+
+    it("shows only colleagues in the new conversation sheet without the active contact capability", async () => {
+        serverState.activeContact = false;
+        installServer();
+        await renderWithTheme(<InboxListScreen orgId={ORG} />);
+        await waitFor(() => expect(screen.getByTestId("conversation-row-conv_ai")).toBeTruthy());
+        await fireEvent.press(screen.getByTestId("inbox-new-conversation"));
+        await screen.findByTestId("active-contact-sheet");
+        await waitFor(() =>
+            expect(screen.getByTestId("active-contact-picker-person-user:lia")).toBeTruthy(),
+        );
+        expect(screen.queryByTestId("active-contact-picker-new-number")).toBeNull();
+        expect(screen.queryByTestId("active-contact-picker-group-org")).toBeNull();
+    });
+
+    it("hides the new conversation action from readers", async () => {
+        mockSessionValue.canWrite = false;
+        installServer();
+        await renderWithTheme(<InboxListScreen orgId={ORG} />);
+        await waitFor(() => expect(screen.getByTestId("conversation-row-conv_ai")).toBeTruthy());
+        expect(screen.queryByTestId("inbox-new-conversation")).toBeNull();
     });
 });
