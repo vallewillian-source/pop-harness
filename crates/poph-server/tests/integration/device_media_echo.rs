@@ -684,6 +684,6 @@ async fn genuine_phone_media_with_reply_stores_citation() {
     assert_eq!(author_kind, "contact");
     assert_eq!(author_id.as_deref(), Some(PHONE));
     assert_eq!(kind, "text");
-    assert_eq!(text, "");
+    assert_eq!(text, "Original message from the customer");
     let _ = h.conversation;
 }

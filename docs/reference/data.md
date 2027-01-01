@@ -1429,6 +1429,10 @@ on (`org_id`, `integration_id`, `chat_key`, `quoted_external_id`), the second on
   message even when the channel sent different ones; the received text is kept only for the parts of a
   split assistant message, when it is contained in the local text. Unlinked quotes keep the
   channel-sent summary; `chat` and `elsewhere` scopes never expose an internal id.
+- **Personal quotes omit the preview.** When the original belongs to a personal conversation
+  (`personal_owner_id` set), or an unlinked quote arrives in a personal conversation, the stored text
+  and thumbnail are omitted; an unlinked quote in a company conversation keeps the channel-sent
+  summary, and a late link that resolves to a personal original clears the preview.
 - **Late linking.** When the original later receives its external reference, pending quotes of the same
   integration and chat link once and publish `message.updated` with the message id only; a repeated
   write does not publish again. `elsewhere` quotes never link.
