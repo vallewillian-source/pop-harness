@@ -1424,24 +1424,33 @@ export async function createReactivityWorld(
         const resolvedContact = contactResolve(contactRef);
         const line = findOptions.line === undefined ? undefined : resolveLine(findOptions.line);
         const org = orgs[findOptions.orgKey ?? "x"];
-        const page = await httpJson<{ items?: ConversationRecord[] }>(
-            baseUrl,
-            "GET",
-            `/admin/v1/orgs/${encodeURIComponent(org.id)}/conversations?limit=200`,
+        const tokens = [
             deps.globalToken,
-        );
-        const items = Array.isArray(page.items) ? page.items : [];
-        return (
-            items.find((item) => {
-                if (item.external_peer !== resolvedContact.phone) {
-                    return false;
-                }
-                if (line === undefined) {
-                    return true;
-                }
-                return item.integration_id === line.integrationId;
-            }) ?? null
-        );
+            ...Object.values(actors).map((actor) => actor.token),
+        ];
+        for (const token of tokens) {
+            const page = await httpJson<{ items?: ConversationRecord[] }>(
+                baseUrl,
+                "GET",
+                `/admin/v1/orgs/${encodeURIComponent(org.id)}/conversations?limit=200`,
+                token,
+            );
+            const items = Array.isArray(page.items) ? page.items : [];
+            const found =
+                items.find((item) => {
+                    if (item.external_peer !== resolvedContact.phone) {
+                        return false;
+                    }
+                    if (line === undefined) {
+                        return true;
+                    }
+                    return item.integration_id === line.integrationId;
+                }) ?? null;
+            if (found !== null) {
+                return found;
+            }
+        }
+        return null;
     };
 
     const seedConversations = async (

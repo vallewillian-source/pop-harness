@@ -127,9 +127,7 @@ test("[INT-01] direct conversation created in the ui reaches the colleague @smok
     const aliceSide = await warmPerson(loginAs, harness, org, alice);
 
     await aliceSide.page.openNewConversation();
-    await expect(aliceSide.page.colleagueRadio(bob.name)).toBeVisible({ timeout: 15_000 });
-    await aliceSide.page.colleagueRadio(bob.name).click();
-    await aliceSide.page.startConversationButton().click();
+    await aliceSide.page.openColleagueChat(bob.name);
     await expectConversationUrl(aliceSide.page);
     await expect(aliceSide.page.threadHeading(bob.name)).toBeVisible({ timeout: 30_000 });
     await expect(aliceSide.page.page.getByText(t("internal.directTag"))).toBeVisible({
@@ -159,8 +157,7 @@ test("[INT-02] live unread badge divider attachment and read receipt across two 
     const aliceSide = await warmPerson(loginAs, harness, org, alice);
 
     await aliceSide.page.openNewConversation();
-    await aliceSide.page.colleagueRadio(bob.name).click();
-    await aliceSide.page.startConversationButton().click();
+    await aliceSide.page.openColleagueChat(bob.name);
     const conversationId = await expectConversationUrl(aliceSide.page);
     await expect(aliceSide.page.threadHeading(bob.name)).toBeVisible({ timeout: 30_000 });
 
@@ -229,8 +226,7 @@ test("[INT-03] three-person group creator adds and manager removes with system e
     const aliceSide = await warmPerson(loginAs, harness, org, alice);
 
     const groupName = `Int03 Group ${suffix}`;
-    await aliceSide.page.openNewConversation();
-    await aliceSide.page.groupTypeButton().click();
+    await aliceSide.page.openNewGroup();
     await aliceSide.page.groupNameInput().fill(groupName);
     await expect(aliceSide.page.colleagueCheckbox(dave.name)).toBeVisible({ timeout: 15_000 });
     await aliceSide.page.colleagueCheckbox(bob.name).click();
@@ -286,8 +282,7 @@ test("[INT-04] leaving a group denies direct access afterwards", async ({
     const aliceSide = await warmPerson(loginAs, harness, org, alice);
 
     const groupName = `Int04 Group ${suffix}`;
-    await aliceSide.page.openNewConversation();
-    await aliceSide.page.groupTypeButton().click();
+    await aliceSide.page.openNewGroup();
     await aliceSide.page.groupNameInput().fill(groupName);
     await aliceSide.page.colleagueCheckbox(bob.name).click();
     await aliceSide.page.colleagueCheckbox(carol.name).click();
@@ -416,9 +411,7 @@ test("[INT-05] internal direct and group replies quote text and files", async ({
     await dismissInternalPrompt(bobPage);
 
     await aliceSide.page.openNewConversation();
-    await expect(aliceSide.page.colleagueRadio(bob.name)).toBeVisible({ timeout: 15_000 });
-    await aliceSide.page.colleagueRadio(bob.name).click();
-    await aliceSide.page.startConversationButton().click();
+    await aliceSide.page.openColleagueChat(bob.name);
     const directId = await expectConversationUrl(aliceSide.page);
     await expect(aliceSide.page.threadHeading(bob.name)).toBeVisible({ timeout: 30_000 });
     await bobSide.page.openConversation(alice.name);
@@ -464,8 +457,7 @@ test("[INT-05] internal direct and group replies quote text and files", async ({
     await expect(internalQuote(directFileRow)).toContainText("int05 direct original");
 
     const groupName = `Int05 Group ${suffix}`;
-    await aliceSide.page.openNewConversation();
-    await aliceSide.page.groupTypeButton().click();
+    await aliceSide.page.openNewGroup();
     await aliceSide.page.groupNameInput().fill(groupName);
     await expect(aliceSide.page.colleagueCheckbox(bob.name)).toBeVisible({ timeout: 15_000 });
     await aliceSide.page.colleagueCheckbox(bob.name).click();

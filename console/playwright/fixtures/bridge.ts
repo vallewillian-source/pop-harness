@@ -310,6 +310,24 @@ export async function startRuntimeBridge(deps: BridgeDeps): Promise<BridgeServer
                     sendJson(response, 200, { ok: true });
                     return;
                 }
+                if (path === "/__e2e/bridge/sink/fail-check") {
+                    if (deps.sink.failNumberCheck === undefined) {
+                        sendJson(response, 500, { error: "the sink has no number check failure control" });
+                        return;
+                    }
+                    await deps.sink.failNumberCheck(instance, (payload.rule ?? {}) as never);
+                    sendJson(response, 200, { ok: true });
+                    return;
+                }
+                if (path === "/__e2e/bridge/sink/clear-check-failures") {
+                    if (deps.sink.clearNumberCheckFailures === undefined) {
+                        sendJson(response, 500, { error: "the sink has no number check failure control" });
+                        return;
+                    }
+                    await deps.sink.clearNumberCheckFailures(instance);
+                    sendJson(response, 200, { ok: true });
+                    return;
+                }
                 if (path === "/__e2e/bridge/sink/clear-failures") {
                     await deps.sink.clearFailures(instance);
                     sendJson(response, 200, { ok: true });

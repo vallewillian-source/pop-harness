@@ -1,6 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { basename } from "node:path";
-import { expect, test as base, type BrowserContext, type Page } from "@playwright/test";
+import {
+    expect,
+    test as base,
+    type BrowserContext,
+    type BrowserContextOptions,
+    type Page,
+} from "@playwright/test";
 import { ApiClient } from "../harness/api";
 import { startHarness, type Harness } from "../harness/poph";
 import { createOrg } from "../harness/seed";
@@ -115,6 +121,7 @@ export interface LoginOptions {
     pushEndpoint?: string;
     pushPermission?: PushStubOptions["permission"];
     push?: Omit<PushStubOptions, "endpoint" | "permission">;
+    contextOptions?: BrowserContextOptions;
 }
 
 export interface IdentityClient {
@@ -356,6 +363,12 @@ function sinkClient(run: BootRun): SinkClient {
         setProfilePicture: async (contact, url) => {
             await bridgePost(bridgeUrl, "/__e2e/bridge/sink/profile-picture", { contact, url });
         },
+        failNumberCheck: async (instance, rule) => {
+            await bridgePost(bridgeUrl, "/__e2e/bridge/sink/fail-check", { instance, rule });
+        },
+        clearNumberCheckFailures: async (instance) => {
+            await bridgePost(bridgeUrl, "/__e2e/bridge/sink/clear-check-failures", { instance });
+        },
         setContacts: async (instance, contacts) => {
             await bridgePost(bridgeUrl, "/__e2e/bridge/sink/contacts", { instance, contacts });
         },
@@ -547,7 +560,7 @@ export const test = base.extend<E2eFixtures>({
                     })),
                 },
             });
-            const context = await browser.newContext();
+            const context = await browser.newContext(options.contextOptions);
             contexts.push(context);
             contextExpirers.set(context, () => {
                 state.expired = true;
