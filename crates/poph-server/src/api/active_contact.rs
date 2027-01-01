@@ -1055,6 +1055,29 @@ pub async fn open(
         }
         Err(error) => return Err(active_store_error(error)),
     };
+    if let Ok(conversation) = state.store.conversations().get(org, opened.conversation_id)
+        && let Some(peer) = conversation
+            .external_peer
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+    {
+        let integration_id = conversation.integration_id.unwrap_or(integration);
+        let phone = if peer.chars().all(|character| character.is_ascii_digit()) {
+            Some(peer.to_owned())
+        } else {
+            preview.contact.phone.as_deref().and_then(phone_digits)
+        };
+        let alias = verified.as_ref().and_then(|value| value.status.lid.clone());
+        crate::contact_profile::schedule_contact_profile(
+            &state,
+            org,
+            integration_id,
+            peer.to_owned(),
+            phone,
+            alias,
+        );
+    }
     let _ = super::internal_chat::remember_own_name(&state, org, &ident);
     let status = if opened.outcome.is_created() {
         StatusCode::CREATED
