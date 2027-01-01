@@ -71,55 +71,46 @@ test("[INT-03] new internal conversation: member picker, direct reuse and group 
     const existingText = `INT-03 existing ${world.suffix}`;
     await world.actions.internalPost("a", existing.id, existingText);
 
-    const listResponse = page.waitForResponse(
-        (response) =>
-            response.request().method() === "GET" &&
-            response.url().includes(`/admin/v1/orgs/${org.id}/internal-conversations`),
-        { timeout: LOAD_TIMEOUT },
-    );
-    const membersResponse = page.waitForResponse(
-        (response) =>
-            response.request().method() === "GET" &&
-            response.url().includes(`/admin/v1/orgs/${org.id}/members`),
-        { timeout: LOAD_TIMEOUT },
-    );
-    await openMobile(`/orgs/${org.id}/internal/new`);
-    await Promise.all([listResponse, membersResponse]);
-    await expect(page.getByTestId("internal-new-screen")).toBeVisible({ timeout: LOAD_TIMEOUT });
-    await expect(page.getByText(t("internal.modalTitle"))).toBeVisible();
+    await openMobile(`/orgs/${org.id}/internal`);
+    await expect(page.getByTestId("internal-list-screen")).toBeVisible({
+        timeout: LOAD_TIMEOUT,
+    });
+    await page.getByTestId("internal-new-conversation").click();
+    const sheet = page.getByTestId("active-contact-sheet");
+    await expect(sheet).toBeVisible({ timeout: LOAD_TIMEOUT });
+    await expect(sheet).toContainText(t("activeContact.title"));
+    await expect(page.getByTestId("active-contact-picker-new-number")).toBeVisible({
+        timeout: LOAD_TIMEOUT,
+    });
 
-    const senderRow = page.getByTestId(`internal-new-member-${sender.actorId}`);
-    const thirdRow = page.getByTestId(`internal-new-member-${third.actorId}`);
-    const managerRow = page.getByTestId(`internal-new-member-${manager.actorId}`);
+    const senderRow = page.getByTestId(`active-contact-picker-person-${sender.actorId}`);
+    const thirdRow = page.getByTestId(`active-contact-picker-person-${third.actorId}`);
+    const managerRow = page.getByTestId(`active-contact-picker-person-${manager.actorId}`);
     await expect(senderRow).toBeVisible({ timeout: LOAD_TIMEOUT });
     await expect(thirdRow).toBeVisible();
     await expect(managerRow).toBeVisible();
-    await expect(page.getByTestId(`internal-new-member-${viewer.actorId}`)).toHaveCount(0);
-    await expect(
-        page.getByTestId(`internal-new-department-name-${world.departments.d1.id}`),
-    ).toHaveText(world.departments.d1.name);
-    await expect(
-        page.getByTestId(`internal-new-department-name-${world.departments.d2.id}`),
-    ).toHaveText(world.departments.d2.name);
+    await expect(page.getByTestId("active-contact-group")).toBeVisible();
 
-    await page.getByTestId("internal-new-search-input").fill(third.name);
+    const search = page.getByTestId("active-contact-target-search-input");
+    await search.fill(third.name);
     await expect(thirdRow).toBeVisible();
     await expect(senderRow).toHaveCount(0);
     await expect(managerRow).toHaveCount(0);
-    await page.getByTestId("internal-new-search-input").fill("");
+    await search.fill("");
     await expect(senderRow).toBeVisible();
 
     await page.screenshot({
         path: testInfo.outputPath(`internal-new-${theme}.png`),
     });
 
-    await page.getByTestId("internal-new-start").click();
-    await expect(page.getByTestId("internal-new-members-error")).toHaveText(
-        t("internal.memberRequiredDirect"),
-    );
     await senderRow.click();
-    await expect(page.getByText("1 selected")).toBeVisible();
-    await page.getByTestId("internal-new-start").click();
+    await expect(page.getByTestId("active-contact-colleague-info")).toBeVisible({
+        timeout: LOAD_TIMEOUT,
+    });
+    await expect(page.getByTestId("active-contact-colleague-info")).toContainText(
+        t("activeContact.colleagueBody", { name: sender.name }),
+    );
+    await page.getByTestId("active-contact-primary").click();
     await expect
         .poll(() => pathnameOf(page), { timeout: LOAD_TIMEOUT })
         .toBe(`/orgs/${org.id}/internal/${existing.id}`);
@@ -128,9 +119,21 @@ test("[INT-03] new internal conversation: member picker, direct reuse and group 
     });
     await expect(page.getByText(existingText)).toBeVisible({ timeout: LOAD_TIMEOUT });
 
-    await openMobile(`/orgs/${org.id}/internal/new`);
-    await expect(page.getByTestId("internal-new-screen")).toBeVisible({ timeout: LOAD_TIMEOUT });
-    await page.getByTestId("tab-group").click();
+    await openMobile(`/orgs/${org.id}/internal`);
+    await expect(page.getByTestId("internal-list-screen")).toBeVisible({
+        timeout: LOAD_TIMEOUT,
+    });
+    await page.getByTestId("internal-new-conversation").click();
+    await expect(page.getByTestId("active-contact-sheet")).toBeVisible({
+        timeout: LOAD_TIMEOUT,
+    });
+    await page.getByTestId("active-contact-group").click();
+    await expect
+        .poll(() => `${pathnameOf(page)}${new URL(page.url()).search}`, { timeout: LOAD_TIMEOUT })
+        .toBe(`/orgs/${org.id}/internal/new?type=group`);
+    await expect(page.getByTestId("internal-new-group-name-input")).toBeVisible({
+        timeout: LOAD_TIMEOUT,
+    });
     await page.getByTestId("internal-new-start").click();
     await expect(page.getByTestId("internal-new-group-name-error")).toHaveText(
         t("internal.groupNameRequired"),

@@ -132,14 +132,40 @@ test("[CTT17-MOBILE] org contact opens details and starts a conversation", async
     await expect(page.getByTestId("contact-detail-name")).toContainText("Mobile Bruno", {
         timeout: LOAD_TIMEOUT,
     });
+    await page.getByTestId("contact-details-back").click();
+    await expect(page.getByTestId("contacts-list")).toBeVisible({ timeout: LOAD_TIMEOUT });
+    await page.getByTestId("contacts-source-button").click();
+    await expect(page.getByTestId("contacts-source-sheet")).toBeVisible({ timeout: LOAD_TIMEOUT });
+    await page.getByTestId("source-option-org").click();
+    await expect(page.getByTestId(`contact-row-${contact.id}`)).toBeVisible({
+        timeout: LOAD_TIMEOUT,
+    });
+    await page.getByTestId(`contact-row-${contact.id}`).click();
+    await expect(page.getByTestId("contact-details")).toBeVisible({ timeout: LOAD_TIMEOUT });
+    await expect(page.getByTestId("contact-detail-name")).toContainText("Mobile Carla", {
+        timeout: LOAD_TIMEOUT,
+    });
 
     const marker = `CTT17 mobile first message ${Date.now()}`;
     await page.getByTestId("contact-new-conversation").click();
-    await expect(page.getByTestId("contact-start-conversation")).toBeVisible({
+    const sheet = page.getByTestId("active-contact-sheet");
+    await expect(sheet).toBeVisible({ timeout: LOAD_TIMEOUT });
+    await expect(sheet).toContainText(t("activeContact.title"));
+    const existingCard = page.getByTestId("active-contact-existing-card");
+    await expect(existingCard).toBeVisible({ timeout: LOAD_TIMEOUT });
+    await expect(existingCard).toContainText("Mobile Carla Profile");
+    await expect(page.getByTestId("active-contact-existing-primary")).toContainText(
+        t("activeContact.takeover"),
+    );
+    await page.getByTestId("active-contact-existing-primary").click();
+    await expect
+        .poll(() => new URL(page.url()).pathname, { timeout: LOAD_TIMEOUT })
+        .toMatch(new RegExp(`^/orgs/${encodeURIComponent(org.id)}/inbox/[^/]+$`));
+    await expect(page.getByTestId("conversation-screen")).toBeVisible({
         timeout: LOAD_TIMEOUT,
     });
-    await page.getByTestId("start-conversation-text-input").fill(marker);
-    await page.getByTestId("start-conversation-send").click();
+    await page.getByTestId("conversation-composer-input").fill(marker);
+    await page.getByTestId("conversation-composer-send").click();
 
     await expect
         .poll(
@@ -417,23 +443,19 @@ test("[CUX-MOBILE-DETAILS-START] details hierarchy, rich channels and pt-BR loca
     });
 
     await page.getByTestId("contact-new-conversation").click();
-    const sheet = page.getByTestId("contact-start-conversation");
+    const sheet = page.getByTestId("active-contact-sheet");
     await expect(sheet).toBeVisible({ timeout: LOAD_TIMEOUT });
-    await expect(sheet).toContainText("+55 (11) 91234-5678");
-    await expect(sheet).toContainText(tPt("contacts.assistantNamed", { name: "Support Bot" }));
-    await expect(sheet).toContainText(tPt("contacts.errChannelDisconnected"));
-    await expect(sheet).toContainText(tPt("contacts.errNotOnChannel"));
+    await expect(sheet).toContainText(tPt("activeContact.title"));
+    await expect(sheet).toContainText("Alice Novak");
+    await expect(page.getByTestId("active-contact-change-target")).toBeVisible();
+    await expect(page.getByTestId("active-contact-banner-not_found")).toBeVisible({
+        timeout: LOAD_TIMEOUT,
+    });
+    await expect(page.getByTestId("active-contact-banner-not_found")).toContainText(
+        tPt("activeContact.errorNotFound"),
+    );
 
-    await expect(
-        page.getByTestId(`start-conversation-channel-${CUX_SOURCE_IDS.disconnectedWa}`),
-    ).toHaveAttribute("aria-disabled", "true");
-    await expect(page.getByTestId("start-conversation-send")).toHaveCount(0);
-
-    await page.getByTestId(`start-conversation-channel-${CUX_SOURCE_IDS.salesWa}`).click();
-    await expect(page.getByTestId("start-conversation-send")).toBeVisible();
-    await expect(page.getByTestId("start-conversation-send")).toContainText(tPt("contacts.send"));
-
-    await saveEvidenceScreenshot(page, `mobile-start-sheet-${theme}-pt-BR.png`, async (name, body) => {
+    await saveEvidenceScreenshot(page, `mobile-active-sheet-${theme}-pt-BR.png`, async (name, body) => {
         await testInfo.attach(name, { body, contentType: "image/png" });
     });
 });
