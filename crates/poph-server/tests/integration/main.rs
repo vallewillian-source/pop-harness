@@ -95,6 +95,7 @@ mod org_integrations;
 mod org_isolation;
 mod orgs_active_agents;
 mod personal_conversations;
+mod personal_isolation;
 mod plugin_manifests;
 mod pop_flow_lowering;
 mod pop_flow_projection;
