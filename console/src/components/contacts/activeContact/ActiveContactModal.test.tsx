@@ -906,6 +906,82 @@ describe("ActiveContactModal errors, usage and focus", () => {
         expect(screen.getByRole("button", { name: "Open modal" })).toHaveFocus();
     });
 
+    it("opens an explainer on hover, on touch tap and closes it on an outside tap", async () => {
+        const user = userEvent.setup();
+        installServer();
+        renderModal();
+        const dialog = await openModal(user);
+        const trigger = within(dialog).getByRole("button", { name: copy["infoTarget.aria"] });
+
+        fireEvent.mouseEnter(trigger);
+        expect(await screen.findByRole("tooltip")).toBeInTheDocument();
+        fireEvent.mouseLeave(trigger);
+        await waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+
+        fireEvent.pointerDown(trigger);
+        fireEvent.click(trigger);
+        const tooltip = await screen.findByRole("tooltip");
+        expect(tooltip).toHaveTextContent(copy.infoTarget);
+        fireEvent.pointerDown(screen.getByRole("heading", { name: copy.title }));
+        expect(screen.queryByRole("tooltip")).toBeNull();
+    });
+
+    it("completes the flow with the keyboard only", async () => {
+        const user = userEvent.setup();
+        const server = installServer();
+        renderModal();
+        await user.click(screen.getByRole("button", { name: "Open modal" }));
+        const dialog = await screen.findByRole("dialog", { name: copy.title });
+        await waitForModalFocus();
+
+        await user.tab();
+        expect(within(dialog).getByRole("button", { name: copy["infoTarget.aria"] })).toHaveFocus();
+        expect(await screen.findByRole("tooltip")).toBeInTheDocument();
+
+        await user.tab();
+        const combobox = within(dialog).getByRole("combobox", { name: copy.fieldTarget });
+        expect(combobox).toHaveFocus();
+        expect(screen.queryByRole("tooltip")).toBeNull();
+
+        await user.keyboard("Carlos");
+        await screen.findByRole("option", { name: /Carlos Menezes/ });
+        await user.keyboard("{Enter}");
+        await screen.findByRole("button", { name: copy.change });
+        const dialogBody = screen.getByRole("dialog", { name: copy.title });
+        await waitFor(() =>
+            expect(within(dialogBody).getByRole("button", { name: copy.change })).toHaveFocus(),
+        );
+        const lineSelect = await within(dialogBody).findByRole("combobox", {
+            name: copy.fieldLine,
+        });
+
+        await user.tab();
+        expect(
+            within(dialogBody).getByRole("button", { name: copy["infoLine.aria"] }),
+        ).toHaveFocus();
+        await user.tab();
+        expect(lineSelect).toHaveFocus();
+        await user.tab();
+        expect(
+            within(dialogBody).getByRole("button", { name: copy["infoDestination.aria"] }),
+        ).toHaveFocus();
+        await user.tab();
+        expect(
+            within(dialogBody).getByRole("radio", { name: new RegExp(copy.destinationPersonal) }),
+        ).toHaveFocus();
+        await user.tab();
+        expect(within(dialogBody).getByRole("button", { name: copy.cancel })).toHaveFocus();
+        await user.tab();
+        const openButton = within(dialogBody).getByRole("button", { name: copy.open });
+        expect(openButton).toHaveFocus();
+        await user.keyboard("{Enter}");
+
+        await waitFor(() =>
+            expect(screen.getByTestId("location").textContent).toBe(`/orgs/${ORG}/inbox/conv_new`),
+        );
+        expect(openCalls(server)).toHaveLength(1);
+    });
+
     it("closes the modal with Escape and returns focus to the opener", async () => {
         const user = userEvent.setup();
         installServer();

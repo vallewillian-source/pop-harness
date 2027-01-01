@@ -120,6 +120,7 @@ export function ActiveContactModal({
     const departmentId = `${baseId}-department`;
     const destinationLabelId = `${baseId}-destination`;
     const targetErrorId = `${baseId}-target-error`;
+    const changeTargetId = `${baseId}-change`;
 
     const active = useActiveContact(orgId, {
         enabled: open,
@@ -141,6 +142,7 @@ export function ActiveContactModal({
     initialContactRef.current = initialContact;
     const primaryInFlightRef = useRef(false);
     const focusPhonePendingRef = useRef(false);
+    const focusChangePendingRef = useRef(false);
     const pendingCaretRef = useRef<number | null>(null);
 
     const reset = active.reset;
@@ -152,6 +154,7 @@ export function ActiveContactModal({
             wasOpenRef.current = false;
             primaryInFlightRef.current = false;
             focusPhonePendingRef.current = false;
+            focusChangePendingRef.current = false;
             pendingCaretRef.current = null;
             setPickerAutoFocus(false);
             setDepartments([]);
@@ -163,6 +166,7 @@ export function ActiveContactModal({
         wasOpenRef.current = true;
         primaryInFlightRef.current = false;
         focusPhonePendingRef.current = false;
+        focusChangePendingRef.current = false;
         pendingCaretRef.current = null;
         setPickerAutoFocus(false);
         setLastChannels([]);
@@ -229,6 +233,13 @@ export function ActiveContactModal({
         focusPhonePendingRef.current = false;
         focusElement(phoneId);
     }, [active.target?.kind, phoneId]);
+
+    useEffect(() => {
+        if (!focusChangePendingRef.current) return;
+        if (active.target === null || active.target.kind === "phone") return;
+        focusChangePendingRef.current = false;
+        focusElement(changeTargetId);
+    }, [active.target, active.targetKey, changeTargetId]);
 
     const picker = useMemo(
         () =>
@@ -380,6 +391,7 @@ export function ActiveContactModal({
         );
         if (record === undefined) return;
         if (record.kind === "colleague") {
+            focusChangePendingRef.current = true;
             void active.selectColleague({
                 actorId: record.actorId,
                 name: record.name,
@@ -387,6 +399,7 @@ export function ActiveContactModal({
             });
             return;
         }
+        focusChangePendingRef.current = true;
         void active.selectItem(record.item);
     };
 
@@ -608,6 +621,7 @@ export function ActiveContactModal({
                         <span className="poph-ac__selected-name">{target.name}</span>
                     </span>
                     <SofaButton
+                        id={changeTargetId}
                         variant="secondary"
                         size="sm"
                         disabled={active.opening}
@@ -686,6 +700,7 @@ export function ActiveContactModal({
                         )}
                     </span>
                     <SofaButton
+                        id={changeTargetId}
                         variant="secondary"
                         size="sm"
                         disabled={active.opening}

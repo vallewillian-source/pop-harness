@@ -186,9 +186,14 @@
     min-width: 0;
 }
 
-.poph-ac__phone-row .poph-ac__country {
-    flex: 0 0 112px;
-    width: 112px;
+.poph-ac__phone-row > .sofa-select-wrap {
+    flex: 0 0 128px;
+    width: 128px;
+    min-width: 0;
+}
+
+.poph-ac__phone-row .poph-ac__country.sofa-select {
+    width: 100%;
     min-width: 0;
 }
 
@@ -572,7 +577,6 @@
 
     .poph-ac__modal .sofa-input.sofa-input,
     .poph-ac__modal .sofa-select.sofa-select,
-    .poph-ac__modal .sofa-input.sofa-input,
     .poph-ac__modal .poph-target-picker__input.sofa-input {
         height: var(--poph-tap-target, 44px);
     }
@@ -600,7 +604,7 @@
         min-height: var(--poph-tap-target, 44px);
     }
 
-    .poph-ac__phone-row .poph-ac__country {
+    .poph-ac__phone-row > .sofa-select-wrap {
         flex-basis: 100px;
         width: 100px;
     }
