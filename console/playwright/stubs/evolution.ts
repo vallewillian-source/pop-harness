@@ -104,6 +104,7 @@ export type EvolutionSink = {
     outbound(instance: string): Promise<OutboundRecord[]>;
     setContacts?(instance: string, contacts: SinkContact[]): Promise<void>;
     contactsUpsert?(instance: string, contacts: SinkContact[]): Promise<void>;
+    setUnknownNumbers?(instance: string, numbers: string[]): Promise<void>;
     inbound: {
         text(instance: string, options: InboundTextOptions): Promise<void>;
         image(instance: string, options?: InboundMediaOptions): Promise<void>;
@@ -1347,6 +1348,18 @@ export async function startEvolutionSink(): Promise<EvolutionSink> {
         ensureInstance(instance).contacts = contacts.map((contact) => ({ ...contact }));
     }
 
+    async function setUnknownNumbers(instance: string, numbers: string[]): Promise<void> {
+        const state = ensureInstance(instance);
+        const unknown = new Set<string>();
+        for (const value of numbers) {
+            const digits = asString(value).replace(/\D/g, "");
+            if (digits === "") continue;
+            unknown.add(digits);
+            unknown.add(jidDigits(whatsappJidForNumber(digits)));
+        }
+        state.unknownNumbers = unknown;
+    }
+
     async function contactsUpsert(instance: string, contacts: SinkContact[]): Promise<void> {
         const state = ensureInstance(instance);
         for (const item of contacts) {
@@ -1471,6 +1484,7 @@ export async function startEvolutionSink(): Promise<EvolutionSink> {
         setProfilePicture,
         setContacts,
         contactsUpsert,
+        setUnknownNumbers,
         failSend,
         clearFailures,
         rejected,

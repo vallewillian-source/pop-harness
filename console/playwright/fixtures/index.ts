@@ -362,6 +362,12 @@ function sinkClient(run: BootRun): SinkClient {
         contactsUpsert: async (instance, contacts) => {
             await bridgePost(bridgeUrl, "/__e2e/bridge/sink/contacts-upsert", { instance, contacts });
         },
+        setUnknownNumbers: async (instance, numbers) => {
+            await bridgePost(bridgeUrl, "/__e2e/bridge/sink/unknown-numbers", {
+                instance,
+                numbers,
+            });
+        },
         outbound: async (instance) => {
             return (await bridgePost(bridgeUrl, "/__e2e/bridge/sink/outbound", {
                 instance,
