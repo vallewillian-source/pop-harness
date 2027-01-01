@@ -249,14 +249,14 @@ jobs:
           ls -l release-artifacts
           cat release-artifacts/SHA256SUMS
       - name: Upload desktop artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: POP-Harness-Desktop-${{ steps.version.outputs.version }}-${{ matrix.target }}
           path: release-artifacts
           retention-days: 14
       - name: Upload desktop checks
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: desktop-checks-${{ steps.version.outputs.version }}-${{ matrix.target }}
           path: |
@@ -357,7 +357,7 @@ jobs:
           done
           (cd signing && sha256sum -c SHA256SUMS)
       - name: Upload the signatures
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: POP-Harness-Desktop-${{ steps.version.outputs.version }}-signatures
           path: |
