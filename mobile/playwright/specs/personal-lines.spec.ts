@@ -80,7 +80,13 @@ async function waitForConversation(
         .poll(
             async () => {
                 try {
-                    found = await world.findConversation(contact, { line: "w3" });
+                    const page = await world.actions.conversations("a", { limit: 200 });
+                    found =
+                        page.items.find(
+                            (item) =>
+                                item["external_peer"] === contact.phone &&
+                                item["integration_id"] === world.integrations.w3.integrationId,
+                        ) ?? null;
                     return found?.id ?? "";
                 } catch {
                     return "";
@@ -149,6 +155,9 @@ test("[PLM-01] inbound on the personal line appears in Interno within 3 seconds,
 
     const conversation = await waitForConversation(world, contact);
     await expect(page.getByTestId(`conversation-preview-${conversation.id}`)).toContainText(text);
+    await expect(page.getByTestId(`conversation-personal-${conversation.id}`)).toContainText(
+        t("activeContact.personalTag"),
+    );
     await expect(page.getByTestId(`conversation-unread-${conversation.id}`)).toHaveText("1");
     await expect(page.getByTestId("tab-internal-badge")).toHaveText("1", {
         timeout: BADGE_TIMEOUT,
@@ -202,6 +211,9 @@ test("[PLM-02] tap opens the personal conversation, reply goes once through the 
     );
     await expect(page.getByTestId("conversation-screen")).toBeVisible({ timeout: LOAD_TIMEOUT });
     await expect(page.getByTestId("conversation-header-name")).toHaveText(contact.name);
+    await expect(page.getByTestId("conversation-personal-tag")).toContainText(
+        t("activeContact.personalTag"),
+    );
     await expect(page.getByText(text)).toBeVisible({ timeout: LOAD_TIMEOUT });
     await expect(page.getByTestId("conversation-composer-slot")).toBeVisible();
     await expect(page.getByTestId("tab-internal-badge")).toHaveCount(0, {
@@ -482,6 +494,11 @@ test("[PLM-06] mixed list tabs, counts and search by name and digits; opening a 
     await expect(page.getByTestId(`conversation-member-${personal.id}`)).toHaveText(
         t("internal.personalLineMeta", { name: actor.name }),
     );
+    await expect(page.getByTestId(`conversation-personal-${personal.id}`)).toContainText(
+        t("activeContact.personalTag"),
+    );
+    await expect(page.getByTestId(`conversation-personal-${direct.id}`)).toHaveCount(0);
+    await expect(page.getByTestId(`conversation-personal-${group.id}`)).toHaveCount(0);
 
     const tabs = page.getByTestId("internal-list-tabs");
     await expect(tabs.getByTestId("tab-all")).toHaveText(`${t("internal.tabAll")} · 3`);

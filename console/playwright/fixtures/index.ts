@@ -363,12 +363,6 @@ function sinkClient(run: BootRun): SinkClient {
         setProfilePicture: async (contact, url) => {
             await bridgePost(bridgeUrl, "/__e2e/bridge/sink/profile-picture", { contact, url });
         },
-        setUnknownNumbers: async (instance, numbers) => {
-            await bridgePost(bridgeUrl, "/__e2e/bridge/sink/unknown-numbers", {
-                instance,
-                numbers,
-            });
-        },
         failNumberCheck: async (instance, rule) => {
             await bridgePost(bridgeUrl, "/__e2e/bridge/sink/fail-check", { instance, rule });
         },
@@ -380,6 +374,12 @@ function sinkClient(run: BootRun): SinkClient {
         },
         contactsUpsert: async (instance, contacts) => {
             await bridgePost(bridgeUrl, "/__e2e/bridge/sink/contacts-upsert", { instance, contacts });
+        },
+        setUnknownNumbers: async (instance, numbers) => {
+            await bridgePost(bridgeUrl, "/__e2e/bridge/sink/unknown-numbers", {
+                instance,
+                numbers,
+            });
         },
         outbound: async (instance) => {
             return (await bridgePost(bridgeUrl, "/__e2e/bridge/sink/outbound", {

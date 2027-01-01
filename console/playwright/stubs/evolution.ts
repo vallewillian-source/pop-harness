@@ -1382,6 +1382,18 @@ export async function startEvolutionSink(): Promise<EvolutionSink> {
         ensureInstance(instance).contacts = contacts.map((contact) => ({ ...contact }));
     }
 
+    async function setUnknownNumbers(instance: string, numbers: string[]): Promise<void> {
+        const state = ensureInstance(instance);
+        const unknown = new Set<string>();
+        for (const value of numbers) {
+            const digits = asString(value).replace(/\D/g, "");
+            if (digits === "") continue;
+            unknown.add(digits);
+            unknown.add(jidDigits(whatsappJidForNumber(digits)));
+        }
+        state.unknownNumbers = unknown;
+    }
+
     async function contactsUpsert(instance: string, contacts: SinkContact[]): Promise<void> {
         const state = ensureInstance(instance);
         for (const item of contacts) {
@@ -1461,20 +1473,6 @@ export async function startEvolutionSink(): Promise<EvolutionSink> {
     async function outbound(instance: string): Promise<OutboundRecord[]> {
         const state = instances.get(instance);
         return state ? state.outbound.map((record) => ({ ...record })) : [];
-    }
-
-    async function setUnknownNumbers(instance: string, numbers: string[]): Promise<void> {
-        const state = ensureInstance(instance);
-        const next = new Set<string>();
-        for (const raw of numbers) {
-            const digits = raw.replace(/\D/g, "");
-            if (digits === "") {
-                continue;
-            }
-            next.add(digits);
-            next.add(jidDigits(whatsappJidForNumber(digits)));
-        }
-        state.unknownNumbers = next;
     }
 
     async function failNumberCheck(instance: string, rule: NumberCheckFailureRule): Promise<void> {

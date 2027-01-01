@@ -105,6 +105,17 @@ export async function upsertSinkContacts(
     await sink.contactsUpsert(instance, contacts);
 }
 
+export async function setSinkUnknownNumbers(
+    sink: SinkClient,
+    instance: string,
+    numbers: string[],
+): Promise<void> {
+    if (sink.setUnknownNumbers === undefined) {
+        throw new Error("the evolution sink client has no unknown numbers control");
+    }
+    await sink.setUnknownNumbers(instance, numbers);
+}
+
 function orgBase(orgId: string): string {
     return `/admin/v1/orgs/${encodeURIComponent(orgId)}/contacts`;
 }

@@ -213,6 +213,7 @@ interface MintPayload {
 interface SinkPayload {
     instance?: string;
     contacts?: unknown;
+    numbers?: unknown;
     options?: Record<string, unknown>;
     state?: unknown;
     number?: unknown;
@@ -220,7 +221,6 @@ interface SinkPayload {
     jid?: unknown;
     url?: unknown;
     rule?: unknown;
-    numbers?: unknown;
 }
 
 function parseJson(body: Buffer): Record<string, unknown> {
@@ -310,18 +310,6 @@ export async function startRuntimeBridge(deps: BridgeDeps): Promise<BridgeServer
                     sendJson(response, 200, { ok: true });
                     return;
                 }
-                if (path === "/__e2e/bridge/sink/unknown-numbers") {
-                    if (deps.sink.setUnknownNumbers === undefined) {
-                        sendJson(response, 500, { error: "the sink has no unknown numbers control" });
-                        return;
-                    }
-                    const numbers = Array.isArray(payload.numbers)
-                        ? payload.numbers.filter((item): item is string => typeof item === "string")
-                        : [];
-                    await deps.sink.setUnknownNumbers(instance, numbers);
-                    sendJson(response, 200, { ok: true });
-                    return;
-                }
                 if (path === "/__e2e/bridge/sink/fail-check") {
                     if (deps.sink.failNumberCheck === undefined) {
                         sendJson(response, 500, { error: "the sink has no number check failure control" });
@@ -399,6 +387,20 @@ export async function startRuntimeBridge(deps: BridgeDeps): Promise<BridgeServer
                         Array.isArray(payload.contacts) ? payload.contacts : []
                     ) as never;
                     await deps.sink.contactsUpsert(instance, contacts);
+                    sendJson(response, 200, { ok: true });
+                    return;
+                }
+                if (path === "/__e2e/bridge/sink/unknown-numbers") {
+                    if (deps.sink.setUnknownNumbers === undefined) {
+                        sendJson(response, 500, {
+                            error: "the sink has no unknown numbers control",
+                        });
+                        return;
+                    }
+                    const numbers = Array.isArray(payload.numbers)
+                        ? payload.numbers.map((value) => String(value))
+                        : [];
+                    await deps.sink.setUnknownNumbers(instance, numbers);
                     sendJson(response, 200, { ok: true });
                     return;
                 }
