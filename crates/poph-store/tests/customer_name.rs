@@ -5,9 +5,11 @@ use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
 use poph_store::migrations::migrate;
 use poph_store::{
-    Agent, Conversation, HARNESS_MIGRATIONS, LIMIT_NAME_CLIENT, NewAgent, NewChannelInboxItem,
-    NewConversation, NewOrg, Org, Received, Store, file_version, harness_target_version,
-    normalise_name_client,
+    ActiveContactDestination, ActiveContactExistingChoice, ActiveContactOpenRequest,
+    ActiveContactTarget, AddressBookName, Agent, ContactObservation, Conversation,
+    HARNESS_MIGRATIONS, LIMIT_NAME_CLIENT, NewAgent, NewChannelInboxItem, NewConversation,
+    NewDepartment, NewOrg, ObservationSource, Org, Received, Store, file_version,
+    harness_target_version, normalise_name_client,
 };
 use poph_types::{ConversationId, IntegrationId, OrgId};
 
@@ -360,6 +362,190 @@ fn migration_applies_to_database_with_conversations_and_leaves_null() {
     let later = store.conversations().get(org, conversation).expect("reads");
     assert_eq!(later.customer_name.as_deref(), Some("Ana"));
     let _ = fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn active_contact_uses_saved_name_and_inbound_fills_missing_names() {
+    let database = Database::open("active-saved");
+    let store = &database.store;
+    let org = create_org(store, "active-saved");
+    let agent = create_agent(store, org.id);
+    let integration = create_integration(store, org.id, agent.id);
+    store
+        .set_integration_connection_state(org.id, integration, "connected")
+        .expect("connects the integration");
+    let department = store
+        .departments()
+        .create(
+            org.id,
+            NewDepartment {
+                name: "Support".to_owned(),
+                description: String::new(),
+            },
+        )
+        .expect("creates the department")
+        .id;
+    let phone = "5511999990101";
+    store
+        .contacts()
+        .apply_observations(
+            org.id,
+            integration,
+            &[ContactObservation {
+                external_key: phone.to_owned(),
+                phone: Some(phone.to_owned()),
+                alias: None,
+                address_book_name: AddressBookName::Set("Saved Person".to_owned()),
+                business_name: None,
+                profile_name: None,
+                details: None,
+                source: ObservationSource::AddressBookEvent,
+                line_phone: None,
+                observed_at: 900,
+            }],
+        )
+        .expect("applies the saved name");
+    let opened = store
+        .active_contact()
+        .open(
+            org.id,
+            ActiveContactOpenRequest {
+                actor_id: "user:ana".to_owned(),
+                target: ActiveContactTarget::Phone(phone.to_owned()),
+                integration_id: integration,
+                destination: ActiveContactDestination::Department(department),
+                existing: ActiveContactExistingChoice::Reopen,
+                expected_version: None,
+                with_assistant: false,
+            },
+        )
+        .expect("opens the active contact");
+    let conversation = store
+        .conversations()
+        .get(org.id, opened.conversation_id)
+        .expect("reads the conversation");
+    assert_eq!(conversation.customer_name, None);
+    let contact_name = |store: &Store| -> String {
+        let conn = rusqlite::Connection::open(store.harness_path()).expect("opens db");
+        conn.query_row(
+            "SELECT name FROM org_contacts WHERE org_id = ?1 AND identity = ?2",
+            rusqlite::params![org.id.to_string(), format!("phone:{phone}")],
+            |row| row.get(0),
+        )
+        .expect("reads the org contact name")
+    };
+    assert_eq!(contact_name(store), "Saved Person");
+
+    let received = store
+        .inbox()
+        .receive_from_channel(
+            org.id,
+            NewChannelInboxItem {
+                integration_id: integration,
+                channel: "whatsapp".to_owned(),
+                external_id: "M-CTA16-1".to_owned(),
+                peer: phone.to_owned(),
+                event_json: "{}".to_owned(),
+                text: "hello".to_owned(),
+                attachments: Vec::new(),
+                customer_name: Some("Push Person".to_owned()),
+            },
+        )
+        .expect("receives the reply");
+    assert!(matches!(received.situation, Received::New));
+    assert_eq!(received.message.conversation_id, opened.conversation_id);
+    let conversation = store
+        .conversations()
+        .get(org.id, received.message.conversation_id)
+        .expect("reads the conversation");
+    assert_eq!(conversation.customer_name.as_deref(), Some("Push Person"));
+    assert_eq!(contact_name(store), "Saved Person");
+
+    store
+        .contacts()
+        .apply_observations(
+            org.id,
+            integration,
+            &[ContactObservation {
+                external_key: phone.to_owned(),
+                phone: Some(phone.to_owned()),
+                alias: None,
+                address_book_name: AddressBookName::Keep,
+                business_name: Some("Business Name".to_owned()),
+                profile_name: Some("Profile Name".to_owned()),
+                details: None,
+                source: ObservationSource::Profile,
+                line_phone: None,
+                observed_at: 5_000,
+            }],
+        )
+        .expect("applies the profile");
+    assert_eq!(contact_name(store), "Saved Person");
+    let conn = rusqlite::Connection::open(store.harness_path()).expect("opens db");
+    let display: String = conn
+        .query_row(
+            "SELECT display_name FROM channel_contacts WHERE org_id = ?1 AND external_key = ?2",
+            rusqlite::params![org.id.to_string(), phone],
+            |row| row.get(0),
+        )
+        .expect("reads the channel display name");
+    assert_eq!(display, "Saved Person");
+    drop(conn);
+
+    let second_phone = "5511999990102";
+    let second_open = store
+        .active_contact()
+        .open(
+            org.id,
+            ActiveContactOpenRequest {
+                actor_id: "user:ana".to_owned(),
+                target: ActiveContactTarget::Phone(second_phone.to_owned()),
+                integration_id: integration,
+                destination: ActiveContactDestination::Department(department),
+                existing: ActiveContactExistingChoice::Reopen,
+                expected_version: None,
+                with_assistant: false,
+            },
+        )
+        .expect("opens the second active contact");
+    let second_received = store
+        .inbox()
+        .receive_from_channel(
+            org.id,
+            NewChannelInboxItem {
+                integration_id: integration,
+                channel: "whatsapp".to_owned(),
+                external_id: "M-CTA16-2".to_owned(),
+                peer: second_phone.to_owned(),
+                event_json: "{}".to_owned(),
+                text: "hello again".to_owned(),
+                attachments: Vec::new(),
+                customer_name: Some("Filled Person".to_owned()),
+            },
+        )
+        .expect("receives the second reply");
+    assert!(matches!(second_received.situation, Received::New));
+    assert_eq!(
+        second_received.message.conversation_id,
+        second_open.conversation_id
+    );
+    let second_conversation = store
+        .conversations()
+        .get(org.id, second_open.conversation_id)
+        .expect("reads the second conversation");
+    assert_eq!(
+        second_conversation.customer_name.as_deref(),
+        Some("Filled Person")
+    );
+    let conn = rusqlite::Connection::open(store.harness_path()).expect("opens db");
+    let second_name: String = conn
+        .query_row(
+            "SELECT name FROM org_contacts WHERE org_id = ?1 AND identity = ?2",
+            rusqlite::params![org.id.to_string(), format!("phone:{second_phone}")],
+            |row| row.get(0),
+        )
+        .expect("reads the filled org contact name");
+    assert_eq!(second_name, "Filled Person");
 }
 
 fn create_integration(store: &Store, org: OrgId, agent: poph_types::AgentId) -> IntegrationId {
