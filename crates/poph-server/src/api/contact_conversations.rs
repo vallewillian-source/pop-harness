@@ -1,5 +1,4 @@
 use std::collections::{BTreeSet, HashMap};
-use std::time::Duration;
 
 use axum::Json;
 use axum::Router;
@@ -31,7 +30,6 @@ use crate::state::ServerState;
 
 const LIMIT_HUMAN_TEXT_BYTES: usize = 16 * 1024;
 const LIMIT_CLIENT_MESSAGE_ID: usize = 128;
-const NUMBER_CHECK_TIMEOUT: Duration = Duration::from_secs(10);
 const REASON_CONVERSATION_EXISTS: &str = "conversation_exists";
 const REASON_CHANNEL_DISCONNECTED: &str = "channel_disconnected";
 
@@ -173,7 +171,7 @@ fn channel_plan(contact: &StartableContact, integration: IntegrationId) -> Chann
     }
 }
 
-async fn kind_supports_start(state: &ServerState, kind: &str) -> bool {
+pub(super) async fn kind_supports_start(state: &ServerState, kind: &str) -> bool {
     match state.manifests.manifest(kind).await {
         Ok(manifest) => manifest.capabilities.start_conversation,
         Err(ManifestFailure::Undeclared) => kind.eq_ignore_ascii_case("whatsapp"),
@@ -210,14 +208,6 @@ fn conversation_exists_error(id: ConversationId, visible: bool) -> ApiError {
     }
 }
 
-fn not_on_channel() -> ApiError {
-    ApiError::new(
-        StatusCode::CONFLICT,
-        "not_on_channel",
-        "the number does not have WhatsApp",
-    )
-}
-
 fn not_compatible() -> ApiError {
     ApiError::new(
         StatusCode::CONFLICT,
@@ -233,14 +223,6 @@ fn channel_disconnected(integration: IntegrationId) -> ApiError {
         "the channel is disconnected",
     )
     .with_details(json!({ "integration_id": integration.to_string() }))
-}
-
-fn channel_check_failed() -> ApiError {
-    ApiError::new(
-        StatusCode::SERVICE_UNAVAILABLE,
-        "channel_check_failed",
-        "could not verify whether the number has WhatsApp; try again",
-    )
 }
 
 fn idempotency_conflict() -> ApiError {
@@ -354,11 +336,14 @@ pub async fn start(
 ) -> Result<Response, ApiError> {
     let org = parse_path_id::<OrgId>(&path.org_id)?;
     ident.require_org(org)?;
+    let visibility = contact_visibility(&state, org, &ident)?;
+    let Some(person) = visibility.actor.person.clone() else {
+        return Err(super::active_contact::actor_required());
+    };
     let contact_id = path.contact_id.trim();
     if contact_id.is_empty() {
         return Err(contact_not_found(contact_id));
     }
-    let visibility = contact_visibility(&state, org, &ident)?;
     let Some(contact) =
         state
             .store
@@ -454,23 +439,9 @@ pub async fn start(
     let mut keys = plan.keys.clone();
     let mut correction: Option<ChannelCorrection> = None;
     if !had_closed && let Some(phone) = plan.verify_phone.clone() {
-        let client = state
-            .whatsapp_resolver()
-            .by_integration(org, integration)
-            .and_then(|channel| channel.client);
-        let Some(client) = client else {
-            return Err(channel_check_failed());
-        };
-        let status =
-            match tokio::time::timeout(NUMBER_CHECK_TIMEOUT, client.check_whatsapp_number(&phone))
-                .await
-            {
-                Ok(Ok(status)) => status,
-                _ => return Err(channel_check_failed()),
-            };
-        if !status.exists {
-            return Err(not_on_channel());
-        }
+        let verified =
+            super::active_contact::verify_number(&state, org, &person, integration, &phone).await?;
+        let status = verified.status;
         peer = status.external_key(&phone);
         let corrected_phone = status.phone.clone().or_else(|| all_digits(&peer));
         let corrected_alias = status.lid.clone().or_else(|| plan.origin_alias.clone());

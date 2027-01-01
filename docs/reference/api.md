@@ -305,9 +305,12 @@ The Console and the scripts match by `code`, never by `message`.
 | POST | `/admin/v1/orgs/{org_id}/contacts/{contact_id}/conversations` | write level | starts (or reports) a conversation; `201` created, `200` repeated `client_message_id` |
 | POST | `/admin/v1/orgs/{org_id}/contacts/{contact_id}/refresh` | write level on a visible channel | refreshes stored profile details from the channel (rate-limited) |
 | GET | `/admin/v1/orgs/{org_id}/contacts/{contact_id}/avatar` | scope of the org | contact picture bytes from the avatar cache |
+| GET | `/admin/v1/orgs/{org_id}/active-contact/targets` | write level for an identified person | contacts of the org and of its compatible channels grouped in sections (`q`, `source`, `cursor`, `limit`) |
+| POST | `/admin/v1/orgs/{org_id}/active-contact/check` | write level for an identified person | verifies the number on the selected line and previews the reopen without writing |
+| POST | `/admin/v1/orgs/{org_id}/active-contact` | write level for an identified person | creates, reopens or takes over a conversation; `201` created, `200` otherwise |
 | GET | `/admin/v1/orgs/{org_id}/manifests` | scope of the org | plugins declared in `[plugins].integrations`: one item per `kind` with `name`, `version` and `situation` (`ok`/`unavailable`) |
 | GET | `/admin/v1/orgs/{org_id}/manifests/{kind}` | scope of the org | manifest of the plugin declared in `[plugins].integrations`: capabilities, limits and JSON Schema of configuration and secrets |
-| GET | `/admin/v1/orgs/{org_id}/capabilities` | scope of the org | capabilities of the instance without any secret or address: `llm.configured` and `llm.default_model` (the instance `[llm]`), `search.ready` (the turn engine has the knowledge base), `handoff.native_tool` (the turn engine is built) and `contacts.available` (the instance serves the contacts read and synchronization API) |
+| GET | `/admin/v1/orgs/{org_id}/capabilities` | scope of the org | capabilities of the instance without any secret or address: `llm.configured` and `llm.default_model` (the instance `[llm]`), `search.ready` (the turn engine has the knowledge base), `handoff.native_tool` (the turn engine is built), `contacts.available` (the instance serves the contacts read and synchronization API) and `active_contact.available` (the instance serves the active contact routes) |
 | POST | `/admin/v1/cluster/reload` | **global** | rereads the `cluster.toml` in the live process and swaps the map; an invalid file keeps the previous map (`400 invalid_cluster`) |
 | GET/PUT | `/admin/v1/instance/model` | **global** | managed instance model settings: effective address, model, source and read-only per field, `has_key` boolean (never the key) and reload state; `PUT` saves encrypted in `managed.json` and requests the in-process reload (`409 read_only_field`, `409 reload_in_progress`, `409 managed_mode_required`) |
 | GET | `/admin/v1/instance/update` | **global** | state of the daily public release check: `enabled`, `current_version`, `latest_version`, `available`, `urgent`, `checked_at`, `notes`, `url` and `command`; requires a platform identity |
@@ -579,6 +582,9 @@ Columns:
 | Contacts | POST | `/admin/v1/orgs/{org_id}/contacts/{contact_id}/conversations` | exception: the CLI has no new conversation command | n/a | yes | yes |
 | Contacts | POST | `/admin/v1/orgs/{org_id}/contacts/{contact_id}/refresh` | exception: the CLI has no contact profile refresh command | n/a | n/a | yes |
 | Contacts | GET | `/admin/v1/orgs/{org_id}/contacts/{contact_id}/avatar` | exception: the CLI has no contact avatar command | n/a | n/a | yes |
+| Active contact | GET | `/admin/v1/orgs/{org_id}/active-contact/targets` | exception: the CLI has no active contact command | n/a | n/a | yes |
+| Active contact | POST | `/admin/v1/orgs/{org_id}/active-contact/check` | exception: the CLI has no active contact command | n/a | n/a | yes |
+| Active contact | POST | `/admin/v1/orgs/{org_id}/active-contact` | exception: the CLI has no active contact command | n/a | yes | yes |
 | Cluster | POST | `/admin/v1/cluster/reload` | exception: the CLI reads and validates the map (`poph cluster show/check`), but the reload of the live process is HTTP only | n/a | n/a | n/a |
 | Instance model | GET | `/admin/v1/instance/model` | exception: the CLI has no instance model command | n/a | n/a | n/a |
 | Instance model | PUT | `/admin/v1/instance/model` | exception: the CLI has no instance model command | n/a | yes | n/a |

@@ -100,7 +100,7 @@ const capabilities = {
     llm: { configured: true, default_model: "model-1" },
     search: { ready: true },
     handoff: { native_tool: true },
-    contacts: { available: true },
+    contacts: { available: true },    active_contact: { available: true },
 };
 
 function dataWith(count: number): HomeData {

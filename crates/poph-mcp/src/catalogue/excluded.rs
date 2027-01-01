@@ -1,6 +1,6 @@
 pub type Exclusion = (&'static str, &'static str, &'static str);
 
-pub const EXCLUSIONS: [Exclusion; 67] = [
+pub const EXCLUSIONS: [Exclusion; 70] = [
     (
         "POST",
         "/admin/v1/orgs/example",
@@ -285,6 +285,21 @@ pub const EXCLUSIONS: [Exclusion; 67] = [
     (
         "GET",
         "/admin/v1/orgs/{org_id}/contacts/{contact_id}/avatar",
+        "personal data",
+    ),
+    (
+        "GET",
+        "/admin/v1/orgs/{org_id}/active-contact/targets",
+        "personal data",
+    ),
+    (
+        "POST",
+        "/admin/v1/orgs/{org_id}/active-contact/check",
+        "personal data",
+    ),
+    (
+        "POST",
+        "/admin/v1/orgs/{org_id}/active-contact",
         "personal data",
     ),
     (

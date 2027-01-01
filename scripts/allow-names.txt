@@ -208,8 +208,28 @@ name	access_level	published column: access_level
 name	action	flow language word, frozen by P6
 name	ActionData	published openapi schema: ActionData
 name	actions	published route: actions
-name	active	published cli flag: active
+name	active	published route: active
+name	active_contact	published json field: active_contact
 name	active_flow_nodes	published json field: active_flow_nodes
+name	ActiveContactAssistantJson	published openapi schema: ActiveContactAssistantJson
+name	ActiveContactAttendantJson	published openapi schema: ActiveContactAttendantJson
+name	ActiveContactCapabilityJson	published openapi schema: ActiveContactCapabilityJson
+name	ActiveContactChannelJson	published openapi schema: ActiveContactChannelJson
+name	ActiveContactCheckBody	published openapi schema: ActiveContactCheckBody
+name	ActiveContactCheckJson	published openapi schema: ActiveContactCheckJson
+name	ActiveContactContactJson	published openapi schema: ActiveContactContactJson
+name	ActiveContactDepartmentJson	published openapi schema: ActiveContactDepartmentJson
+name	ActiveContactDestinationBody	published openapi schema: ActiveContactDestinationBody
+name	ActiveContactExistingBody	published openapi schema: ActiveContactExistingBody
+name	ActiveContactExistingJson	published openapi schema: ActiveContactExistingJson
+name	ActiveContactListItemJson	published openapi schema: ActiveContactListItemJson
+name	ActiveContactOpenBody	published openapi schema: ActiveContactOpenBody
+name	ActiveContactOpenedJson	published openapi schema: ActiveContactOpenedJson
+name	ActiveContactOriginJson	published openapi schema: ActiveContactOriginJson
+name	ActiveContactSectionJson	published openapi schema: ActiveContactSectionJson
+name	ActiveContactTargetBody	published openapi schema: ActiveContactTargetBody
+name	ActiveContactTargetJson	published openapi schema: ActiveContactTargetJson
+name	ActiveContactTargetsJson	published openapi schema: ActiveContactTargetsJson
 name	activity	published route: activity
 name	actor	published json field: actor
 name	actor_id	published column: actor_id
@@ -326,6 +346,7 @@ name	attachments	published table: attachments
 name	attachments_json	published column: attachments_json
 name	attempt	published json field: attempt
 name	attempts	published column: attempts
+name	attended_by	published json field: attended_by
 name	audience	published column: audience
 name	audit_log	published table: audit_log
 name	auth	published column: auth
@@ -346,6 +367,7 @@ name	avatar_border_color	published column: avatar_border_color
 name	avatar_mime	published column: avatar_mime
 name	avatar_sha256	published column: avatar_sha256
 name	avatar_size_bytes	published column: avatar_size_bytes
+name	avatar_url	published json field: avatar_url
 name	avatar_version	published column: avatar_version
 name	avatars	published cli command: avatars
 name	avg_messages_per_conversation	published json field: avg_messages_per_conversation
@@ -408,7 +430,7 @@ name	chat	published route: chat
 name	chat_address	published plugin protocol: chat_address
 name	chat_alias	published column: chat_alias
 name	chat_key	published column: chat_key
-name	check	published cli command: check
+name	check	published route: check
 name	checked_at	published json field: checked_at
 name	client_message_id	published json field: client_message_id
 name	client_name	published column: client_name
@@ -439,7 +461,7 @@ name	configuration	published json field: configuration
 name	configured	published json field: configured
 name	connected	published json field: connected
 name	connection_state	published column: connection_state
-name	contact	published cli flag: contact
+name	contact	published route: contact
 name	contact_avatars	published table: contact_avatars
 name	ContactChannelJson	published openapi schema: ContactChannelJson
 name	ContactChannelsJson	published openapi schema: ContactChannelsJson
@@ -654,7 +676,9 @@ name	example	published route: example
 name	ExampleOrgJson	published openapi schema: ExampleOrgJson
 name	excludes	published column: excludes
 name	execution_id	published column: execution_id
+name	existing	published json field: existing
 name	expected_digest	published json field: expected_digest
+name	expected_version	published json field: expected_version
 name	expires_at	published column: expires_at
 name	export	published cli command: export
 name	exported_at	published backup: exported_at
@@ -1194,6 +1218,9 @@ name	operator_name	published column: operator_name
 name	options	published json field: options
 name	order	published column: order
 name	org	published json field: org
+name	org_active_contact_check	published operation id: org_active_contact_check
+name	org_active_contact_open	published operation id: org_active_contact_open
+name	org_active_contact_targets	published operation id: org_active_contact_targets
 name	org_capabilities	published operation id: org_capabilities
 name	org_contact_avatar	published operation id: org_contact_avatar
 name	org_contact_channels	published operation id: org_contact_channels
@@ -1264,6 +1291,7 @@ name	per_org_bytes	published toml key: per_org_bytes
 name	per_org_entries	published toml key: per_org_entries
 name	person_eligible	published column: person_eligible
 name	personal	published json field: personal
+name	personal_line	published json field: personal_line
 name	personal_owner_id	published column: personal_owner_id
 name	phone	published column: phone
 name	plans_url	published json field: plans_url
@@ -1594,6 +1622,8 @@ name	secrets	published json field: secrets
 name	secrets_enc	published column: secrets_enc
 name	secrets_filled	published json field: secrets_filled
 name	section	published json field: section
+name	sections	published json field: sections
+name	selected	published json field: selected
 name	semantic_equality	published json field: semantic_equality
 name	send_document	flow language word, frozen by P6
 name	sender	published plugin protocol: sender
@@ -1664,6 +1694,7 @@ name	structured	published json field: structured
 name	structured_json	published column: structured_json
 name	submit	published operation id: submit
 name	subscriptions	published route: subscriptions
+name	suggested	published json field: suggested
 name	suggested_questions	published json field: suggested_questions
 name	summary	published column: summary
 name	SummaryJson	published openapi schema: SummaryJson
@@ -1675,8 +1706,10 @@ name	tag	published cli flag: tag
 name	tags	published json field: tags
 name	tags_json	published column: tags_json
 name	takeover	published route: takeover
+name	target	published json field: target
 name	target_department_id	published column: target_department_id
 name	target_external_id	published column: target_external_id
+name	targets	published route: targets
 name	team	published json field: team
 name	temperature	published column: temperature
 name	test	published route: test
@@ -1844,6 +1877,7 @@ name	whatsapp_qrcode	published operation id: whatsapp_qrcode
 name	whatsapp_state	published operation id: whatsapp_state
 name	width	published column: width
 name	with	published cli flag: with
+name	with_assistant	published json field: with_assistant
 name	with_conversations	published backup: with_conversations
 name	withdraw	published cli command: withdraw
 name	write	published cli flag: write

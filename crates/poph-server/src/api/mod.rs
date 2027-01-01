@@ -1,3 +1,4 @@
+mod active_contact;
 mod actor_offboarding;
 mod adapter_chat;
 mod agent_avatars;
@@ -525,6 +526,7 @@ pub(crate) fn rest_router(state: ServerState) -> Router {
         .merge(instance_model::routes())
         .merge(instance_update::routes())
         .merge(contact_conversations::routes())
+        .merge(active_contact::routes())
         .merge(files::routes(state.media_limit()))
         .merge(internal_chat::routes())
         .merge(members::routes())
@@ -805,6 +807,9 @@ pub fn document() -> utoipa::openapi::OpenApi {
         instance_update::show,
         contact_conversations::channels,
         contact_conversations::start,
+        active_contact::targets,
+        active_contact::check,
+        active_contact::open,
     ),
     components(schemas(
         integrations::IntegrationData,
@@ -962,6 +967,24 @@ pub fn document() -> utoipa::openapi::OpenApi {
         contact_conversations::StartedConversationJson,
         contact_conversations::ContactChannelsJson,
         contact_conversations::ContactChannelJson,
+        active_contact::ActiveContactTargetBody,
+        active_contact::ActiveContactDestinationBody,
+        active_contact::ActiveContactExistingBody,
+        active_contact::ActiveContactCheckBody,
+        active_contact::ActiveContactOpenBody,
+        active_contact::ActiveContactTargetJson,
+        active_contact::ActiveContactOriginJson,
+        active_contact::ActiveContactListItemJson,
+        active_contact::ActiveContactSectionJson,
+        active_contact::ActiveContactTargetsJson,
+        active_contact::ActiveContactContactJson,
+        active_contact::ActiveContactChannelJson,
+        active_contact::ActiveContactDepartmentJson,
+        active_contact::ActiveContactAttendantJson,
+        active_contact::ActiveContactExistingJson,
+        active_contact::ActiveContactAssistantJson,
+        active_contact::ActiveContactCheckJson,
+        active_contact::ActiveContactOpenedJson,
     )),
     tags(
         (name = "orgs", description = "Orgs (tenants)"),

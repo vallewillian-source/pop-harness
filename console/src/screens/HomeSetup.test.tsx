@@ -105,6 +105,7 @@ function homeData(withAgent: boolean): HomeData {
             search: { ready: true },
             handoff: { native_tool: true },
             contacts: { available: true },
+            active_contact: { available: true },
         },
         latestRealTurnState: null,
     };

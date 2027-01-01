@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, Weak};
 
-use poph_evolution::ProfileData;
+use poph_evolution::{NumberStatus, ProfileData};
 use poph_store::contact_names::sanitize_details;
 use poph_types::{ContactObservation, IntegrationId, OrgId};
 use serde_json::{Value, json};
@@ -12,6 +12,10 @@ use crate::ServerState;
 pub const PROFILE_VALIDITY_MS: i64 = 30 * 24 * 60 * 60 * 1000;
 pub const PROFILE_PER_MINUTE: u32 = 6;
 pub const PROFILE_PER_DAY: u32 = 200;
+pub const ACTIVE_CONTACT_CHECK_PER_ACTOR_MINUTE: u32 = 10;
+pub const ACTIVE_CONTACT_CHECK_PER_LINE_MINUTE: u32 = 20;
+pub const ACTIVE_CONTACT_CHECK_PER_LINE_DAY: u32 = 500;
+pub const ACTIVE_CONTACT_NUMBER_CACHE_MS: i64 = 10 * 60 * 1000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProfileTarget {
@@ -71,12 +75,46 @@ impl IntegrationTokens {
     }
 }
 
+struct ActorTokens {
+    minute: f64,
+    minute_at: i64,
+}
+
+impl ActorTokens {
+    fn new(now: i64, per_minute: u32) -> Self {
+        Self {
+            minute: f64::from(per_minute),
+            minute_at: now,
+        }
+    }
+
+    fn refill(&mut self, now: i64, per_minute: u32) {
+        if now > self.minute_at {
+            let elapsed = (now - self.minute_at) as f64;
+            self.minute = (self.minute + elapsed * f64::from(per_minute) / 60_000.0)
+                .min(f64::from(per_minute));
+            self.minute_at = now;
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+struct CachedNumberStatus {
+    status: NumberStatus,
+    stored_at: i64,
+}
+
 type ProfileLockKey = (OrgId, IntegrationId, String);
 type RateLimitKey = (OrgId, IntegrationId);
+type ActorRateLimitKey = (OrgId, String);
+type NumberCacheKey = (OrgId, IntegrationId, String);
 
 pub struct ContactProfile {
     locks: Mutex<HashMap<ProfileLockKey, Weak<AsyncMutex<()>>>>,
     rate_limits: Mutex<HashMap<RateLimitKey, IntegrationTokens>>,
+    actor_rates: Mutex<HashMap<ActorRateLimitKey, ActorTokens>>,
+    check_rates: Mutex<HashMap<RateLimitKey, IntegrationTokens>>,
+    number_cache: Mutex<HashMap<NumberCacheKey, CachedNumberStatus>>,
 }
 
 impl Default for ContactProfile {
@@ -90,6 +128,9 @@ impl ContactProfile {
         Self {
             locks: Mutex::new(HashMap::new()),
             rate_limits: Mutex::new(HashMap::new()),
+            actor_rates: Mutex::new(HashMap::new()),
+            check_rates: Mutex::new(HashMap::new()),
+            number_cache: Mutex::new(HashMap::new()),
         }
     }
 
@@ -145,6 +186,107 @@ impl ContactProfile {
         } else {
             false
         }
+    }
+
+    pub fn take_active_contact_check(
+        &self,
+        org: OrgId,
+        actor: &str,
+        integration: IntegrationId,
+        now: i64,
+    ) -> bool {
+        self.take_active_contact_check_with(
+            org,
+            actor,
+            integration,
+            now,
+            ACTIVE_CONTACT_CHECK_PER_ACTOR_MINUTE,
+            ACTIVE_CONTACT_CHECK_PER_LINE_MINUTE,
+            ACTIVE_CONTACT_CHECK_PER_LINE_DAY,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn take_active_contact_check_with(
+        &self,
+        org: OrgId,
+        actor: &str,
+        integration: IntegrationId,
+        now: i64,
+        per_actor_minute: u32,
+        per_line_minute: u32,
+        per_line_day: u32,
+    ) -> bool {
+        let mut actors = self
+            .actor_rates
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        let actor_tokens = actors
+            .entry((org, actor.to_owned()))
+            .or_insert_with(|| ActorTokens::new(now, per_actor_minute));
+        actor_tokens.refill(now, per_actor_minute);
+        let mut lines = self
+            .check_rates
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        let line_tokens = lines
+            .entry((org, integration))
+            .or_insert_with(|| IntegrationTokens::new(now, per_line_minute, per_line_day));
+        line_tokens.refill(now, per_line_minute, per_line_day);
+        if actor_tokens.minute >= 1.0 && line_tokens.minute >= 1.0 && line_tokens.day >= 1.0 {
+            actor_tokens.minute -= 1.0;
+            line_tokens.minute -= 1.0;
+            line_tokens.day -= 1.0;
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn cached_number(
+        &self,
+        org: OrgId,
+        integration: IntegrationId,
+        digits: &str,
+        now: i64,
+    ) -> Option<NumberStatus> {
+        let mut cache = self
+            .number_cache
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        let key = (org, integration, digits.to_owned());
+        let expired = cache.get(&key).is_some_and(|entry| {
+            now.saturating_sub(entry.stored_at) >= ACTIVE_CONTACT_NUMBER_CACHE_MS
+        });
+        if expired {
+            cache.remove(&key);
+            return None;
+        }
+        cache.get(&key).map(|entry| entry.status.clone())
+    }
+
+    pub fn store_number(
+        &self,
+        org: OrgId,
+        integration: IntegrationId,
+        digits: &str,
+        status: NumberStatus,
+        now: i64,
+    ) {
+        let mut cache = self
+            .number_cache
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner());
+        cache.retain(|_, entry| {
+            now.saturating_sub(entry.stored_at) < ACTIVE_CONTACT_NUMBER_CACHE_MS
+        });
+        cache.insert(
+            (org, integration, digits.to_owned()),
+            CachedNumberStatus {
+                status,
+                stored_at: now,
+            },
+        );
     }
 }
 
@@ -334,6 +476,110 @@ mod tests {
         assert!(daily.take_rate_with(org, channel, now, 10, 2));
         assert!(!daily.take_rate_with(org, channel, now, 10, 2));
         assert!(daily.take_rate_with(org, channel, now + 86_400_000, 10, 2));
+    }
+
+    #[test]
+    fn active_contact_check_limits_are_separate_from_profile_limits() {
+        let profile = ContactProfile::new();
+        let org = OrgId::generate();
+        let channel = IntegrationId::generate();
+        let now = 1_800_000_000_000;
+        for _ in 0..PROFILE_PER_MINUTE {
+            assert!(profile.take_rate(org, channel, now));
+        }
+        assert!(!profile.take_rate(org, channel, now));
+        for index in 0..ACTIVE_CONTACT_CHECK_PER_ACTOR_MINUTE {
+            assert!(profile.take_active_contact_check(
+                org,
+                "user:ana",
+                channel,
+                now + i64::from(index)
+            ));
+        }
+        assert!(!profile.take_active_contact_check(org, "user:ana", channel, now + 20));
+        assert!(profile.take_active_contact_check(org, "user:bruno", channel, now + 20));
+        let profile_channel = ContactProfile::new();
+        for _ in 0..PROFILE_PER_MINUTE {
+            assert!(profile_channel.take_rate(org, channel, now));
+        }
+        for index in 0..ACTIVE_CONTACT_CHECK_PER_ACTOR_MINUTE {
+            assert!(profile_channel.take_active_contact_check(
+                org,
+                "user:ana",
+                channel,
+                now + i64::from(index)
+            ));
+        }
+    }
+
+    #[test]
+    fn active_contact_line_limit_enforces_minute_and_day_windows() {
+        let profile = ContactProfile::new();
+        let org = OrgId::generate();
+        let channel = IntegrationId::generate();
+        let now = 1_800_000_000_000;
+        for index in 0..ACTIVE_CONTACT_CHECK_PER_LINE_MINUTE {
+            let actor = format!("user:person{index}");
+            assert!(profile.take_active_contact_check(org, &actor, channel, now));
+        }
+        assert!(!profile.take_active_contact_check(org, "user:bruno", channel, now));
+        assert!(profile.take_active_contact_check(org, "user:ana", channel, now + 60_000));
+
+        let daily = ContactProfile::new();
+        for _ in 0..ACTIVE_CONTACT_CHECK_PER_LINE_DAY {
+            assert!(daily.take_active_contact_check_with(
+                org,
+                "user:ana",
+                channel,
+                now,
+                10_000,
+                10_000,
+                ACTIVE_CONTACT_CHECK_PER_LINE_DAY,
+            ));
+        }
+        assert!(!daily.take_active_contact_check_with(
+            org,
+            "user:ana",
+            channel,
+            now,
+            10_000,
+            10_000,
+            ACTIVE_CONTACT_CHECK_PER_LINE_DAY,
+        ));
+        let small_day = ContactProfile::new();
+        assert!(small_day.take_active_contact_check_with(org, "user:ana", channel, now, 10, 10, 2));
+        assert!(small_day.take_active_contact_check_with(org, "user:ana", channel, now, 10, 10, 2));
+        assert!(
+            !small_day.take_active_contact_check_with(org, "user:ana", channel, now, 10, 10, 2)
+        );
+    }
+
+    #[test]
+    fn number_cache_keeps_valid_results_for_ten_minutes() {
+        let profile = ContactProfile::new();
+        let org = OrgId::generate();
+        let channel = IntegrationId::generate();
+        let now = 1_800_000_000_000;
+        let status = NumberStatus {
+            exists: true,
+            phone: Some("5511990000001".to_owned()),
+            jid: Some("5511990000001@s.whatsapp.net".to_owned()),
+            lid: None,
+        };
+        profile.store_number(org, channel, "5511990000001", status.clone(), now);
+        assert_eq!(
+            profile.cached_number(org, channel, "5511990000001", now + 599_999),
+            Some(status)
+        );
+        assert_eq!(
+            profile.cached_number(org, channel, "5511990000001", now + 600_000),
+            None
+        );
+        let other_channel = IntegrationId::generate();
+        assert_eq!(
+            profile.cached_number(org, other_channel, "5511990000001", now),
+            None
+        );
     }
 
     #[test]

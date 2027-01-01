@@ -1,5 +1,6 @@
 mod common;
 
+mod active_contact;
 mod actor_offboarding;
 mod adapter_chat;
 mod adapter_chat_turns;

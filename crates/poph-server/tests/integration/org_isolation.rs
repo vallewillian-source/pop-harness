@@ -890,6 +890,25 @@ fn cases() -> Vec<IsolationCase> {
             "/admin/v1/orgs/{org_id}/contacts/{contact_id}/avatar",
             Empty,
         ),
+        isolation_case(
+            "get",
+            "/admin/v1/orgs/{org_id}/active-contact/targets",
+            Empty,
+        ),
+        isolation_case(
+            "post",
+            "/admin/v1/orgs/{org_id}/active-contact/check",
+            Json(
+                r#"{"target":{"kind":"phone","phone":"5511999999999"},"integration_id":null,"destination":{"kind":"personal"}}"#,
+            ),
+        ),
+        isolation_case(
+            "post",
+            "/admin/v1/orgs/{org_id}/active-contact",
+            Json(
+                r#"{"target":{"kind":"phone","phone":"5511999999999"},"integration_id":null,"destination":{"kind":"personal"},"existing":"reopen","expected_version":null,"with_assistant":false}"#,
+            ),
+        ),
         isolation_case("get", "/admin/v1/orgs/{org_id}/tokens", Empty),
         isolation_case(
             "post",
@@ -1549,6 +1568,9 @@ fn expected_control(method: &str, model: &str) -> Option<u16> {
     }
     if model.ends_with("/contacts/{contact_id}/avatar") {
         return Some(404);
+    }
+    if model.ends_with("/active-contact/targets") {
+        return Some(403);
     }
     if model.ends_with("/analytics/sla") {
         return Some(422);
