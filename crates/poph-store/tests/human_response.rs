@@ -985,3 +985,351 @@ fn human_file_on_closed_whatsapp_conversation_reopens_to_sender() {
     );
     assert_eq!(audit_count(store, org.id, conversation.id, "reopen"), 1);
 }
+
+fn flag_after_first_message(
+    store: &Store,
+    org: OrgId,
+    conversation: ConversationId,
+    personal_owner: Option<&str>,
+) {
+    connection(store)
+        .execute(
+            "UPDATE conversations
+                SET status = 'transferred', assignee_id = 'user:ana', assigned_at = 1,
+                    assistant_after_first_message = 1, personal_owner_id = ?3
+              WHERE org_id = ?1 AND id = ?2",
+            params![org.to_string(), conversation.to_string(), personal_owner],
+        )
+        .expect("flags the conversation");
+}
+
+fn assignment_of(store: &Store, org: OrgId, conversation: ConversationId) -> Option<String> {
+    store
+        .conversations()
+        .assignments(org, &[conversation])
+        .expect("reads the assignment")
+        .remove(&conversation)
+        .expect("the assignment row")
+        .assignee_id
+}
+
+fn conversation_events(
+    store: &Store,
+    org: OrgId,
+    conversation: ConversationId,
+    kind: &str,
+) -> Vec<String> {
+    let conn = connection(store);
+    let mut statement = conn
+        .prepare(
+            "SELECT payload FROM org_events
+              WHERE org_id = ?1 AND conversation_id = ?2 AND kind = ?3
+              ORDER BY seq",
+        )
+        .expect("prepares the event query");
+    let rows = statement
+        .query_map(
+            params![org.to_string(), conversation.to_string(), kind],
+            |row| row.get(0),
+        )
+        .expect("queries the events");
+    rows.collect::<rusqlite::Result<Vec<String>>>()
+        .expect("collects the events")
+}
+
+#[test]
+fn first_human_message_returns_to_assistant_and_clears_the_option() {
+    let scenario = Scenario::new("return-assistant");
+    let store = scenario.store();
+    let (org, conversation) =
+        org_and_conversation_on(store, "return-assistant", "whatsapp", "5511999990101");
+    flag_after_first_message(store, org.id, conversation.id, None);
+
+    let outcome = write_message(
+        store,
+        org.id,
+        conversation.id,
+        "first-message",
+        "hello customer",
+        "user:ana",
+    )
+    .expect("records the first human message");
+    let HumanMessageOutcome::Stored(human) = outcome else {
+        panic!("expected Stored, got {outcome:?}");
+    };
+    assert!(!human.transferred, "the human was already in charge");
+    assert!(!human.reopened);
+
+    let later = store
+        .conversations()
+        .get(org.id, conversation.id)
+        .expect("reads the conversation");
+    assert_eq!(later.status, ConversationStatus::Open);
+    assert_eq!(assignment_of(store, org.id, conversation.id), None);
+    assert!(!later.assistant_after_first_message);
+    assert_eq!(later.version, 2, "the handback changes the version");
+    let assignment = store
+        .conversations()
+        .assignments(org.id, &[conversation.id])
+        .expect("reads the assignment")
+        .remove(&conversation.id)
+        .expect("the assignment row");
+    assert_eq!(assignment.assigned_at, None);
+
+    let detail: String = connection(store)
+        .query_row(
+            "SELECT detail_json FROM audit_log
+              WHERE action = 'human_takeover' AND entity_id = ?1",
+            [conversation.id.to_string()],
+            |row| row.get(0),
+        )
+        .expect("reads the audit detail");
+    let detail: serde_json::Value = serde_json::from_str(&detail).expect("detail json");
+    assert_eq!(detail["returned_to_assistant"], true);
+
+    let updated = conversation_events(store, org.id, conversation.id, "conversation.updated");
+    let last: serde_json::Value =
+        serde_json::from_str(updated.last().expect("updated event")).expect("event payload");
+    assert_eq!(last["status"], "open");
+    assert_eq!(last["assignee_id"], serde_json::Value::Null);
+    let assignment_events =
+        conversation_events(store, org.id, conversation.id, "assignment.changed");
+    assert_eq!(assignment_events.len(), 1);
+    let assignment_event: serde_json::Value =
+        serde_json::from_str(&assignment_events[0]).expect("assignment payload");
+    assert_eq!(assignment_event["status"], "open");
+    assert_eq!(assignment_event["assignee_id"], serde_json::Value::Null);
+    assert_eq!(assignment_event["previous_assignee_id"], "user:ana");
+}
+
+#[test]
+fn second_human_message_takes_over_again_after_the_handback() {
+    let scenario = Scenario::new("second-takeover");
+    let store = scenario.store();
+    let (org, conversation) =
+        org_and_conversation_on(store, "second-takeover", "whatsapp", "5511999990102");
+    flag_after_first_message(store, org.id, conversation.id, None);
+
+    write_message(
+        store,
+        org.id,
+        conversation.id,
+        "first-message",
+        "hello customer",
+        "user:ana",
+    )
+    .expect("records the first human message");
+    let after_first = store
+        .conversations()
+        .get(org.id, conversation.id)
+        .expect("reads the conversation");
+    assert_eq!(after_first.status, ConversationStatus::Open);
+
+    let second = write_message(
+        store,
+        org.id,
+        conversation.id,
+        "second-message",
+        "one more detail",
+        "user:ana",
+    )
+    .expect("records the second human message");
+    let HumanMessageOutcome::Stored(second) = second else {
+        panic!("expected Stored, got {second:?}");
+    };
+    assert!(second.transferred, "the second message takes over again");
+    let after_second = store
+        .conversations()
+        .get(org.id, conversation.id)
+        .expect("reads the conversation");
+    assert_eq!(after_second.status, ConversationStatus::Transferred);
+    assert_eq!(
+        assignment_of(store, org.id, conversation.id).as_deref(),
+        Some("user:ana")
+    );
+    assert!(!after_second.assistant_after_first_message);
+    assert_eq!(after_second.version, after_first.version + 1);
+    assert_eq!(
+        store
+            .messages()
+            .count_rows(org.id, conversation.id)
+            .expect("counts the messages"),
+        2
+    );
+}
+
+#[test]
+fn repeated_first_human_message_does_not_return_twice() {
+    let scenario = Scenario::new("repeat-return");
+    let store = scenario.store();
+    let (org, conversation) =
+        org_and_conversation_on(store, "repeat-return", "whatsapp", "5511999990103");
+    flag_after_first_message(store, org.id, conversation.id, None);
+
+    write_message(
+        store,
+        org.id,
+        conversation.id,
+        "first-message",
+        "hello customer",
+        "user:ana",
+    )
+    .expect("records the first human message");
+    let after_first = store
+        .conversations()
+        .get(org.id, conversation.id)
+        .expect("reads the conversation");
+    let updated_before =
+        conversation_events(store, org.id, conversation.id, "conversation.updated").len();
+
+    let repeated = write_message(
+        store,
+        org.id,
+        conversation.id,
+        "first-message",
+        "hello customer",
+        "user:ana",
+    )
+    .expect("repeats the first human message");
+    assert!(matches!(repeated, HumanMessageOutcome::Repeated(_)));
+
+    let after_repeat = store
+        .conversations()
+        .get(org.id, conversation.id)
+        .expect("reads the conversation");
+    assert_eq!(after_repeat.status, ConversationStatus::Open);
+    assert_eq!(assignment_of(store, org.id, conversation.id), None);
+    assert_eq!(after_repeat.version, after_first.version);
+    assert_eq!(
+        conversation_events(store, org.id, conversation.id, "conversation.updated").len(),
+        updated_before,
+        "the repetition does not publish another update"
+    );
+    assert_eq!(
+        conversation_events(store, org.id, conversation.id, "assignment.changed").len(),
+        1
+    );
+    assert_eq!(
+        store
+            .messages()
+            .count_rows(org.id, conversation.id)
+            .expect("counts the messages"),
+        1
+    );
+    assert_eq!(
+        audit_count(store, org.id, conversation.id, "human_takeover"),
+        1
+    );
+}
+
+#[test]
+fn personal_conversation_never_returns_to_the_assistant() {
+    let scenario = Scenario::new("personal-return");
+    let store = scenario.store();
+    let (org, conversation) =
+        org_and_conversation_on(store, "personal-return", "whatsapp", "5511999990104");
+    flag_after_first_message(store, org.id, conversation.id, Some("user:ana"));
+
+    write_message(
+        store,
+        org.id,
+        conversation.id,
+        "personal-message",
+        "still mine",
+        "user:ana",
+    )
+    .expect("records the personal message");
+
+    let later = store
+        .conversations()
+        .get(org.id, conversation.id)
+        .expect("reads the conversation");
+    assert_eq!(later.status, ConversationStatus::Transferred);
+    assert_eq!(
+        assignment_of(store, org.id, conversation.id).as_deref(),
+        Some("user:ana")
+    );
+    assert!(!later.assistant_after_first_message);
+    assert_eq!(
+        later.version, 1,
+        "the personal conversation does not change hands"
+    );
+    assert!(conversation_events(store, org.id, conversation.id, "assignment.changed").is_empty());
+}
+
+#[test]
+fn inactive_assistant_before_send_keeps_the_conversation_with_the_human() {
+    let scenario = Scenario::new("inactive-assistant");
+    let store = scenario.store();
+    let (org, conversation) =
+        org_and_conversation_on(store, "inactive-assistant", "whatsapp", "5511999990105");
+    flag_after_first_message(store, org.id, conversation.id, None);
+    let agent = store
+        .agents()
+        .get(org.id, conversation.agent_id)
+        .expect("reads the agent");
+    store
+        .agents()
+        .update(
+            org.id,
+            agent.id,
+            agent.version,
+            poph_store::AgentChange {
+                status: Some(poph_store::Status::Inactive),
+                ..Default::default()
+            },
+        )
+        .expect("deactivates the assistant");
+
+    write_message(
+        store,
+        org.id,
+        conversation.id,
+        "inactive-message",
+        "the assistant was turned off",
+        "user:ana",
+    )
+    .expect("records the human message");
+
+    let later = store
+        .conversations()
+        .get(org.id, conversation.id)
+        .expect("reads the conversation");
+    assert_eq!(later.status, ConversationStatus::Transferred);
+    assert_eq!(
+        assignment_of(store, org.id, conversation.id).as_deref(),
+        Some("user:ana")
+    );
+    assert!(!later.assistant_after_first_message);
+    assert_eq!(
+        later.version, 1,
+        "the conversation does not return to an inactive assistant"
+    );
+    assert!(conversation_events(store, org.id, conversation.id, "assignment.changed").is_empty());
+}
+
+#[test]
+fn matrix_human_response_returns_the_conversation_to_the_assistant() {
+    let scenario = Scenario::new("matrix-return");
+    let store = scenario.store();
+    let (org, conversation) = org_and_conversation(store, "matrix-return");
+    flag_after_first_message(store, org.id, conversation.id, None);
+
+    let outcome = write(
+        store,
+        org.id,
+        conversation.id,
+        "$event-return",
+        "first reply",
+    )
+    .expect("records the matrix response");
+    assert!(matches!(outcome, HumanResponse::Stored(_)));
+
+    let later = store
+        .conversations()
+        .get(org.id, conversation.id)
+        .expect("reads the conversation");
+    assert_eq!(later.status, ConversationStatus::Open);
+    assert_eq!(assignment_of(store, org.id, conversation.id), None);
+    assert!(!later.assistant_after_first_message);
+}

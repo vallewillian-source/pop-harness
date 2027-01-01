@@ -10,11 +10,12 @@ use crate::model::{
     NewHumanResponse, NewMessage, NewOutboxItem, Origin, OutboxItem, Page, PendingMediaMetadata,
     Role,
 };
+use crate::repos::agents::RESERVED_AGENT_SLUGS;
 use crate::repos::boxes::{COLUMNS_OUTPUT, new_output_item, output_row};
 use crate::repos::conversations::{ReopenOutcome, ReopenSource, reopen_conversation_conn};
 use crate::repos::org_events::{
-    EVENT_CONVERSATION_UPDATED, EVENT_MESSAGE_CREATED, MessageEvent, publish_conversation,
-    publish_message, write as write_org_event,
+    EVENT_ASSIGNMENT_CHANGED, EVENT_CONVERSATION_UPDATED, EVENT_MESSAGE_CREATED, MessageEvent,
+    publish_conversation, publish_message, write as write_org_event,
 };
 use crate::repos::reactions::{
     NewChannelRef, conversation_chat, latest_chat_jid, write_channel_ref,
@@ -81,6 +82,56 @@ pub(crate) struct HumanMessageInsert<'a> {
     pub situation: ConversationStatus,
     pub just_transferred: bool,
     pub reopened: bool,
+}
+
+struct AssistantOption {
+    enabled: bool,
+    personal: bool,
+    previous_assignee: Option<String>,
+    active_assistant: bool,
+}
+
+fn assistant_option(
+    conn: &rusqlite::Connection,
+    org: &str,
+    conversation: &str,
+) -> TransitionOutcome<AssistantOption> {
+    let found = conn
+        .query_row(
+            "SELECT c.assistant_after_first_message != 0,
+                    c.personal_owner_id IS NOT NULL,
+                    c.assignee_id,
+                    EXISTS(SELECT 1 FROM agents a
+                            WHERE a.org_id = c.org_id
+                              AND a.id = c.agent_id
+                              AND a.kind = 'customer'
+                              AND a.status = 'active'
+                              AND a.slug NOT IN (?3, ?4))
+               FROM conversations c
+              WHERE c.org_id = ?1 AND c.id = ?2",
+            params![
+                org,
+                conversation,
+                RESERVED_AGENT_SLUGS[0],
+                RESERVED_AGENT_SLUGS[1]
+            ],
+            |row| {
+                Ok(AssistantOption {
+                    enabled: row.get(0)?,
+                    personal: row.get(1)?,
+                    previous_assignee: row.get(2)?,
+                    active_assistant: row.get(3)?,
+                })
+            },
+        )
+        .optional()
+        .map_err(StoreError::from)?;
+    Ok(found.unwrap_or(AssistantOption {
+        enabled: false,
+        personal: false,
+        previous_assignee: None,
+        active_assistant: false,
+    }))
 }
 
 pub(crate) fn insert_human_message_conn(
@@ -165,6 +216,9 @@ pub(crate) fn insert_human_message_conn(
     )
     .map_err(StoreError::from)?;
     let output = new_output_item(input.output_id, input.org, new_output, input.now);
+    let option = assistant_option(conn, &text_org, &text_conversation)?;
+    let handback =
+        option.enabled && !option.personal && option.active_assistant && !input.just_transferred;
 
     if input.just_transferred {
         conn.execute(
@@ -172,9 +226,22 @@ pub(crate) fn insert_human_message_conn(
                 SET status = 'transferred',
                     assignee_id = COALESCE(?4, assignee_id),
                     assigned_at = CASE WHEN ?4 IS NULL THEN assigned_at ELSE ?3 END,
+                    assistant_after_first_message = 0,
                     version = version + 1, last_message_at = ?3, updated_at = ?3
               WHERE org_id = ?1 AND id = ?2 AND status = 'open'",
             params![&text_org, &text_conversation, input.now, input.author_id],
+        )
+        .map_err(StoreError::from)?;
+    } else if handback {
+        conn.execute(
+            "UPDATE conversations
+                SET status = 'open',
+                    assignee_id = NULL,
+                    assigned_at = NULL,
+                    assistant_after_first_message = 0,
+                    version = version + 1, last_message_at = ?3, updated_at = ?3
+              WHERE org_id = ?1 AND id = ?2",
+            params![&text_org, &text_conversation, input.now],
         )
         .map_err(StoreError::from)?;
     } else {
@@ -183,15 +250,24 @@ pub(crate) fn insert_human_message_conn(
                 SET assignee_id = COALESCE(?4, assignee_id),
                     assigned_at = CASE WHEN ?4 IS NULL THEN assigned_at
                                        ELSE COALESCE(assigned_at, ?3) END,
+                    assistant_after_first_message = CASE WHEN ?5 THEN 0
+                                                         ELSE assistant_after_first_message END,
                     last_message_at = ?3, updated_at = ?3
               WHERE org_id = ?1 AND id = ?2",
-            params![&text_org, &text_conversation, input.now, input.author_id],
+            params![
+                &text_org,
+                &text_conversation,
+                input.now,
+                input.author_id,
+                option.enabled
+            ],
         )
         .map_err(StoreError::from)?;
     }
 
     let detail = serde_json::json!({
         "transferred": input.just_transferred,
+        "returned_to_assistant": handback,
         "message_id": &text_message,
     });
     let actor_kind = if input.author_id.is_some() {
@@ -232,15 +308,18 @@ pub(crate) fn insert_human_message_conn(
             &message_payload.to_string(),
             input.now,
         )?;
-        let status = if input.just_transferred || input.reopened {
+        let status = if handback {
+            ConversationStatus::Open.as_text()
+        } else if input.just_transferred || input.reopened {
             ConversationStatus::Transferred.as_text()
         } else {
             input.situation.as_text()
         };
+        let assignee = if handback { None } else { Some(author) };
         let conversation_payload = serde_json::json!({
             "conversation_id": &text_conversation,
             "status": status,
-            "assignee_id": author,
+            "assignee_id": assignee,
         });
         write_org_event(
             conn,
@@ -250,6 +329,24 @@ pub(crate) fn insert_human_message_conn(
             &conversation_payload.to_string(),
             input.now,
         )?;
+        if handback {
+            let assignment_payload = serde_json::json!({
+                "conversation_id": &text_conversation,
+                "status": status,
+                "assignee_id": Option::<&str>::None,
+                "assigned_at": Option::<i64>::None,
+                "actor_id": author,
+                "previous_assignee_id": option.previous_assignee,
+            });
+            write_org_event(
+                conn,
+                &text_org,
+                Some(&text_conversation),
+                EVENT_ASSIGNMENT_CHANGED,
+                &assignment_payload.to_string(),
+                input.now,
+            )?;
+        }
     }
 
     Ok(HumanRecording {
