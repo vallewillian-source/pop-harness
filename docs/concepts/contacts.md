@@ -1,8 +1,9 @@
 # Contacts: channel lists, the org list and new conversations
 
 A *channel contact* is one person as seen by one integration (a channel): the entry the integration knows for that
-peer, with the names each source gave it. An *org contact* is one person across the organization's channels: it exists
-only after that person sent an individual message to a company channel. The Console and the app show both lists, open
+peer, with the names each source gave it. An *org contact* is one person across the organization's channels: it is
+created when that person sends an individual message to a company channel, and also when active contact verifies
+their number on a company line (see [Who is a contact of the org](#who-is-a-contact-of-the-org)). The Console and the app show both lists, open
 the same details from either, and can start a conversation with any visible contact. This page is the generic
 contract; the WhatsApp-specific limits are in [What WhatsApp does not guarantee](#what-whatsapp-does-not-guarantee) below.
 
@@ -17,6 +18,8 @@ An integration declares two capabilities in its manifest (`Capabilities`, absent
 
 The instance capability flag `contacts.available` in `GET /capabilities` says the server serves the contacts API; the
 app shows its Contacts tab only when it is true, so a new app against an older server keeps working without the tab.
+The sibling flag `active_contact.available` says the server serves the active-contact routes; against an older
+server without it, the new-conversation modal and sheet offer only a colleague (internal chat).
 
 ## The observation batch (the input contract)
 
@@ -45,7 +48,9 @@ from the channel list (the sync state reports the hidden count).
 
 In a channel, the display name is the first available of: address-book name, verified business name, profile name,
 formatted phone. In the org, it is the most recent address-book name among the visible company channels, then business
-name, then profile name. Details show the name used in each visible channel.
+name, then profile name. Details show the name used in each visible channel. After active contact, the profile is
+fetched in the background and a name that arrives later fills a missing name on the contact and the conversation;
+a name a person edited by hand is never replaced.
 
 The address-book name is **not a cache**. The periodic search reads the integration's stored list, which does not
 carry the address-book name back (see below), so no search, profile fetch or message can recreate it; only an
@@ -86,9 +91,9 @@ imported by mobile through `@console/contacts/contactOrigin`) and localized cont
   mobile: identity (avatar, name, formatted phone with copy button), actions (**New conversation**), **Origins**
   (icon, label, name used, first/last contact dates), **Contact information** (note, email, safe `http(s)` websites,
   description — omitted when empty), **Recent conversations** (up to five visible conversations, never another
-  person's personal conversation), and the updated-at footer. The start-conversation dialog and sheet show the same rich channel metadata, disable ineligible channels
-  with their translated reason, and show **Send** (**Open conversation** for an existing open thread) only after an
-  eligible channel is selected.
+  person's personal conversation), and the updated-at footer. The new-conversation modal and sheet (active contact) show the same rich channel metadata, disable ineligible
+  channels with their translated reason, and open the conversation with the composer ready — they send no
+  message; the first text is typed in the conversation itself.
 - **States and search.** Both apps distinguish loading skeletons, org empty, channel empty (never-synced vs synced),
   syncing, disconnected, many-unnamed hint (`>= 3` unnamed contacts on a WhatsApp channel), offline, list load error
   with retry, sources load error with retry, and no-results search. The Console search field hides the native WebKit
@@ -120,10 +125,19 @@ effects.
 
 ## Who is a contact of the org
 
-Only people who **sent** an individual message to a company channel enter the org list, created in the same
-transaction that stores the message (`record_inbound`): if the contact write fails, the message still lands and the
-error is counted for the daily repair. A message the org sends first does not create an org contact; the person
-appears when they reply. `poph contacts backfill` creates org contacts from existing conversations that already
+People enter the org list in two ways:
+
+- **Inbound:** a person who **sent** an individual message to a company channel, created in the same
+  transaction that stores the message (`record_inbound`): if the contact write fails, the message still lands and the
+  error is counted for the daily repair.
+- **Active contact:** starting a conversation from a verified number on a **company line** creates or reuses the
+  org contact in the same transaction that opens the conversation — also when the destination is a personal
+  conversation on that line. Without a name yet, the formatted phone is the display name until the profile or a
+  reply provides one. The contact carries **no trace of the personal conversation**: no author, no conversation
+  date and no link to it, so the org list never reveals that a personal conversation exists. A member-owned
+  line ("My WhatsApp") never creates an org contact, by either path.
+
+`poph contacts backfill` creates org contacts from existing conversations that already
 received at least one inbound message, without calling the upstream; it is a dry run unless `--apply` is given and
 can be repeated safely.
 
@@ -139,7 +153,11 @@ detail, picture and events share the same filter:
 | Org | — | If at least one origin channel is visible | Yes | Yes |
 
 An invisible contact answers `404`, identical to a nonexistent one, including detail, picture and sync of that
-channel. An org contact whose channels were all removed stays visible to manager, admin and reader only. Logs carry
+channel. An org contact whose channels were all removed stays visible to manager, admin and reader only. Contact
+visibility is not conversation visibility: an org contact created by active contact on a company line is a normal
+org contact (name and phone, origins), but **no manager, administrator or token sees the personal conversation
+behind it** — a personal conversation (`personal_owner_id` set) is visible only to its owner, and contact detail
+lists only recent conversations the caller may see. Logs carry
 internal ids and counts, never names, phones or notes. Contacts are excluded from MCP (personal data) and are not
 sent to the assistant. The `contacts.changed` event carries only `scope` (`org` or `channel`) and `integration_id`
 (or `null`), at most one per 5 s per channel; for a personal line it is delivered only to its owner.
@@ -158,16 +176,25 @@ upstream temporary URL.
 
 ## New conversation
 
-Starting a conversation is explicit: the user picks a channel that declares `start_conversation`, is visible to them
-and can reach the contact (a contact known only by an alternative id can only be reached from its origin channel;
-a personal line only by its owner), writes the first text and presses **Send**. Nothing is created or sent before
-that press. If an open conversation already exists on that channel, the action becomes **Open conversation** and
-nothing is sent; if it exists but is invisible, the answer is a generic "already in progress" conflict with no id.
-A closed conversation is reopened by the normal rule. Without a previous conversation on the channel, the server
-verifies the peer first (outside the transaction): unreachable or verification failed means nothing is created.
-Conversation, case and first message are created together, assigned to the sender with the assistant paused until
-handed back, in the channel's department, with the current signature rules. A repeated `client_message_id` (double
-click, network retry, background resume) produces exactly one message; the same id with different content conflicts.
+The Console modal and the app sheet (active contact) are explicit and send nothing: the user picks a colleague,
+an org contact, a channel contact or a new number, a compatible line (`start_conversation`, visible, connected;
+a personal line only by its owner, and only for a personal destination) and a destination — personal (the
+default) or a department. The server verifies the number on WhatsApp **before** creating anything (outside the
+transaction; a number the provider says does not exist, a disconnected line
+and a failed check each create neither conversation nor contact), then creates, reopens or takes over the
+conversation in one transaction, assigned to the opener with the composer ready. A colleague target opens the
+existing direct internal conversation. The reopen matrix — which existing conversation is reused for each
+destination, and that history never crosses the personal/company boundary — is in
+[`inbox.md`](inbox.md#starting-a-conversation-active-contact); the routes, error codes and limits are in
+[`api.md`](../reference/api.md#active-contact). For a department with an active assistant, the opener may ask
+for the conversation to return to that assistant after the first human message; a personal conversation never
+uses an assistant.
+
+The older per-contact route (`POST …/contacts/{contact_id}/conversations`, kept for apps already installed)
+keeps its own contract — first text plus `client_message_id`, **Send** — and now applies the same server rules
+inside: number verification, the reopen selection, the org contact on a company line and the personal
+visibility gate. A repeated `client_message_id` (double click, network retry, background resume) produces
+exactly one message; the same id with different content conflicts.
 
 ## A non-WhatsApp example: a mailbox integration
 

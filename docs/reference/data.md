@@ -119,7 +119,8 @@ Its own runner (decision: ~60 lines, without `rusqlite_migration`), because PRD 
   and their indexes; `0044_attachment_declared_size` adds the declared size to the attachment;
   `0045_contacts` adds the contact tables; `0046_message_replies` adds the quoted replies;
   `0047_document_templates` adds the variable-document tables and rebuilds `flow_effects` for
-  `send_document` (§14); the next free number is `0048`.
+  `send_document` (§14); `0048_active_contact` adds the personal-conversation and
+  reply-routing columns to `conversations` (§4); the next free number is `0049`.
 
 `poph doctor` reads the version **without opening the database for writing**: `file_version` opens in read-only
 mode and queries `schema_migrations` (before, it read the `user_version` header, which does not follow the
@@ -173,7 +174,7 @@ Below, each table with what the column keeps when the name is not obvious. Colum
 
 | Table | Own columns |
 |---|---|
-| `conversations` | `agent_id`, `integration_id` (null in the console/CLI), `channel`, `external_peer`, `status` (`open`/`transferred`/`closed`), `target_department_id`, `summary` (rolling summary, HR-14), `last_message_at`, `client_name` (customer name on WhatsApp, null until it arrives; migration `0008`, see below), `assignee_id` and `assigned_at` (human owner, migration `0027`) |
+| `conversations` | `agent_id`, `integration_id` (null in the console/CLI), `channel`, `external_peer`, `status` (`open`/`transferred`/`closed`), `target_department_id`, `summary` (rolling summary, HR-14), `last_message_at`, `client_name` (customer name on WhatsApp, null until it arrives; migration `0008`, see below), `assignee_id` and `assigned_at` (human owner, migration `0027`), `personal_owner_id` (null = company conversation; migration `0048`), `last_outbound_at` (newest accepted or uncertain outbound send; migration `0048`), `assistant_after_first_message` (`0`/`1`, only on company conversations; migration `0048`) |
 | `messages` | `conversation_id`, `direction` (`in`/`out`), `role` (`user`/`assistant`/`tool`/`system`), `origin` (`agent`/`human`/`device`), `author_name`, `author_id` (the human actor, migration `0027`), `text`, `attachments_json`, `external_id`, `turn_id`, `created_at`. Writing a message does **not** touch `conversations.last_message_at` (see §2) |
 
 `messages.origin` says who produced the message: `agent` (the turn, and everything that existed before the
@@ -182,6 +183,19 @@ phase 2 of the module). The default is `agent`, and the turn write does not chan
 attendant's name and stays null in the other origins. Incoming messages (`direction = 'in'`) keep the default
 `agent`; that value has no meaning for them. Columns added by migration `0003`, additive: no existing row is
 changed.
+
+**Migration `0048_active_contact`.** Adds the three `conversations` columns above and two non-unique indexes,
+`ix_conversations_integration_peer_status (org_id, integration_id, external_peer, status)` and
+`ix_conversations_personal_owner (org_id, personal_owner_id)`. The indexes are deliberately not unique (older
+data may hold duplicates, and the migration must not fail on them): the single-writer transaction guarantees at
+most one active company conversation per line and number and one personal conversation per line, number and
+owner. Backfill: `personal_owner_id` is copied from `integrations.owner_actor_id` on member-owned lines, so
+a conversation of such a line is born personal to its owner; `last_outbound_at` is the newest `sent`/`sending`
+`text`/`file` outbox stamp (`COALESCE(sent_at, created_at)`) or device message, per conversation. Column
+ownership of a conversation is the conversation's own `personal_owner_id`, never the line's current owner:
+changing a line owner or offboarding a person never re-points personal conversations. The backup carries the
+three columns; a pre-`0048` backup without them still imports, with `personal_owner_id` derived from the
+integration owner at import and the other two at their defaults (`NULL`, `0`).
 
 **Phone messages (`receive_from_device`).** A `fromMe` message accepted as a device message writes one row in
 `messages` (`direction out`, `role assistant`, `origin device`, `author_name NULL`, no `turn_id`), the channel
