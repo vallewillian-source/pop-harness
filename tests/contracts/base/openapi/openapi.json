@@ -34,6 +34,483 @@
         ],
         "type": "object"
       },
+      "ActiveContactAssistantJson": {
+        "properties": {
+          "agent_id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent_id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "ActiveContactAttendantJson": {
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
+      "ActiveContactCapabilityJson": {
+        "description": "State of the active contact routes of the instance.",
+        "properties": {
+          "available": {
+            "description": "True when the instance serves the active contact routes.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "available"
+        ],
+        "type": "object"
+      },
+      "ActiveContactChannelJson": {
+        "properties": {
+          "integration_id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "personal_line": {
+            "type": "boolean"
+          },
+          "selected": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "integration_id",
+          "label",
+          "personal_line",
+          "selected"
+        ],
+        "type": "object"
+      },
+      "ActiveContactCheckBody": {
+        "additionalProperties": false,
+        "properties": {
+          "destination": {
+            "$ref": "#/components/schemas/ActiveContactDestinationBody"
+          },
+          "integration_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "target": {
+            "$ref": "#/components/schemas/ActiveContactTargetBody"
+          }
+        },
+        "required": [
+          "target",
+          "destination"
+        ],
+        "type": "object"
+      },
+      "ActiveContactCheckJson": {
+        "properties": {
+          "assistant": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ActiveContactAssistantJson"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "channels": {
+            "items": {
+              "$ref": "#/components/schemas/ActiveContactChannelJson"
+            },
+            "type": "array"
+          },
+          "contact": {
+            "$ref": "#/components/schemas/ActiveContactContactJson"
+          },
+          "existing": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ActiveContactExistingJson"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "suggested": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "contact",
+          "channels",
+          "suggested"
+        ],
+        "type": "object"
+      },
+      "ActiveContactContactJson": {
+        "properties": {
+          "avatar_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "ActiveContactDepartmentJson": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "ActiveContactDestinationBody": {
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "personal"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "department_id": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "department"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "department_id",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "ActiveContactExistingBody": {
+        "enum": [
+          "reopen",
+          "separate"
+        ],
+        "type": "string"
+      },
+      "ActiveContactExistingJson": {
+        "properties": {
+          "attended_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ActiveContactAttendantJson"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "conversation_id": {
+            "type": "string"
+          },
+          "department": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ActiveContactDepartmentJson"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scope": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "version": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "conversation_id",
+          "scope",
+          "version",
+          "status"
+        ],
+        "type": "object"
+      },
+      "ActiveContactListItemJson": {
+        "properties": {
+          "avatar_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "origins": {
+            "items": {
+              "$ref": "#/components/schemas/ActiveContactOriginJson"
+            },
+            "type": "array"
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "target": {
+            "$ref": "#/components/schemas/ActiveContactTargetJson"
+          }
+        },
+        "required": [
+          "target",
+          "name",
+          "origins"
+        ],
+        "type": "object"
+      },
+      "ActiveContactOpenBody": {
+        "additionalProperties": false,
+        "properties": {
+          "destination": {
+            "$ref": "#/components/schemas/ActiveContactDestinationBody"
+          },
+          "existing": {
+            "$ref": "#/components/schemas/ActiveContactExistingBody"
+          },
+          "expected_version": {
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "integration_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "target": {
+            "$ref": "#/components/schemas/ActiveContactTargetBody"
+          },
+          "with_assistant": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "target",
+          "destination"
+        ],
+        "type": "object"
+      },
+      "ActiveContactOpenedJson": {
+        "properties": {
+          "conversation_id": {
+            "type": "string"
+          },
+          "outcome": {
+            "type": "string"
+          },
+          "personal": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "conversation_id",
+          "outcome",
+          "personal"
+        ],
+        "type": "object"
+      },
+      "ActiveContactOriginJson": {
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "label"
+        ],
+        "type": "object"
+      },
+      "ActiveContactSectionJson": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ActiveContactListItemJson"
+            },
+            "type": "array"
+          },
+          "label": {
+            "type": "string"
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "label",
+          "items"
+        ],
+        "type": "object"
+      },
+      "ActiveContactTargetBody": {
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "phone"
+                ],
+                "type": "string"
+              },
+              "phone": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "phone",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "contact"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "channel_contact"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "ActiveContactTargetJson": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "type": "object"
+      },
+      "ActiveContactTargetsJson": {
+        "properties": {
+          "sections": {
+            "items": {
+              "$ref": "#/components/schemas/ActiveContactSectionJson"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "sections"
+        ],
+        "type": "object"
+      },
       "AgeBucket": {
         "properties": {
           "count": {
@@ -444,6 +921,10 @@
       "CapabilitiesJson": {
         "description": "Instance capabilities an org can rely on, without any secret or address of the instance.",
         "properties": {
+          "active_contact": {
+            "$ref": "#/components/schemas/ActiveContactCapabilityJson",
+            "description": "State of the active contact routes of the instance."
+          },
           "contacts": {
             "$ref": "#/components/schemas/ContactsCapabilityJson",
             "description": "State of the contacts feature of the instance."
@@ -465,7 +946,8 @@
           "llm",
           "search",
           "handoff",
-          "contacts"
+          "contacts",
+          "active_contact"
         ],
         "type": "object"
       },
@@ -7717,6 +8199,345 @@
         "summary": "`PATCH /admin/v1/orgs/{org_id}` (requires `If-Match`).",
         "tags": [
           "orgs"
+        ]
+      }
+    },
+    "/admin/v1/orgs/{org_id}/active-contact": {
+      "post": {
+        "operationId": "org_active_contact_open",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActiveContactOpenBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActiveContactOpenedJson"
+                }
+              }
+            },
+            "description": "Conversation reopened, taken over or unchanged"
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActiveContactOpenedJson"
+                }
+              }
+            },
+            "description": "Conversation created"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid body or field"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Identity without a person or read level (`actor_required`)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Target, channel or department not found or not visible"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Number without WhatsApp (`not_on_channel`), disconnected channel (`channel_disconnected`), incompatible channel or destination (`not_compatible`), missing assistant (`assistant_unavailable`) or changed conversation (`conversation_changed`)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Impossible phone format (`invalid_phone`)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Number check rate limit reached (`rate_limited`)"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Number verification failed (`channel_check_failed`)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "contacts"
+        ]
+      }
+    },
+    "/admin/v1/orgs/{org_id}/active-contact/check": {
+      "post": {
+        "operationId": "org_active_contact_check",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ActiveContactCheckBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActiveContactCheckJson"
+                }
+              }
+            },
+            "description": "Number verified and reopen preview without writing"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid body or field"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Identity without a person or read level (`actor_required`)"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Target, channel or department not found or not visible"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Number without WhatsApp (`not_on_channel`), disconnected channel (`channel_disconnected`) or incompatible channel or destination (`not_compatible`)"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Impossible phone format (`invalid_phone`)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Number check rate limit reached (`rate_limited`)"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Number verification failed (`channel_check_failed`)"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "contacts"
+        ]
+      }
+    },
+    "/admin/v1/orgs/{org_id}/active-contact/targets": {
+      "get": {
+        "operationId": "org_active_contact_targets",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "org_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActiveContactTargetsJson"
+                }
+              }
+            },
+            "description": "Company and channel contacts grouped by source"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Invalid query"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Identity without a person or read level"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Source channel not found or not visible"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "contacts"
         ]
       }
     },

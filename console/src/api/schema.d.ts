@@ -130,6 +130,54 @@ export interface paths {
         patch: operations["orgs_update"];
         trace?: never;
     };
+    "/admin/v1/orgs/{org_id}/active-contact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["org_active_contact_open"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/orgs/{org_id}/active-contact/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["org_active_contact_check"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/admin/v1/orgs/{org_id}/active-contact/targets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["org_active_contact_targets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/admin/v1/orgs/{org_id}/adapter-conversations/{id}": {
         parameters: {
             query?: never;
@@ -2728,6 +2776,116 @@ export interface components {
             fields?: unknown;
             idempotency_key: string;
         };
+        ActiveContactAssistantJson: {
+            agent_id: string;
+            name: string;
+        };
+        ActiveContactAttendantJson: {
+            kind: string;
+            name?: string | null;
+        };
+        /** @description State of the active contact routes of the instance. */
+        ActiveContactCapabilityJson: {
+            /** @description True when the instance serves the active contact routes. */
+            available: boolean;
+        };
+        ActiveContactChannelJson: {
+            integration_id: string;
+            label: string;
+            personal_line: boolean;
+            selected: boolean;
+        };
+        ActiveContactCheckBody: {
+            destination: components["schemas"]["ActiveContactDestinationBody"];
+            integration_id?: string | null;
+            target: components["schemas"]["ActiveContactTargetBody"];
+        };
+        ActiveContactCheckJson: {
+            assistant?: components["schemas"]["ActiveContactAssistantJson"] | null;
+            channels: components["schemas"]["ActiveContactChannelJson"][];
+            contact: components["schemas"]["ActiveContactContactJson"];
+            existing?: components["schemas"]["ActiveContactExistingJson"] | null;
+            suggested: string;
+        };
+        ActiveContactContactJson: {
+            avatar_url?: string | null;
+            name?: string | null;
+            phone?: string | null;
+        };
+        ActiveContactDepartmentJson: {
+            id: string;
+            name: string;
+        };
+        ActiveContactDestinationBody: {
+            /** @enum {string} */
+            kind: "personal";
+        } | {
+            department_id: string;
+            /** @enum {string} */
+            kind: "department";
+        };
+        /** @enum {string} */
+        ActiveContactExistingBody: "reopen" | "separate";
+        ActiveContactExistingJson: {
+            attended_by?: components["schemas"]["ActiveContactAttendantJson"] | null;
+            conversation_id: string;
+            department?: components["schemas"]["ActiveContactDepartmentJson"] | null;
+            scope: string;
+            status: string;
+            /** Format: int64 */
+            version: number;
+        };
+        ActiveContactListItemJson: {
+            avatar_url?: string | null;
+            name: string;
+            origins: components["schemas"]["ActiveContactOriginJson"][];
+            phone?: string | null;
+            target: components["schemas"]["ActiveContactTargetJson"];
+        };
+        ActiveContactOpenBody: {
+            destination: components["schemas"]["ActiveContactDestinationBody"];
+            existing?: components["schemas"]["ActiveContactExistingBody"];
+            /** Format: int64 */
+            expected_version?: number | null;
+            integration_id?: string | null;
+            target: components["schemas"]["ActiveContactTargetBody"];
+            with_assistant?: boolean;
+        };
+        ActiveContactOpenedJson: {
+            conversation_id: string;
+            outcome: string;
+            personal: boolean;
+        };
+        ActiveContactOriginJson: {
+            kind: string;
+            label: string;
+        };
+        ActiveContactSectionJson: {
+            items: components["schemas"]["ActiveContactListItemJson"][];
+            label: string;
+            next_cursor?: string | null;
+            source: string;
+        };
+        ActiveContactTargetBody: {
+            /** @enum {string} */
+            kind: "phone";
+            phone: string;
+        } | {
+            id: string;
+            /** @enum {string} */
+            kind: "contact";
+        } | {
+            id: string;
+            /** @enum {string} */
+            kind: "channel_contact";
+        };
+        ActiveContactTargetJson: {
+            id: string;
+            kind: string;
+        };
+        ActiveContactTargetsJson: {
+            sections: components["schemas"]["ActiveContactSectionJson"][];
+        };
         AgeBucket: {
             /** Format: int64 */
             count: number;
@@ -2831,6 +2989,8 @@ export interface components {
         };
         /** @description Instance capabilities an org can rely on, without any secret or address of the instance. */
         CapabilitiesJson: {
+            /** @description State of the active contact routes of the instance. */
+            active_contact: components["schemas"]["ActiveContactCapabilityJson"];
             /** @description State of the contacts feature of the instance. */
             contacts: components["schemas"]["ContactsCapabilityJson"];
             /** @description State of the native handoff tool of the turn engine. */
@@ -5695,6 +5855,247 @@ export interface operations {
             };
             /** @description Missing If-Match */
             428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    org_active_contact_open: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActiveContactOpenBody"];
+            };
+        };
+        responses: {
+            /** @description Conversation reopened, taken over or unchanged */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActiveContactOpenedJson"];
+                };
+            };
+            /** @description Conversation created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActiveContactOpenedJson"];
+                };
+            };
+            /** @description Invalid body or field */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Identity without a person or read level (`actor_required`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Target, channel or department not found or not visible */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Number without WhatsApp (`not_on_channel`), disconnected channel (`channel_disconnected`), incompatible channel or destination (`not_compatible`), missing assistant (`assistant_unavailable`) or changed conversation (`conversation_changed`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Impossible phone format (`invalid_phone`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Number check rate limit reached (`rate_limited`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Number verification failed (`channel_check_failed`) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    org_active_contact_check: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActiveContactCheckBody"];
+            };
+        };
+        responses: {
+            /** @description Number verified and reopen preview without writing */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActiveContactCheckJson"];
+                };
+            };
+            /** @description Invalid body or field */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Identity without a person or read level (`actor_required`) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Target, channel or department not found or not visible */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Number without WhatsApp (`not_on_channel`), disconnected channel (`channel_disconnected`) or incompatible channel or destination (`not_compatible`) */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Impossible phone format (`invalid_phone`) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Number check rate limit reached (`rate_limited`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Number verification failed (`channel_check_failed`) */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    org_active_contact_targets: {
+        parameters: {
+            query?: {
+                q?: string;
+                source?: string;
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                org_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Company and channel contacts grouped by source */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActiveContactTargetsJson"];
+                };
+            };
+            /** @description Invalid query */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Identity without a person or read level */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            /** @description Source channel not found or not visible */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
