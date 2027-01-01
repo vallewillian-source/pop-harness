@@ -1465,6 +1465,7 @@ pub(crate) fn ensure_active_contact(
         .optional()
         .map_err(StoreError::from)?;
     let mut changed = false;
+    let mut created = false;
     let contact_id = match existing {
         Some((id, stored_phone)) => {
             if stored_phone.as_deref() != Some(phone.as_str()) {
@@ -1493,6 +1494,7 @@ pub(crate) fn ensure_active_contact(
             )
             .map_err(|error| StoreError::from_write("org_contacts", error))?;
             changed = true;
+            created = true;
             id
         }
     };
@@ -1521,6 +1523,9 @@ pub(crate) fn ensure_active_contact(
             rusqlite::params![org, contact_id, now],
         )
         .map_err(|error| StoreError::from_write("org_contacts", error))?;
+        changed = true;
+    }
+    if created && refresh_org_contact(conn, org, &contact_id, now)? {
         changed = true;
     }
     if changed {
@@ -2544,6 +2549,35 @@ impl Contacts<'_> {
                 channel_list(conn, &text_org, &access, &filter, &integration.to_string())
             }
             None => org_list(conn, &text_org, &access, &filter),
+        })
+    }
+
+    pub fn profile_details_at(
+        &self,
+        org: OrgId,
+        integration: IntegrationId,
+        external_key: &str,
+        phone: Option<&str>,
+    ) -> TransitionOutcome<Option<i64>> {
+        let text_org = org.to_string();
+        let text_integration = integration.to_string();
+        let external_key = external_key.to_owned();
+        let phone = phone.map(str::to_owned);
+        self.0.read(move |conn| {
+            conn.query_row(
+                "SELECT details_at FROM channel_contacts
+                  WHERE org_id = ?1 AND integration_id = ?2
+                    AND (external_key = ?3 OR phone = ?3
+                         OR (?4 IS NOT NULL AND (external_key = ?4 OR phone = ?4 OR alias = ?4)))
+                  ORDER BY CASE WHEN external_key = ?3 OR phone = ?3 THEN 0 ELSE 1 END,
+                           updated_at DESC, id
+                  LIMIT 1",
+                rusqlite::params![text_org, text_integration, external_key, phone],
+                |row| row.get::<_, Option<i64>>(0),
+            )
+            .optional()
+            .map_err(StoreError::from)
+            .map(Option::flatten)
         })
     }
 

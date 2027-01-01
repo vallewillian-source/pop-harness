@@ -290,6 +290,65 @@ impl ContactProfile {
     }
 }
 
+pub fn schedule_contact_profile(
+    state: &ServerState,
+    org: OrgId,
+    integration: IntegrationId,
+    external_key: String,
+    phone: Option<String>,
+    alias: Option<String>,
+) {
+    let external_key = external_key.trim().to_owned();
+    if external_key.is_empty() {
+        return;
+    }
+    let phone = phone
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned);
+    let alias = alias
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty() && *value != external_key)
+        .map(str::to_owned);
+    let key = phone.clone().unwrap_or_else(|| external_key.clone());
+    let _ = state.avatar_sync.request(
+        org,
+        integration,
+        crate::avatar_sync::AvatarKind::Contact,
+        key,
+    );
+    let now = state.store.now();
+    let details_at = state
+        .store
+        .contacts()
+        .profile_details_at(org, integration, &external_key, phone.as_deref())
+        .unwrap_or(None);
+    let target = ProfileTarget {
+        integration_id: integration,
+        external_key,
+        phone,
+        alias,
+        line_phone: crate::contact_events::channel_phone(state, org, integration),
+        details_at,
+    };
+    if target.is_fresh(now) {
+        return;
+    }
+    if !state.contact_profile.take_rate(org, integration, now) {
+        return;
+    }
+    let state = state.clone();
+    tokio::spawn(async move {
+        let _guard = state
+            .contact_profile
+            .acquire(org, integration, &target.external_key)
+            .await;
+        let _ = refresh_contact_profile(&state, org, &target).await;
+    });
+}
+
 pub async fn refresh_contact_profile(
     state: &ServerState,
     org: OrgId,
