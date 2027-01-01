@@ -971,6 +971,14 @@ export function InternalInboxProvider({
     );
 
     const backToList = useCallback(() => {
+        const historyRouter = router as typeof router & { canGoBack?: () => boolean };
+        if (
+            typeof historyRouter.canGoBack === "function" &&
+            historyRouter.canGoBack()
+        ) {
+            router.back();
+            return;
+        }
         router.replace(listPath);
     }, [listPath, router]);
 
@@ -995,7 +1003,7 @@ export function InternalInboxProvider({
             );
             if (existing !== undefined) {
                 setNewOpen(false);
-                router.push(`${listPath}/${encodeURIComponent(existing.id)}`);
+                router.replace(`${listPath}/${encodeURIComponent(existing.id)}`);
                 return;
             }
         }
@@ -1013,7 +1021,7 @@ export function InternalInboxProvider({
                     ]),
                 );
                 setNewOpen(false);
-                router.push(`${listPath}/${encodeURIComponent(created.id)}`);
+                router.replace(`${listPath}/${encodeURIComponent(created.id)}`);
                 void loadConversations(true);
             } catch {
                 setCreateError(t("internal.createError"));

@@ -160,7 +160,9 @@ jest.mock("../../../session", () => ({
     }),
 }));
 
-function conversation(overrides: Partial<InboxConversation> = {}): InboxConversation {
+function conversation(
+    overrides: Partial<InboxConversation> & { personal?: boolean } = {},
+): InboxConversation & { personal?: boolean } {
     return {
         id: "conv_1",
         org_id: "org_1",
@@ -603,6 +605,49 @@ describe("ConversationScreen", () => {
         await waitFor(() =>
             expect(mockReplace).toHaveBeenCalledWith("/orgs/org_1/internal/line/conv_1"),
         );
+        await view.unmount();
+    });
+
+    it("redirects a company-line personal conversation from the inbox notification link to Interno", async () => {
+        currentConversation = conversation({
+            agent_id: "agent_1",
+            agent_name: "Bia",
+            personal: true,
+        });
+        installServer();
+        const view = await render(element());
+
+        await waitFor(() =>
+            expect(mockReplace).toHaveBeenCalledWith("/orgs/org_1/internal/line/conv_1"),
+        );
+        await view.unmount();
+    });
+
+    it("shows the Personal tag and hides handback and takeover on a personal conversation", async () => {
+        setLocale("pt-BR");
+        mockPathname.current = "/orgs/org_1/internal/line/conv_1";
+        currentConversation = conversation({
+            agent_id: "agent_1",
+            agent_name: "Bia",
+            status: "open",
+            assignee_id: "user:usr_b",
+            assignee: { id: "user:usr_b", name: "B Operator" },
+            personal: true,
+        });
+        installServer();
+        const view = await render(element());
+
+        await waitFor(() =>
+            expect(screen.getByTestId("conversation-header-name").props.children).toBe(
+                "Ana Paula",
+            ),
+        );
+        expect(screen.getByTestId("conversation-personal-tag")).toBeTruthy();
+        expect(screen.getByText("Pessoal")).toBeTruthy();
+        expect(screen.queryByTestId("conversation-control-handback")).toBeNull();
+        expect(screen.queryByTestId("conversation-control-takeover")).toBeNull();
+        await fireEvent.press(screen.getByTestId("conversation-control-open"));
+        expect(screen.queryByTestId("conversation-control-handback")).toBeNull();
         await view.unmount();
     });
 

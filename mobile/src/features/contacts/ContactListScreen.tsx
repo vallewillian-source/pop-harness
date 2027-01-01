@@ -19,6 +19,7 @@ import {
     type ContactSource,
 } from "@console/api/contacts";
 import { summarizeOrigins } from "@console/contacts/contactOrigin";
+import type { ActiveContactOpenSuccess } from "@console/contacts/activeContactState";
 import { formatContactDateTime, formatContactPhone } from "@console/contacts/contactFormat";
 import { useContactList } from "@console/contacts/useContactList";
 import { useAvatarSource } from "@console/hooks/useAvatarSource";
@@ -28,14 +29,22 @@ import {
     IconAlertTriangle,
     IconChevronDown,
     IconClose,
+    IconPlus,
     IconRefresh,
     IconSearch,
 } from "../../icons";
 import { useSession } from "../../session";
 import { useOrgEventsContext } from "../../shell/OrgEventsProvider";
-import { contactDetailsPath } from "../../shell/routes";
+import {
+    contactDetailsPath,
+    conversationPath,
+    internalConversationPath,
+} from "../../shell/routes";
 import { controlBackground, radii, spacing, useTheme } from "../../theme";
 import { AppText, Avatar, Button, EmptyState, IconButton, Skeleton, Surface, TextField } from "../../ui";
+import { NewConversationSheet } from "../activeContact/NewConversationSheet";
+import { useInboxDepartments, useOrgPeople } from "../inbox/inboxData";
+import { useActiveContactCapability } from "./contactsCapability";
 import { ListOriginIcon, useOriginColor } from "./ListOriginIcon";
 import { LetterIndex } from "./LetterIndex";
 import { SourceSheet } from "./SourceSheet";
@@ -274,6 +283,7 @@ export function ContactListScreen({ orgId }: ContactListScreenProps) {
     );
     const [queryInput, setQueryInput] = useState(snapshot?.query ?? "");
     const [sheetOpen, setSheetOpen] = useState(false);
+    const [newConversationOpen, setNewConversationOpen] = useState(false);
     const [sources, setSources] = useState<ContactSource[]>([]);
     const [sourceStatus, setSourceStatus] = useState<"loading" | "ready" | "error">("loading");
     const [attempt, setAttempt] = useState(0);
@@ -290,6 +300,12 @@ export function ContactListScreen({ orgId }: ContactListScreenProps) {
         query: queryInput,
         events: orgEvents.events,
     });
+    const people = useOrgPeople(orgId, newConversationOpen);
+    const departments = useInboxDepartments(orgId, newConversationOpen);
+    const activeContactAvailable = useActiveContactCapability(
+        orgId,
+        newConversationOpen,
+    );
 
     useEffect(() => {
         if (orgId === "") return;
@@ -388,6 +404,17 @@ export function ContactListScreen({ orgId }: ContactListScreenProps) {
             router.push(contactDetailsPath(orgId, contact.id));
         },
         [orgId, integrationId, queryInput, router],
+    );
+
+    const openNewConversation = useCallback(
+        (opened: ActiveContactOpenSuccess) => {
+            if (opened.kind === "internal") {
+                router.push(internalConversationPath(orgId, opened.conversationId));
+                return;
+            }
+            router.push(conversationPath(orgId, opened.conversationId, opened.personal));
+        },
+        [orgId, router],
     );
 
     const selectSource = useCallback(
@@ -671,6 +698,16 @@ export function ContactListScreen({ orgId }: ContactListScreenProps) {
                                 )}
                             </AppText>
                         ) : null}
+                        {canWrite ? (
+                            <IconButton
+                                testID="contacts-new-conversation"
+                                label={t("contacts.newConversation")}
+                                variant="ghost"
+                                onPress={() => setNewConversationOpen(true)}
+                            >
+                                <IconPlus size={18} />
+                            </IconButton>
+                        ) : null}
                     </View>
                     <Pressable
                         testID="contacts-source-button"
@@ -836,6 +873,15 @@ export function ContactListScreen({ orgId }: ContactListScreenProps) {
                     sources={sources}
                     selected={integrationId}
                     onSelect={selectSource}
+                />
+                <NewConversationSheet
+                    visible={newConversationOpen}
+                    orgId={orgId}
+                    onClose={() => setNewConversationOpen(false)}
+                    onOpened={openNewConversation}
+                    people={people}
+                    departments={departments}
+                    activeContactAvailable={activeContactAvailable}
                 />
             </View>
         </GestureHandlerRootView>

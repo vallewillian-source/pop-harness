@@ -9,12 +9,18 @@ import {
     formatContactPhone,
 } from "@console/contacts/contactFormat";
 import { useAvatarSource } from "@console/hooks/useAvatarSource";
+import type { ActiveContactOpenSuccess } from "@console/contacts/activeContactState";
 import { useI18n } from "../../i18n";
 import { IconChevronRight, IconCopy, IconExternalLink, IconMessage } from "../../icons";
+import { useSession } from "../../session";
+import { conversationPath, internalConversationPath } from "../../shell/routes";
 import { radii, spacing, useTheme } from "../../theme";
 import { AppText, Avatar, Button, EmptyState, IconButton, Screen, Skeleton, Surface } from "../../ui";
 import { contactOrigin, summarizeOrigins } from "@console/contacts/contactOrigin";
-import { IntegrationLabel, StartConversationSheet } from "./StartConversationSheet";
+import { NewConversationSheet } from "../activeContact/NewConversationSheet";
+import { useInboxDepartments, useOrgPeople } from "../inbox/inboxData";
+import { useActiveContactCapability } from "./contactsCapability";
+import { IntegrationLabel } from "./IntegrationLabel";
 import {
     contactChannelName,
     conversationStatusKey,
@@ -105,12 +111,16 @@ function ContactDetails({ orgId, contactId, onBack }: ContactDetailsScreenProps)
     const router = useRouter();
     const { translate: t, locale } = useI18n();
     const { tokens } = useTheme();
+    const { canWrite } = useSession();
     const [detail, setDetail] = useState<ContactDetail | null>(null);
     const [loading, setLoading] = useState(true);
     const [reloadToken, setReloadToken] = useState(0);
     const [startOpen, setStartOpen] = useState(false);
     const [copied, setCopied] = useState(false);
     const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+    const people = useOrgPeople(orgId, startOpen);
+    const departments = useInboxDepartments(orgId, startOpen);
+    const activeContactAvailable = useActiveContactCapability(orgId, startOpen);
 
     useEffect(() => {
         if (orgId === "" || contactId === "") {
@@ -142,6 +152,18 @@ function ContactDetails({ orgId, contactId, onBack }: ContactDetailsScreenProps)
     );
 
     const reload = useCallback(() => setReloadToken((value) => value + 1), []);
+
+    const openNewConversation = useCallback(
+        (opened: ActiveContactOpenSuccess) => {
+            setStartOpen(false);
+            if (opened.kind === "internal") {
+                router.replace(internalConversationPath(orgId, opened.conversationId));
+                return;
+            }
+            router.replace(conversationPath(orgId, opened.conversationId, opened.personal));
+        },
+        [orgId, router],
+    );
 
     const phoneRaw = copyablePhone(detail?.phone);
     const copyPhone = useCallback(async () => {
@@ -222,6 +244,13 @@ function ContactDetails({ orgId, contactId, onBack }: ContactDetailsScreenProps)
     const name = detail.name.trim() || t("contacts.unnamed");
     const origins = summarizeOrigins(detail.origins, t);
     const phoneFormatted = formatContactPhone(phoneRaw);
+    const initialSelection = {
+        kind: "contact" as const,
+        id: contactId,
+        name: detail.name.trim(),
+        phone: detail.phone,
+        avatarUrl: null,
+    };
 
     return (
         <>
@@ -268,15 +297,17 @@ function ContactDetails({ orgId, contactId, onBack }: ContactDetailsScreenProps)
                         ) : null}
                     </View>
                 )}
-                <Button
-                    testID="contact-new-conversation"
-                    variant="primary"
-                    icon={<IconMessage size={16} />}
-                    fullWidth
-                    onPress={() => setStartOpen(true)}
-                >
-                    {t("contacts.newConversation")}
-                </Button>
+                {canWrite ? (
+                    <Button
+                        testID="contact-new-conversation"
+                        variant="primary"
+                        icon={<IconMessage size={16} />}
+                        fullWidth
+                        onPress={() => setStartOpen(true)}
+                    >
+                        {t("contacts.newConversation")}
+                    </Button>
+                ) : null}
             </View>
 
             <Section title={t("contacts.origins")} testID="contact-channels" summary={origins}>
@@ -486,12 +517,15 @@ function ContactDetails({ orgId, contactId, onBack }: ContactDetailsScreenProps)
                 })}
             </AppText>
         </Screen>
-        <StartConversationSheet
-            orgId={orgId}
-            contactId={contactId}
-            contactName={name}
+        <NewConversationSheet
             visible={startOpen}
+            orgId={orgId}
             onClose={() => setStartOpen(false)}
+            onOpened={openNewConversation}
+            people={people}
+            departments={departments}
+            activeContactAvailable={activeContactAvailable}
+            initialSelection={initialSelection}
         />
         </>
     );

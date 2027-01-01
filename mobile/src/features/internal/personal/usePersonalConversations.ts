@@ -54,7 +54,10 @@ export function triggersPersonalRefresh(
     if (!PERSONAL_EVENT_KINDS.has(event.kind)) return false;
     const conversationId = event.conversationId;
     if (conversationId === null) return false;
-    if (event.kind !== ORG_EVENT_MESSAGE_CREATED && !knownIds.has(conversationId)) {
+    if (
+        (event.kind === ORG_EVENT_MESSAGE_UPDATED || event.kind === ORG_EVENT_READ_UPDATED) &&
+        !knownIds.has(conversationId)
+    ) {
         return false;
     }
     return true;

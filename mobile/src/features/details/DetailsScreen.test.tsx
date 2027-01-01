@@ -167,7 +167,9 @@ const MEMBER_GROUPS = [
     },
 ];
 
-function conversation(overrides: Partial<InboxConversation> = {}): InboxConversation {
+function conversation(
+    overrides: Partial<InboxConversation> & { personal?: boolean } = {},
+): InboxConversation & { personal?: boolean } {
     return {
         id: "conv_1",
         org_id: "org_1",
@@ -472,12 +474,13 @@ describe("DetailsScreen", () => {
         await view.unmount();
     });
 
-    it("shows the member line owner notice and names the member in the assign options", async () => {
+    it("shows the member line owner notice and hides transfer and assign on a personal line", async () => {
         installServer();
         currentConversation = conversation({
             agent_id: null,
             agent_name: null,
             channel_owner_actor_id: "user:usr_2",
+            personal: true,
             status: "transferred",
             owner_type: "human",
             assignee_id: "user:usr_2",
@@ -494,12 +497,8 @@ describe("DetailsScreen", () => {
             "Second Agent's WhatsApp",
         );
         expect(screen.getByTestId("details-owner-avatar")).toBeTruthy();
-        expect(screen.getByTestId("details-assign-value").props.children).toBe("Second Agent");
-
-        await fireEvent.press(screen.getByTestId("details-assign-button"));
-        const option = await screen.findByTestId("details-assign-option-user:usr_2");
-        expect(within(option).getByText("Second Agent")).toBeTruthy();
-        expect(option.props.accessibilityState.selected).toBe(true);
+        expect(screen.queryByTestId("details-transfer-button")).toBeNull();
+        expect(screen.queryByTestId("details-assign-button")).toBeNull();
         await view.unmount();
     });
 
@@ -623,6 +622,25 @@ describe("DetailsScreen", () => {
         expect(reopenCalls[0]?.headers["if-match"]).toBe("4");
         expect(screen.getByTestId("details-close-button")).toBeTruthy();
         expect(screen.getByTestId("details-transfer-button")).toBeTruthy();
+        await view.unmount();
+    });
+
+    it("hides transfer and assign on a personal conversation and keeps close", async () => {
+        installServer();
+        currentConversation = conversation({
+            personal: true,
+            status: "open",
+            assignee_id: "user:actor_1",
+            assignee: { id: "user:actor_1", name: "Marina Souza" },
+        });
+        const view = await render(element());
+
+        await waitFor(() =>
+            expect(screen.getByTestId("details-owner-title").props.children).toBe("You"),
+        );
+        expect(screen.queryByTestId("details-transfer-button")).toBeNull();
+        expect(screen.queryByTestId("details-assign-button")).toBeNull();
+        expect(screen.getByTestId("details-close-button")).toBeTruthy();
         await view.unmount();
     });
 

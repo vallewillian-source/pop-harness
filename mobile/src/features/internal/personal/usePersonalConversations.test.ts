@@ -296,8 +296,7 @@ describe("usePersonalConversations", () => {
             event(20, "message.created", "int_conv", { channel: "internal" }),
             event(21, "conversation.updated", "int_conv", { channel: "internal" }),
             event(22, "read.updated", "unknown_personal", {}),
-            event(23, "assignment.changed", "unknown_personal", {}),
-            event(24, "conversation.updated", "unknown_personal", {}),
+            event(23, "message.updated", "unknown_personal", {}),
         ];
         await rerender({ orgId: "org_1" });
         await sleep(PERSONAL_LIST_REFRESH_MS + 100);
@@ -305,7 +304,22 @@ describe("usePersonalConversations", () => {
         expect(triggersPersonalRefresh(mockOrgEvents.events[0] as OrgEvent, new Set(["int_conv"]))).toBe(false);
         expect(triggersPersonalRefresh(mockOrgEvents.events[2] as OrgEvent, new Set(["p_1"]))).toBe(false);
         expect(triggersPersonalRefresh(mockOrgEvents.events[1] as OrgEvent, new Set(["int_conv"]))).toBe(false);
+        expect(triggersPersonalRefresh(mockOrgEvents.events[3] as OrgEvent, new Set(["p_1"]))).toBe(false);
         expect(triggersPersonalRefresh(event(25, "message.created", "unknown", {}), new Set())).toBe(true);
+        await unmount();
+    });
+
+    it("refreshes when a personal conversation is created on a company line", async () => {
+        const first = personalConversation({ id: "p_1" });
+        listMock.mockResolvedValue(page([first]));
+        const { result, rerender, unmount } = await renderHook(() => usePersonalConversations("org_1"));
+        await waitFor(() => expect(result.current.loading).toBe(false));
+        expect(triggersPersonalRefresh(event(60, "conversation.updated", "p_new", {}), new Set(["p_1"]))).toBe(true);
+        expect(triggersPersonalRefresh(event(61, "assignment.changed", "p_new", {}), new Set(["p_1"]))).toBe(true);
+        mockOrgEvents.events = [event(60, "conversation.updated", "p_new", {})];
+        await rerender({ orgId: "org_1" });
+        await sleep(PERSONAL_LIST_REFRESH_MS + 100);
+        expect(listMock).toHaveBeenCalledTimes(2);
         await unmount();
     });
 

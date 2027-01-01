@@ -7,6 +7,8 @@ import { useI18n } from "../../i18n";
 import { IconBot, IconCheck, IconClock, IconUser } from "../../icons";
 import { controlBackground, radii, spacing, useTheme } from "../../theme";
 import { AppText, Avatar, Badge, Tag, type TagTone } from "../../ui";
+import { PersonalTag } from "../conversation/PersonalTag";
+import { isPersonalConversation } from "../conversation/personalConversation";
 import {
     channelKey,
     compactDuration,
@@ -32,6 +34,7 @@ export type ConversationRowProps = {
     viaNumber?: string;
     people?: readonly OrgPerson[];
     memberLabel?: string;
+    personal?: boolean;
     onPress?: (conversation: InboxConversation) => void;
 };
 
@@ -97,6 +100,7 @@ export function ConversationRow({
     viaNumber,
     people = [],
     memberLabel: memberLabelOverride,
+    personal,
     onPress,
 }: ConversationRowProps) {
     const { translate: t } = useI18n();
@@ -109,6 +113,7 @@ export function ConversationRow({
         version: conversationContactAvatarVersion(conversation),
     });
     const owner = ownerKind(conversation, actorId);
+    const personalConversation = personal ?? isPersonalConversation(conversation);
     const name = conversationName(conversation);
     const displayName = name === "" ? "—" : name;
     const at = conversationTimestamp(conversation);
@@ -186,14 +191,22 @@ export function ConversationRow({
                           : tokens.popSurfaceCard,
             })}
         >
-            <View style={{ position: "relative", marginTop: spacing.micro }}>
-                <Avatar
-                    testID={`conversation-avatar-${conversation.id}`}
-                    name={displayName}
-                    imageSource={avatarSource}
-                    size={40}
-                />
-                {badge}
+            <View style={{ alignItems: "center", gap: 2, marginTop: spacing.micro }}>
+                <View style={{ position: "relative" }}>
+                    <Avatar
+                        testID={`conversation-avatar-${conversation.id}`}
+                        name={displayName}
+                        imageSource={avatarSource}
+                        size={40}
+                    />
+                    {badge}
+                </View>
+                {personalConversation ? (
+                    <PersonalTag
+                        testID={`conversation-personal-${conversation.id}`}
+                        compact
+                    />
+                ) : null}
             </View>
             <View style={{ flex: 1, minWidth: 0, gap: spacing.xs }}>
                 <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>

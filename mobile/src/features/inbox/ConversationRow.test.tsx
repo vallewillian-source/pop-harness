@@ -9,7 +9,7 @@ import "../../ui/testMocks";
 import { fireEvent, screen } from "@testing-library/react-native";
 import type { InboxConversation } from "@console/api/inbox";
 import { useAvatarSource } from "@console/hooks/useAvatarSource";
-import { setLocale } from "../../i18n";
+import { setLocale, translate } from "../../i18n";
 import { controlBackground, darkTokens, lightTokens } from "../../theme";
 import { flattenedStyle, positiveBorderWidths } from "../../ui/testStyles";
 import { renderWithTheme } from "../../ui/testUtils";
@@ -17,7 +17,9 @@ import { ConversationRow } from "./ConversationRow";
 
 const NOW = Date.UTC(2026, 11, 21, 15, 0, 0);
 
-function conversation(overrides: Partial<InboxConversation> & { id: string }): InboxConversation {
+function conversation(
+    overrides: Partial<InboxConversation> & { id: string; personal?: boolean },
+): InboxConversation & { personal?: boolean } {
     return {
         org_id: "org_1",
         agent_id: "agent_1",
@@ -218,6 +220,33 @@ describe("ConversationRow", () => {
         );
         expect(screen.getByText("Closed · Marina Souza")).toBeTruthy();
         expect(screen.getByTestId("conversation-avatar-conv_closed-image")).toBeTruthy();
+    });
+
+    it("shows the Personal tag under the avatar only for personal conversations", async () => {
+        const company = await renderWithTheme(
+            <ConversationRow
+                orgId="org_1"
+                conversation={conversation({ id: "conv_company" })}
+                actorId="actor_1"
+                actorName="Marina Souza"
+                now={NOW}
+            />,
+        );
+        expect(screen.queryByTestId("conversation-personal-conv_company")).toBeNull();
+        await company.unmount();
+
+        await renderWithTheme(
+            <ConversationRow
+                orgId="org_1"
+                conversation={conversation({ id: "conv_personal", personal: true })}
+                actorId="actor_1"
+                actorName="Marina Souza"
+                now={NOW}
+            />,
+        );
+        const tag = screen.getByTestId("conversation-personal-conv_personal");
+        expect(tag.props.accessibilityLabel).toBe(translate("activeContact.personalTagAria"));
+        expect(screen.getByText(translate("activeContact.personalTag"))).toBeTruthy();
     });
 
     it.each([
