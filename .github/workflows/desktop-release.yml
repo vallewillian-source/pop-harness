@@ -73,7 +73,7 @@ jobs:
         with:
           shared-key: desktop-release-${{ matrix.target }}
           cache-on-failure: true
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
         with:
           version: 12
           run_install: false
