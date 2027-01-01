@@ -19,6 +19,8 @@ pub struct CapabilitiesJson {
     pub handoff: HandoffCapabilityJson,
     #[doc = " State of the contacts feature of the instance."]
     pub contacts: ContactsCapabilityJson,
+    #[doc = " State of the active contact routes of the instance."]
+    pub active_contact: ActiveContactCapabilityJson,
 }
 
 #[doc = " State of the instance `[llm]` configuration."]
@@ -51,6 +53,13 @@ pub struct ContactsCapabilityJson {
     pub available: bool,
 }
 
+#[doc = " State of the active contact routes of the instance."]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct ActiveContactCapabilityJson {
+    #[doc = " True when the instance serves the active contact routes."]
+    pub available: bool,
+}
+
 impl CapabilitiesJson {
     fn from_state(state: &ServerState) -> Self {
         let engine = state.engine.as_ref();
@@ -71,6 +80,7 @@ impl CapabilitiesJson {
                 native_tool: engine.is_some(),
             },
             contacts: ContactsCapabilityJson { available: true },
+            active_contact: ActiveContactCapabilityJson { available: true },
         }
     }
 }
@@ -93,7 +103,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn body_publishes_exactly_the_five_fields() {
+    fn body_publishes_exactly_the_six_fields() {
         let body = CapabilitiesJson {
             llm: super::LlmCapabilityJson {
                 configured: true,
@@ -102,6 +112,7 @@ mod tests {
             search: super::SearchCapabilityJson { ready: true },
             handoff: super::HandoffCapabilityJson { native_tool: true },
             contacts: super::ContactsCapabilityJson { available: true },
+            active_contact: super::ActiveContactCapabilityJson { available: true },
         };
         let value = serde_json::to_value(&body).expect("json");
         assert_eq!(
@@ -110,7 +121,8 @@ mod tests {
                 "llm": { "configured": true, "default_model": "deepseek/deepseek-v4.1-flash" },
                 "search": { "ready": true },
                 "handoff": { "native_tool": true },
-                "contacts": { "available": true }
+                "contacts": { "available": true },
+                "active_contact": { "available": true }
             })
         );
     }
