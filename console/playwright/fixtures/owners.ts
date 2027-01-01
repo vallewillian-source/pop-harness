@@ -3,6 +3,7 @@ import { expect } from "@playwright/test";
 import type { ApiClient } from "../harness/api";
 import { createAgent, createDepartment, createOrg, setDepartmentMembers, type JsonRecord } from "../harness/seed";
 import type { E2eUser } from "../stubs/identity";
+import type { NumberCheckFailureRule } from "../stubs/evolution";
 import { generateSubscriptionKeys, type SubscriptionKeys } from "../stubs/push";
 import { enabledToolsBody } from "./agents";
 import type { E2eOrg, IdentityClient, PushSinkClient, SinkClient } from "./index";
@@ -60,6 +61,35 @@ export async function setSinkOwner(
         throw new Error("the evolution sink client has no owner number control");
     }
     await sink.setOwnerNumber(instance, phone);
+}
+
+export async function setUnknownNumbers(
+    sink: SinkClient,
+    instance: string,
+    numbers: string[],
+): Promise<void> {
+    if (sink.setUnknownNumbers === undefined) {
+        throw new Error("the evolution sink client has no unknown numbers control");
+    }
+    await sink.setUnknownNumbers(instance, numbers);
+}
+
+export async function failNumberCheck(
+    sink: SinkClient,
+    instance: string,
+    rule: NumberCheckFailureRule,
+): Promise<void> {
+    if (sink.failNumberCheck === undefined) {
+        throw new Error("the evolution sink client has no number check failure control");
+    }
+    await sink.failNumberCheck(instance, rule);
+}
+
+export async function clearNumberCheckFailures(sink: SinkClient, instance: string): Promise<void> {
+    if (sink.clearNumberCheckFailures === undefined) {
+        throw new Error("the evolution sink client has no number check failure control");
+    }
+    await sink.clearNumberCheckFailures(instance);
 }
 
 export function uniquePhone(): string {
@@ -266,12 +296,13 @@ export async function listConversations(
     stack: OwnersStack,
     org: E2eOrg,
     query: Record<string, string> = {},
+    token: string = stack.globalToken,
 ): Promise<ConversationRecord[]> {
     const parameters = new URLSearchParams({ limit: "200", ...query });
     const page = await stack.api.request<{ items: ConversationRecord[] }>(
         "GET",
         `/admin/v1/orgs/${org.id}/conversations?${parameters.toString()}`,
-        stack.globalToken,
+        token,
     );
     return page.items;
 }
@@ -280,11 +311,12 @@ export async function getConversation(
     stack: OwnersStack,
     org: E2eOrg,
     conversationId: string,
+    token: string = stack.globalToken,
 ): Promise<ConversationRecord> {
     return stack.api.request<ConversationRecord>(
         "GET",
         `/admin/v1/orgs/${org.id}/conversations/${encodeURIComponent(conversationId)}`,
-        stack.globalToken,
+        token,
     );
 }
 
@@ -292,11 +324,12 @@ export async function listTurns(
     stack: OwnersStack,
     org: E2eOrg,
     conversationId: string,
+    token: string = stack.globalToken,
 ): Promise<unknown[]> {
     const page = await stack.api.request<{ items: unknown[] }>(
         "GET",
         `/admin/v1/orgs/${org.id}/conversations/${encodeURIComponent(conversationId)}/turns?limit=200`,
-        stack.globalToken,
+        token,
     );
     return page.items;
 }
@@ -305,13 +338,14 @@ export async function listMessages(
     stack: OwnersStack,
     org: E2eOrg,
     conversationId: string,
+    token: string = stack.globalToken,
 ): Promise<Array<JsonRecord & { direction?: string; origin?: string; text?: string }>> {
     const page = await stack.api.request<{
         items: Array<JsonRecord & { direction?: string; origin?: string; text?: string }>;
     }>(
         "GET",
         `/admin/v1/orgs/${org.id}/conversations/${encodeURIComponent(conversationId)}/messages?limit=200`,
-        stack.globalToken,
+        token,
     );
     return page.items;
 }
@@ -321,12 +355,13 @@ export async function waitForConversation(
     org: E2eOrg,
     predicate: (conversation: ConversationRecord) => boolean,
     timeout = 30_000,
+    token: string = stack.globalToken,
 ): Promise<ConversationRecord> {
     let found: ConversationRecord | null = null;
     await expect
         .poll(
             async () => {
-                const items = await listConversations(stack, org);
+                const items = await listConversations(stack, org, {}, token);
                 found = items.find(predicate) ?? null;
                 return found !== null;
             },

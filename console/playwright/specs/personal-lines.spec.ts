@@ -220,7 +220,7 @@ test(
 );
 
 test(
-    "[PCH-E2E-05] another operator does not see the personal row, and a manager sees only own lines but opens another member line by URL @reactivity @matrix-off",
+    "[PCH-E2E-05] another operator does not see the personal row, and a manager sees only own lines and gets denied on another member line by URL @reactivity @matrix-off",
     async ({ world, actors, harness, api, sink }, testInfo) => {
         const ownerContact = world.contact("c4");
         const ownerText = `pch06-05 owner ${world.suffix}`;
@@ -285,15 +285,25 @@ test(
         await expect(manager.ui.rowByConversationId(ownerConversation.id)).toHaveCount(0);
         await expect(manager.ui.row(ownerContact.name)).toHaveCount(0);
 
-        const chat = new InternalChatPage(manager.page, world.baseUrl);
-        await chat.gotoPersonalLine(world.orgs.x.id, ownerConversation.id);
+        await manager.ui.rowByConversationId(managerConversation.id).locator("a").click();
+        await expect
+            .poll(() => new URL(manager.page.url()).pathname, { timeout: 15_000 })
+            .toBe(
+                `/orgs/${world.orgs.x.id}/inbox/internal/line/${managerConversation.id}`,
+            );
         await expect(
             manager.ui
                 .conversationRegion()
-                .getByRole("heading", { level: 1, name: ownerContact.name }),
+                .getByRole("heading", { level: 1, name: managerContact.name }),
         ).toBeVisible({ timeout: 15_000 });
-        await expect(manager.ui.messageItem(ownerText)).toBeVisible({ timeout: 15_000 });
+        await expect(manager.ui.messageItem(managerText)).toBeVisible({ timeout: 15_000 });
         await expect(manager.ui.composerInput()).toBeVisible();
+
+        const chat = new InternalChatPage(manager.page, world.baseUrl);
+        await chat.gotoPersonalLine(world.orgs.x.id, ownerConversation.id);
+        await expect(manager.ui.accessDenied()).toBeVisible({ timeout: 15_000 });
+        await expect(manager.ui.messageItem(ownerText)).toHaveCount(0);
+        await expect(manager.ui.composerInput()).toHaveCount(0);
     },
 );
 

@@ -33,6 +33,12 @@ export type SendFailureRule = {
     delayMs?: number;
 };
 
+export type NumberCheckFailureRule = {
+    status?: number;
+    times?: number;
+    delayMs?: number;
+};
+
 export type InboundReplyQuote = {
     stanzaId: string;
     participant?: string;
@@ -116,6 +122,9 @@ export type EvolutionSink = {
     connectionUpdate?(instance: string, state: string): Promise<void>;
     setOwnerNumber?(instance: string, number: string): Promise<void>;
     setProfilePicture?(contact: string, url: string | null): Promise<void>;
+    setUnknownNumbers?(instance: string, numbers: string[]): Promise<void>;
+    failNumberCheck?(instance: string, rule: NumberCheckFailureRule): Promise<void>;
+    clearNumberCheckFailures?(instance: string): Promise<void>;
     failSend(instance: string, rule: SendFailureRule): Promise<void>;
     clearFailures(instance: string): Promise<void>;
     rejected(instance: string): Promise<OutboundRecord[]>;
@@ -143,6 +152,7 @@ type InstanceState = {
     mediaByMessageId: Map<string, { base64: string; mimetype: string; fileName?: string }>;
     contacts: SinkContact[];
     unknownNumbers: Set<string>;
+    checkFailures: NumberCheckFailureRule[];
 };
 
 function asRecord(value: unknown): Record<string, unknown> {
@@ -522,6 +532,7 @@ export async function startEvolutionSink(): Promise<EvolutionSink> {
             mediaByMessageId: new Map(),
             contacts: [],
             unknownNumbers: new Set(),
+            checkFailures: [],
         };
         instances.set(name, created);
         return created;
@@ -560,6 +571,19 @@ export async function startEvolutionSink(): Promise<EvolutionSink> {
         };
         state.rejectedOutbound.push(record);
         return record;
+    }
+
+    function nextCheckFailure(state: InstanceState): NumberCheckFailureRule | null {
+        for (const rule of state.checkFailures) {
+            if (rule.times !== undefined) {
+                if (rule.times <= 0) {
+                    continue;
+                }
+                rule.times -= 1;
+            }
+            return rule;
+        }
+        return null;
     }
 
     function nextFailure(state: InstanceState, kind: string, request: ParsedRequest): SendFailureRule | null {
@@ -634,15 +658,17 @@ export async function startEvolutionSink(): Promise<EvolutionSink> {
             sendJson(response, status, { message: "simulated failure" });
             return;
         }
+        const key = sentKey(parsedRequest.body);
         recordOutbound(state, kind, parsedRequest.body, {
             ...fields,
+            key,
             formFields: parsedRequest.formFields,
             quoted: quoteCheck.quoted,
             quoteApplied: quoteCheck.quoted !== null,
             status: 200,
         });
         sendJson(response, 200, {
-            key: sentKey(parsedRequest.body),
+            key,
             messageTimestamp: nowSeconds(),
         });
     }
@@ -855,6 +881,15 @@ export async function startEvolutionSink(): Promise<EvolutionSink> {
 
         if (section === "chat" && action === "whatsappNumbers" && method === "POST" && target) {
             const state = ensureInstance(target);
+            const failure = nextCheckFailure(state);
+            if (failure !== null) {
+                if (failure.delayMs !== undefined && failure.delayMs > 0) {
+                    await delay(failure.delayMs);
+                }
+                const status = failure.status ?? 500;
+                sendJson(response, status, { status, error: "simulated check failure", message: [] });
+                return;
+            }
             const numbers = Array.isArray(body.numbers) ? body.numbers : [];
             sendJson(
                 response,
@@ -1428,6 +1463,28 @@ export async function startEvolutionSink(): Promise<EvolutionSink> {
         return state ? state.outbound.map((record) => ({ ...record })) : [];
     }
 
+    async function setUnknownNumbers(instance: string, numbers: string[]): Promise<void> {
+        const state = ensureInstance(instance);
+        const next = new Set<string>();
+        for (const raw of numbers) {
+            const digits = raw.replace(/\D/g, "");
+            if (digits === "") {
+                continue;
+            }
+            next.add(digits);
+            next.add(jidDigits(whatsappJidForNumber(digits)));
+        }
+        state.unknownNumbers = next;
+    }
+
+    async function failNumberCheck(instance: string, rule: NumberCheckFailureRule): Promise<void> {
+        ensureInstance(instance).checkFailures.push({ ...rule });
+    }
+
+    async function clearNumberCheckFailures(instance: string): Promise<void> {
+        ensureInstance(instance).checkFailures = [];
+    }
+
     async function failSend(instance: string, rule: SendFailureRule): Promise<void> {
         ensureInstance(instance).failures.push({ ...rule });
     }
@@ -1471,6 +1528,9 @@ export async function startEvolutionSink(): Promise<EvolutionSink> {
         setProfilePicture,
         setContacts,
         contactsUpsert,
+        setUnknownNumbers,
+        failNumberCheck,
+        clearNumberCheckFailures,
         failSend,
         clearFailures,
         rejected,

@@ -4,7 +4,6 @@ import {
     CUX_PRIVATE_LABEL_GUARD,
     CUX_SOURCE_IDS,
     ContactsScreenPage,
-    buildCuxChannelOptions,
     buildCuxContacts,
     buildCuxSources,
     buildCuxUnnamedContacts,
@@ -100,11 +99,29 @@ test("[CTT17-JOURNEY] sync, inbound message, org contact, details and new conver
 
     const marker = `CTT17 first message ${Date.now()}`;
     await screen.goto(org.id, { integration_id: channel.integrationId });
-    await screen.openRow("Bruno Profile");
-    await screen.expectDetails("Bruno Profile");
     await screen.openNewConversation();
-    await screen.messageField().fill(marker);
-    await screen.sendButton().click();
+    const dialog = page.getByRole("dialog", { name: t("activeContact.title") });
+    await expect(dialog).toBeVisible({ timeout: 30_000 });
+    await dialog
+        .getByRole("combobox", { name: t("activeContact.fieldTarget") })
+        .click();
+    const brunoOption = dialog.getByRole("option", { name: /Bruno Profile/ }).first();
+    await expect(brunoOption).toBeVisible({ timeout: 30_000 });
+    await brunoOption.click();
+    await expect(dialog.getByRole("button", { name: t("activeContact.change") })).toBeVisible({
+        timeout: 30_000,
+    });
+    await dialog
+        .getByRole("radio", { name: new RegExp(t("activeContact.destinationDepartment")) })
+        .click();
+    const openButton = dialog.getByRole("button", { name: t("activeContact.open") });
+    await expect(openButton).toBeEnabled({ timeout: 30_000 });
+    await openButton.click();
+    const composer = page.getByRole("textbox", { name: t("conversation.composerLabel") });
+    await expect(composer).toBeVisible({ timeout: 30_000 });
+    await expect(composer).toBeFocused({ timeout: 30_000 });
+    await composer.fill(marker);
+    await page.locator(".poph-conv-composer__send").click();
 
     await expect
         .poll(
@@ -771,47 +788,46 @@ test("[CUX-05-MODAL-DETAILS] channel contacts modal and contact details hierarch
     });
 });
 
-test("[CUX-06-START-DIALOG] rich channel options, disabled reasons and Send gated by selection", async ({
+test("[CUX-06-ACTIVE-CONTACT] contact detail opens the new conversation modal with the contact preselected and no message field", async ({
+    api,
     harness,
+    sink,
     org,
     loginAs,
-    prefs,
-}, testInfo) => {
-    const { page, screen } = await openSyntheticContactsPage(loginAs, prefs, harness.baseUrl, org.id, {
-        scenario: {
-            channelsByContact: {
-                ct_cux_alice: buildCuxChannelOptions(),
-            },
-        },
+}) => {
+    const channel = await seedCompanyChannel(api, harness, sink, org, [OPERATOR_ACTOR]);
+    const digits = fictionalDigits(206);
+    await sink.inbound.text(channel.instance, {
+        jid: fictionalJid(digits),
+        pushName: "Dana Profile",
+        text: "cux06 hello",
     });
-    await screen.openRow("Alice Novak");
+    await waitForOrgContact(api, org, digits);
+
+    const context = await loginAs("operator");
+    const page = await context.newPage();
+    const screen = new ContactsScreenPage(page, harness.baseUrl);
+    await screen.goto(org.id);
+    await screen.openRow("Dana Profile");
+    await screen.expectDetails("Dana Profile");
     await screen.openNewConversation();
 
-    const dialog = page.getByRole("dialog", { name: t("contacts.newConversation") });
-    await expect(dialog).toBeVisible();
-    await expect(dialog).toContainText("+55 (11) 91234-5678");
-    await expect(dialog).toContainText(t("contacts.assistantNamed", { name: "Support Bot" }));
-    await expect(dialog).toContainText("help@example.invalid");
-    await expect(dialog).toContainText(t("contacts.errChannelDisconnected"));
-    await expect(dialog).toContainText(t("contacts.errNotOnChannel"));
-
-    const disconnectedRadio = dialog.locator(`input[value='${CUX_SOURCE_IDS.disconnectedWa}']`);
-    const notOnWaRadio = dialog.locator("input[value='int_cux_not_on_wa']");
-    await expect(disconnectedRadio).toBeDisabled();
-    await expect(notOnWaRadio).toBeDisabled();
-
-    await expect(dialog.getByRole("button", { name: t("contacts.send"), exact: true })).toHaveCount(0);
-
-    await dialog.locator(`input[value='${CUX_SOURCE_IDS.salesWa}']`).click();
-    const sendButton = dialog.getByRole("button", { name: t("contacts.send"), exact: true });
-    await expect(sendButton).toBeVisible();
-    await expect(sendButton).toBeDisabled();
-    await dialog.getByRole("textbox", { name: t("contacts.messageLabel"), exact: true }).fill("Hello");
-    await expect(sendButton).toBeEnabled();
-
-    await saveEvidenceScreenshot(page, "console-start-dialog-dark-en-US.png", async (name, body) => {
-        await testInfo.attach(name, { body, contentType: "image/png" });
+    const dialog = page.getByRole("dialog", { name: t("activeContact.title") });
+    await expect(dialog).toBeVisible({ timeout: 30_000 });
+    await expect(dialog.getByRole("button", { name: t("activeContact.change") })).toBeVisible({
+        timeout: 30_000,
     });
+    await expect(dialog.getByText("Dana Profile").first()).toBeVisible({ timeout: 15_000 });
+    await expect(dialog.getByRole("button", { name: t("activeContact.takeover") })).toBeVisible({
+        timeout: 30_000,
+    });
+    await expect(
+        dialog.getByRole("button", { name: t("activeContact.separate") }),
+    ).toBeVisible();
+    await expect(dialog.getByRole("textbox", { name: t("contacts.messageLabel") })).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: t("contacts.send") })).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden({ timeout: 15_000 });
 });
 
 test("[CUX-07-THEMES-LOCALES-NARROW] dark/light, en-US/pt-BR and 390px zero overflow", async ({

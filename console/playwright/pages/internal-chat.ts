@@ -55,6 +55,49 @@ export class InternalChatPage {
             .and(this.page.locator("button.poph-inbox-head__new"));
     }
 
+    newGroupButton(): Locator {
+        return this.page
+            .getByRole("button", { name: t("internal.newGroup") })
+            .and(this.page.locator("button.poph-inbox-head__new"));
+    }
+
+    activeContactDialog(): Locator {
+        return this.page.getByRole("dialog", { name: t("activeContact.title") });
+    }
+
+    activeContactTarget(): Locator {
+        return this.activeContactDialog().getByRole("combobox", {
+            name: t("activeContact.fieldTarget"),
+        });
+    }
+
+    colleagueOption(name: string): Locator {
+        return this.activeContactDialog().getByRole("option", {
+            name: new RegExp(escapeRegExp(name)),
+        });
+    }
+
+    async chooseColleague(name: string): Promise<void> {
+        await this.activeContactTarget().click();
+        const option = this.colleagueOption(name);
+        await expect(option).toBeVisible({ timeout: 15_000 });
+        await option.click();
+        await expect(
+            this.activeContactDialog().getByRole("button", { name: t("activeContact.change") }),
+        ).toBeVisible({ timeout: 15_000 });
+    }
+
+    openColleagueChatButton(): Locator {
+        return this.activeContactDialog().getByRole("button", {
+            name: t("activeContact.colleagueOpen"),
+        });
+    }
+
+    async openColleagueChat(name: string): Promise<void> {
+        await this.chooseColleague(name);
+        await this.openColleagueChatButton().click();
+    }
+
     conversationLink(title: string): Locator {
         return this.page.getByRole("link", { name: new RegExp(escapeRegExp(title)) });
     }
@@ -167,6 +210,12 @@ export class InternalChatPage {
 
     async openNewConversation(): Promise<void> {
         await this.newConversationButton().click();
+        await expect(this.activeContactDialog()).toBeVisible({ timeout: 15_000 });
+        await expect(this.activeContactTarget()).toBeVisible({ timeout: 15_000 });
+    }
+
+    async openNewGroup(): Promise<void> {
+        await this.newGroupButton().click();
         await expect(this.newConversationModal()).toBeVisible({ timeout: 15_000 });
     }
 

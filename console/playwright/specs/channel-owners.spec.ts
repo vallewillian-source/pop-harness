@@ -356,6 +356,7 @@ test("[OWN-03] inbound on a member line stays out of comigo, raises the mine tit
     loginAs,
     sink,
     llm,
+    identity,
 }) => {
     const current = stack();
     const { org } = await seedOrg("own03");
@@ -363,6 +364,7 @@ test("[OWN-03] inbound on a member line stays out of comigo, raises the mine tit
         label: "own03",
         ownerActorId: "user:usr_e2e_member",
     });
+    const memberToken = await mintActorToken(identity, org, memberUser(org));
     const memberContext = await loginAs("operator", memberUser(org), {
         org,
         baseUrl: current.baseUrl,
@@ -384,13 +386,15 @@ test("[OWN-03] inbound on a member line stays out of comigo, raises the mine tit
         current,
         org,
         (item) => item.integration_id === line.integration.id,
+        30_000,
+        memberToken,
     );
     expect(conversation.status).toBe("transferred");
     expect(conversation.assignee_id).toBe("user:usr_e2e_member");
     expect(conversation.agent_id).toBeNull();
     expect(conversation.target_department_id).toBeNull();
     expect(conversation.channel_owner_actor_id).toBe("user:usr_e2e_member");
-    expect(await listTurns(current, org, conversation.id)).toHaveLength(0);
+    expect(await listTurns(current, org, conversation.id, memberToken)).toHaveLength(0);
     await expect(inbox.preview(marker)).toHaveCount(0);
     await expect.poll(() => page.title(), { timeout: 10_000 }).toMatch(/^\(1\) /);
     const internal = page.getByRole("link", {
@@ -408,15 +412,17 @@ test("[OWN-03] inbound on a member line stays out of comigo, raises the mine tit
         ),
     ).toHaveLength(0);
     expect((await sink.outbound(line.instance)).length).toBe(outboundBefore);
-    expect(await listTurns(current, org, conversation.id)).toHaveLength(0);
+    expect(await listTurns(current, org, conversation.id, memberToken)).toHaveLength(0);
 });
 
 test("[PCH-E2E-01] Atendimento scopes and rail counters exclude personal lines @whatsapp-sink @human @matrix", async ({
     loginAs,
     sink,
+    identity,
 }, testInfo) => {
     const current = stack();
     const { org, department } = await seedOrg("pch01");
+    const memberToken = await mintActorToken(identity, org, memberUser(org));
     const assistant = await seedOwnersAssistant(current, org, department.id, "pch01");
     const companyLine = await connectLine(current, org, sink, {
         label: "pch01-company",
@@ -449,6 +455,8 @@ test("[PCH-E2E-01] Atendimento scopes and rail counters exclude personal lines @
         current,
         org,
         (item) => item.integration_id === personalLine.integration.id,
+        30_000,
+        memberToken,
     );
     expect(companyConversation.channel_owner_actor_id ?? null).toBeNull();
     expect(personalConversation.channel_owner_actor_id).toBe("user:usr_e2e_member");
@@ -531,7 +539,7 @@ test("[OWN-04] owner push subscription receives one encrypted web push and other
     expect(Buffer.from(record.bodyBase64, "base64").toString("utf8")).not.toContain(marker);
 });
 
-test("[OWN-05] another operator cannot list, read or stream the member conversation @whatsapp-sink @human @matrix", async ({
+test("[OWN-05] another operator and a manager cannot list, read or stream the member personal conversation @whatsapp-sink @human @matrix", async ({
     loginAs,
     sink,
     identity,
@@ -544,6 +552,7 @@ test("[OWN-05] another operator cannot list, read or stream the member conversat
     });
     const firstOperator = operatorUser(org);
     const operatorToken = await mintActorToken(identity, org, firstOperator);
+    const memberToken = await mintActorToken(identity, org, memberUser(org));
     const recorder = await startSseRecorder({
         baseUrl: current.baseUrl,
         orgId: org.id,
@@ -561,6 +570,8 @@ test("[OWN-05] another operator cannot list, read or stream the member conversat
             current,
             org,
             (item) => item.integration_id === line.integration.id,
+            30_000,
+            memberToken,
         );
         await recorder.noEvent((event) => event.conversation_id === conversation.id, 1_500);
         const listPage = await current.api.request<{
@@ -598,12 +609,18 @@ test("[OWN-05] another operator cannot list, read or stream the member conversat
         await expect(inbox.preview(marker)).toHaveCount(0);
         const manager = managerUser(org);
         const managerToken = await mintActorToken(identity, org, manager);
-        const managerRead = await current.api.request<ConversationRecord>(
-            "GET",
-            `/admin/v1/orgs/${org.id}/conversations/${conversation.id}`,
-            managerToken,
-        );
-        expect(managerRead.id).toBe(conversation.id);
+        let managerReadError: unknown = null;
+        try {
+            await current.api.request(
+                "GET",
+                `/admin/v1/orgs/${org.id}/conversations/${conversation.id}`,
+                managerToken,
+            );
+        } catch (error) {
+            managerReadError = error;
+        }
+        expect(managerReadError).toBeInstanceOf(ApiError);
+        expect((managerReadError as ApiError).status).toBe(404);
         const managerContext = await loginAs("manager", manager, {
             org,
             baseUrl: current.baseUrl,
@@ -621,6 +638,7 @@ test("[OWN-05] another operator cannot list, read or stream the member conversat
 test("[OWN-06] owner replies, reacts and closes; customer reopens assigned to the owner without handback @whatsapp-sink @human @matrix", async ({
     loginAs,
     sink,
+    identity,
 }) => {
     const current = stack();
     const { org } = await seedOrg("own06");
@@ -628,6 +646,7 @@ test("[OWN-06] owner replies, reacts and closes; customer reopens assigned to th
         label: "own06",
         ownerActorId: "user:usr_e2e_member",
     });
+    const memberToken = await mintActorToken(identity, org, memberUser(org));
     const jid = uniqueJid();
     const marker = `own06 inbound ${uniquePart()}`;
     await sink.inbound.text(line.instance, {
@@ -640,6 +659,8 @@ test("[OWN-06] owner replies, reacts and closes; customer reopens assigned to th
         current,
         org,
         (item) => item.integration_id === line.integration.id,
+        30_000,
+        memberToken,
     );
     const memberContext = await loginAs("operator", memberUser(org), {
         org,
@@ -729,9 +750,11 @@ test("[OWN-06] owner replies, reacts and closes; customer reopens assigned to th
     await expect(closeDialog).toBeVisible({ timeout: 15_000 });
     await closeDialog.getByRole("button", { name: t("conversation.close"), exact: true }).click();
     await expect
-        .poll(async () => (await getConversation(current, org, conversationRecord.id)).status, {
-            timeout: 30_000,
-        })
+        .poll(
+            async () =>
+                (await getConversation(current, org, conversationRecord.id, memberToken)).status,
+            { timeout: 30_000 },
+        )
         .toBe("closed");
     const secondMarker = `own06 reopen ${uniquePart()}`;
     await sink.inbound.text(line.instance, {
@@ -743,7 +766,12 @@ test("[OWN-06] owner replies, reacts and closes; customer reopens assigned to th
     await expect
         .poll(
             async () => {
-                const currentConversation = await getConversation(current, org, conversationRecord.id);
+                const currentConversation = await getConversation(
+                    current,
+                    org,
+                    conversationRecord.id,
+                    memberToken,
+                );
                 return `${currentConversation.status}|${String(currentConversation.assignee_id)}|${String(currentConversation.agent_id)}`;
             },
             { timeout: 30_000 },
@@ -756,6 +784,7 @@ test("[OWN-06] owner replies, reacts and closes; customer reopens assigned to th
 test("[OWN-07] drawer switches member, assistant and none keeping the same evolution instance @whatsapp-sink @human @matrix", async ({
     loginAs,
     sink,
+    identity,
 }) => {
     const current = stack();
     const { org, department } = await seedOrg("own07");
@@ -764,6 +793,7 @@ test("[OWN-07] drawer switches member, assistant and none keeping the same evolu
         label: "own07",
         ownerActorId: "user:usr_e2e_member",
     });
+    const memberToken = await mintActorToken(identity, org, memberUser(org));
     await sink.inbound.text(line.instance, {
         id: `own07-${randomUUID()}`,
         text: `own07 inbound ${uniquePart()}`,
@@ -774,6 +804,8 @@ test("[OWN-07] drawer switches member, assistant and none keeping the same evolu
         current,
         org,
         (item) => item.integration_id === line.integration.id,
+        30_000,
+        memberToken,
     );
     expect(conversation.status).toBe("transferred");
     expect(conversation.assignee_id).toBe("user:usr_e2e_member");
@@ -813,8 +845,8 @@ test("[OWN-07] drawer switches member, assistant and none keeping the same evolu
     }
     await expect(channels.answeredBySelect()).toHaveValue(`agent:${String(assistant.id)}`);
     expect(await channels.whatsappDrawer().getByText(t("whatsapp.autoAnswer")).count()).toBeGreaterThan(0);
-    const convAfterAssistant = await getConversation(current, org, conversation.id);
-    expect(convAfterAssistant.agent_id).toBe(String(assistant.id));
+    const convAfterAssistant = await getConversation(current, org, conversation.id, memberToken);
+    expect(convAfterAssistant.agent_id).toBeNull();
     expect(convAfterAssistant.status).toBe("transferred");
     expect(convAfterAssistant.assignee_id).toBe("user:usr_e2e_member");
     expect(convAfterAssistant.channel_owner_actor_id).toBeNull();
@@ -839,7 +871,7 @@ test("[OWN-07] drawer switches member, assistant and none keeping the same evolu
         expect(effectiveInstanceName(updatedNone)).toBe(instanceName);
     }
     await expect(channels.answeredBySelect()).toHaveValue("");
-    const convAfterNone = await getConversation(current, org, conversation.id);
+    const convAfterNone = await getConversation(current, org, conversation.id, memberToken);
     expect(convAfterNone.agent_id).toBeNull();
     expect(convAfterNone.status).toBe("transferred");
     expect(convAfterNone.assignee_id).toBe("user:usr_e2e_member");
@@ -864,7 +896,7 @@ test("[OWN-07] drawer switches member, assistant and none keeping the same evolu
         expect(effectiveInstanceName(updatedMember)).toBe(instanceName);
         expect(updatedMember.id).toBe(line.integration.id);
     }
-    const convAfterMember = await getConversation(current, org, conversation.id);
+    const convAfterMember = await getConversation(current, org, conversation.id, memberToken);
     expect(convAfterMember.agent_id).toBeNull();
     expect(convAfterMember.status).toBe("transferred");
     expect(convAfterMember.assignee_id).toBe("user:usr_e2e_member");
@@ -876,7 +908,7 @@ test("[OWN-07] drawer switches member, assistant and none keeping the same evolu
     await expect(channels.noOwnerChip()).toHaveCount(0);
 });
 
-test("[OWN-08] offboarding the member releases the channel and unassigns conversations @whatsapp-sink @human @matrix", async ({
+test("[OWN-08] offboarding the member releases the channel and keeps personal conversations with the previous owner @whatsapp-sink @human @matrix", async ({
     loginAs,
     sink,
     identity,
@@ -893,10 +925,13 @@ test("[OWN-08] offboarding the member releases the channel and unassigns convers
         jid: uniqueJid(),
         pushName: `Offboard Contact ${uniquePart()}`,
     });
+    const memberToken = await mintActorToken(identity, org, memberUser(org));
     const conversation = await waitForConversation(
         current,
         org,
         (item) => item.integration_id === line.integration.id,
+        30_000,
+        memberToken,
     );
     expect(conversation.assignee_id).toBe("user:usr_e2e_member");
     const managerContext = await loginAs("manager", managerUser(org), {
@@ -912,14 +947,11 @@ test("[OWN-08] offboarding the member releases the channel and unassigns convers
     expect(offboarded.status, offboarded.text).toBe(200);
     expect(offboarded.body["applied"]).toBe(true);
     const removed = offboarded.body["removed"] as Record<string, unknown>;
-    expect(Number(removed["conversation_assignments"] ?? 0)).toBeGreaterThanOrEqual(1);
+    expect(Number(removed["conversation_assignments"] ?? 0)).toBe(0);
     const readIntegration = await getOrgIntegration(current, org, line.integration.id);
     expect(readIntegration.owner_kind).toBe("none");
     expect(readIntegration.owner_actor_id).toBeNull();
     expect(readIntegration.connection_state).toBe("connected");
-    const readConversation = await getConversation(current, org, conversation.id);
-    expect(readConversation.assignee_id).toBeNull();
-    expect(readConversation.status).toBe("transferred");
     await page.reload();
     await expect(channels.whatsappHeading()).toBeVisible({ timeout: 30_000 });
     await expect(channels.noOwnerChip()).toBeVisible({ timeout: 30_000 });
