@@ -1104,9 +1104,9 @@ fn i6_other_conversation_of_the_same_contact_is_chat_scope_including_late_link()
         .expect("pending reply exists");
     assert_eq!(pending.scope, ReplyScope::Conversation);
     assert_eq!(pending.quoted_message_id, None);
-    assert_eq!(pending.summary.text, "");
+    assert_eq!(pending.summary.text, "late received snippet");
     let before_link = load_reply(store, ready.org, late_reply_chat.id, late_reply_message.id);
-    assert_eq!(before_link.summary.text, "");
+    assert_eq!(before_link.summary.text, "late received snippet");
     assert_eq!(before_link.summary.thumbnail, None);
     store
         .replies()
@@ -1122,7 +1122,7 @@ fn i6_other_conversation_of_the_same_contact_is_chat_scope_including_late_link()
     let after = load_reply(store, ready.org, late_reply_chat.id, late_reply_message.id);
     assert_eq!(after.scope, ReplyScope::Chat);
     assert_eq!(after.quoted_message_id, None);
-    assert_eq!(after.summary.text, "");
+    assert_eq!(after.summary.text, "late received snippet");
 }
 
 #[test]
@@ -2619,9 +2619,10 @@ fn i5_linked_summary_applies_local_effective_kind_protection_and_preview_rules()
             "late protection {}",
             case.suffix
         );
-        assert!(
-            linked.summary.thumbnail.is_none(),
-            "late thumbnail withheld {}",
+        assert_eq!(
+            linked.summary.thumbnail.is_some(),
+            case.thumbnail,
+            "late thumbnail {}",
             case.suffix
         );
         assert_eq!(linked.quoted_message_id, Some(late_original.id));
@@ -3554,11 +3555,11 @@ fn i15_personal_quote_in_another_conversation_omits_text_including_late_link() {
         )
         .expect("inserts the pending reply")
         .expect("pending reply exists");
-    assert_eq!(pending.summary.text, "");
-    assert_eq!(pending.summary.thumbnail, None);
+    assert_eq!(pending.summary.text, "late wire snippet");
+    assert!(pending.summary.thumbnail.is_some());
     let before_link = load_reply(store, ready.org, company_chat.id, late_reply_message.id);
-    assert_eq!(before_link.summary.text, "");
-    assert_eq!(before_link.summary.thumbnail, None);
+    assert_eq!(before_link.summary.text, "late wire snippet");
+    assert!(before_link.summary.thumbnail.is_some());
     store
         .replies()
         .link_pending(
@@ -3638,4 +3639,78 @@ fn i16_elsewhere_reply_clears_preview_when_target_turns_personal() {
     assert_eq!(after.quoted_message_id, None);
     assert_eq!(after.summary.text, "");
     assert_eq!(after.summary.thumbnail, None);
+}
+
+#[test]
+fn i17_company_quote_without_local_ref_preserves_received_preview() {
+    let scenario = Scenario::new("i17", 1_000);
+    let store = scenario.store();
+    let ready = prepare(store, "i17");
+    let company_chat = conversation(store, &ready, PEER);
+    let reply_message = message(store, ready.org, company_chat.id, "reply to unknown quote");
+    let stored = store
+        .replies()
+        .insert_inbound(
+            ready.org,
+            company_chat.id,
+            reply_message.id,
+            inbound(
+                "EXT-COMPANY-NO-REF",
+                "Do you have it in blue?",
+                ReplyKind::Image,
+                Some(jpeg_thumbnail(64)),
+            ),
+        )
+        .expect("inserts unlinked company reply")
+        .expect("unlinked company reply exists");
+    assert_eq!(stored.scope, ReplyScope::Conversation);
+    assert_eq!(stored.quoted_message_id, None);
+    assert_eq!(stored.summary.text, "Do you have it in blue?");
+    assert!(stored.summary.thumbnail.is_some());
+    let loaded = load_reply(store, ready.org, company_chat.id, reply_message.id);
+    assert_eq!(loaded.summary.text, "Do you have it in blue?");
+    assert!(loaded.summary.thumbnail.is_some());
+}
+
+#[test]
+fn i18_personal_quote_without_local_ref_omits_received_preview() {
+    let scenario = Scenario::new("i18", 1_000);
+    let store = scenario.store();
+    let ready = prepare(store, "i18");
+    let personal_chat = conversation(store, &ready, PEER);
+    connection(store)
+        .execute(
+            "UPDATE conversations SET personal_owner_id = 'user:ana'
+              WHERE org_id = ?1 AND id = ?2",
+            params![ready.org.to_string(), personal_chat.id.to_string()],
+        )
+        .expect("marks the conversation as personal");
+    let reply_message = message(
+        store,
+        ready.org,
+        personal_chat.id,
+        "reply to unknown personal",
+    );
+    let stored = store
+        .replies()
+        .insert_inbound(
+            ready.org,
+            personal_chat.id,
+            reply_message.id,
+            inbound(
+                "EXT-PERSONAL-NO-REF",
+                "personal wire snippet",
+                ReplyKind::Image,
+                Some(jpeg_thumbnail(64)),
+            ),
+        )
+        .expect("inserts unlinked personal reply")
+        .expect("unlinked personal reply exists");
+    assert_eq!(stored.scope, ReplyScope::Conversation);
+    assert_eq!(stored.quoted_message_id, None);
+    assert_eq!(stored.summary.text, "");
+    assert_eq!(stored.summary.thumbnail, None);
+    let loaded = load_reply(store, ready.org, personal_chat.id, reply_message.id);
+    assert_eq!(loaded.summary.text, "");
+    assert_eq!(loaded.summary.thumbnail, None);
 }

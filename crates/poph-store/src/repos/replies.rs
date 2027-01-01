@@ -780,7 +780,9 @@ fn insert_inbound_inner(
                     chat_key = Some(external_peer);
                     stored_external_id = Some(external_id.to_owned());
                     summary = received_summary(reply, group);
-                    omit_personal_quote(&mut summary);
+                    if conversation_is_personal(conn, org, &conversation_check)? {
+                        omit_personal_quote(&mut summary);
+                    }
                 }
             }
         }
