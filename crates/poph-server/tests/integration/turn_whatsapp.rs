@@ -27,8 +27,10 @@ use poph_server::ServerState;
 use poph_server::cipher::CipherKey;
 use poph_server::evolution::{EvolutionChannel, EvolutionRuntime};
 use poph_store::{
-    ConversationStatus, Direction, IntegrationOwner, NewAgent, NewConversation, NewDepartment,
-    NewOrg, NewOutboxItem, Origin, OutboxState, Page, Store, TurnState,
+    ActiveContactDestination, ActiveContactExistingChoice, ActiveContactOpenRequest,
+    ActiveContactTarget, AgentChange, ConversationStatus, Direction, IntegrationOwner, NewAgent,
+    NewConversation, NewDepartment, NewHumanMessage, NewOrg, NewOutboxItem, Origin, OutboxState,
+    Page, Status, Store, TurnState,
 };
 use poph_types::{AgentId, ConversationId, HarnessConfig, IntegrationId, OrgId, Registry, Secret};
 use reqwest::Client;
@@ -2097,6 +2099,425 @@ async fn v2_p4_echo_keeps_ai_active_for_next_customer() {
             .turns()
             .iter()
             .all(|turn| turn.state == TurnState::Completed)
+    );
+    server.disable().await;
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LineAssistant {
+    None,
+    Other,
+    Inactive,
+}
+
+struct ActiveAssistantSetup {
+    assistant: AgentId,
+    line_agent: Option<AgentId>,
+    line: IntegrationId,
+    instance: String,
+    phone: String,
+    conversation: ConversationId,
+}
+
+fn channel_for(
+    scenario: &Scenario,
+    integration: IntegrationId,
+    instance: &str,
+) -> EvolutionChannel {
+    let client = EvolutionClient::new(
+        ConfigEvolution::new(
+            scenario.url_evo.clone(),
+            instance,
+            Secret::new(EVO_KEY.to_owned()),
+        )
+        .expect("fake Evolution configuration"),
+    )
+    .expect("fake Evolution client");
+    EvolutionChannel {
+        org: scenario.org,
+        instance: instance.to_owned(),
+        integration,
+        secret: Some(Secret::new(SECRET.to_owned())),
+        client: Some(client),
+        attachment_limit: ATTACHMENT_CAP,
+    }
+}
+
+fn text_event_to(instance: &str, id: &str, phone: &str, text: &str) -> Value {
+    let mut body = text_event(id, text);
+    body["instance"] = json!(instance);
+    body["data"]["key"]["remoteJid"] = json!(format!("{phone}@s.whatsapp.net"));
+    body
+}
+
+fn deactivate_agent(store: &Store, org: OrgId, agent: AgentId) {
+    let current = store.agents().get(org, agent).expect("reads the agent");
+    store
+        .agents()
+        .update(
+            org,
+            agent,
+            current.version,
+            AgentChange {
+                status: Some(Status::Inactive),
+                ..Default::default()
+            },
+        )
+        .expect("deactivates the agent");
+}
+
+fn send_first_human_message(store: &Store, org: OrgId, conversation: ConversationId) {
+    let sent = "*[Ana]*:\nhello customer";
+    store
+        .messages()
+        .register_response_human_message(
+            org,
+            conversation,
+            NewHumanMessage {
+                client_message_id: "first-human-message",
+                raw_text: "hello customer",
+                sent_text: sent,
+                author_id: "user:ana",
+                author_name: "Ana",
+                attachment_ids: &[],
+            },
+            None,
+        )
+        .expect("records the first human message");
+}
+
+fn assignee_of(store: &Store, org: OrgId, conversation: ConversationId) -> Option<String> {
+    store
+        .conversations()
+        .assignments(org, &[conversation])
+        .expect("reads the assignment")
+        .remove(&conversation)
+        .expect("the assignment row")
+        .assignee_id
+}
+
+fn turns_in(store: &Store, org: OrgId, conversation: ConversationId) -> Vec<poph_store::Turn> {
+    store
+        .turns()
+        .list(org, conversation, Page::with_limit(50))
+        .expect("lists the turns")
+}
+
+async fn active_contact_setup(
+    label: &str,
+    line_kind: LineAssistant,
+    phone: &str,
+) -> (Scenario, ActiveAssistantSetup) {
+    let scenario = Scenario::new(label).await;
+    let department = scenario
+        .store
+        .departments()
+        .create(
+            scenario.org,
+            NewDepartment {
+                name: "Support".to_owned(),
+                description: String::new(),
+            },
+        )
+        .expect("creates the department");
+    let assistant = scenario
+        .store
+        .agents()
+        .create(
+            scenario.org,
+            NewAgent {
+                name: "Department Assistant".to_owned(),
+                slug: format!("department-assistant-{label}"),
+                model: "gemini-3.8-flash-tiered".to_owned(),
+                default_department: Some(department.id),
+                ..Default::default()
+            },
+        )
+        .expect("creates the department assistant");
+    scenario
+        .store
+        .instructions()
+        .save(
+            scenario.org,
+            assistant.id,
+            0,
+            "{}",
+            "# Assistant\n\nYou serve the department.",
+            true,
+        )
+        .expect("writes the instructions");
+    let line_agent = match line_kind {
+        LineAssistant::None => {
+            let channel = scenario
+                .store
+                .create_org_integration(
+                    scenario.org,
+                    IntegrationOwner::None,
+                    "whatsapp".to_owned(),
+                    "active".to_owned(),
+                    json!({ "department_id": department.id.to_string() }),
+                    None,
+                )
+                .expect("creates the line without an assistant");
+            (channel.id.parse::<IntegrationId>().expect("line id"), None)
+        }
+        LineAssistant::Other | LineAssistant::Inactive => {
+            let bot = scenario
+                .store
+                .agents()
+                .create(
+                    scenario.org,
+                    NewAgent {
+                        name: "Line Bot".to_owned(),
+                        slug: format!("line-bot-{label}"),
+                        model: "gemini-3.8-flash-tiered".to_owned(),
+                        ..Default::default()
+                    },
+                )
+                .expect("creates the line assistant");
+            let channel = scenario
+                .store
+                .create_org_integration(
+                    scenario.org,
+                    IntegrationOwner::Agent(bot.id),
+                    "whatsapp".to_owned(),
+                    "active".to_owned(),
+                    json!({}),
+                    None,
+                )
+                .expect("creates the line with another assistant");
+            (
+                channel.id.parse::<IntegrationId>().expect("line id"),
+                Some(bot.id),
+            )
+        }
+    };
+    let (line, line_agent) = line_agent;
+    scenario
+        .store
+        .set_integration_connection_state(scenario.org, line, "connected")
+        .expect("connects the line");
+    let opened = scenario
+        .store
+        .active_contact()
+        .open(
+            scenario.org,
+            ActiveContactOpenRequest {
+                actor_id: "user:ana".to_owned(),
+                target: ActiveContactTarget::Phone(phone.to_owned()),
+                integration_id: line,
+                destination: ActiveContactDestination::Department(department.id),
+                existing: ActiveContactExistingChoice::Reopen,
+                expected_version: None,
+                with_assistant: true,
+            },
+        )
+        .expect("opens the active contact");
+    let conversation = scenario
+        .store
+        .conversations()
+        .get(scenario.org, opened.conversation_id)
+        .expect("reads the conversation");
+    assert_eq!(conversation.agent_id, assistant.id);
+    assert_eq!(conversation.status, ConversationStatus::Transferred);
+    assert_eq!(conversation.target_department, Some(department.id));
+    assert!(conversation.assistant_after_first_message);
+    if line_kind == LineAssistant::Inactive {
+        deactivate_agent(&scenario.store, scenario.org, line_agent.expect("line bot"));
+    }
+    let instance = format!("line-{label}");
+    (
+        scenario,
+        ActiveAssistantSetup {
+            assistant: assistant.id,
+            line_agent,
+            line,
+            instance,
+            phone: phone.to_owned(),
+            conversation: opened.conversation_id,
+        },
+    )
+}
+
+async fn assert_first_message_reaches_conversation_assistant(
+    scenario: Scenario,
+    setup: ActiveAssistantSetup,
+    event_id: &str,
+) {
+    let channel = channel_for(&scenario, setup.line, &setup.instance);
+    let server = scenario
+        .start_with_channels(
+            vec![response(REPLY)],
+            true,
+            FlowOptions::default(),
+            vec![channel],
+        )
+        .await;
+    send_first_human_message(scenario.store.as_ref(), scenario.org, setup.conversation);
+    wait("the human message goes out", || {
+        scenario.outputs(OutboxState::Sent) >= 1
+    })
+    .await;
+    let handed = scenario
+        .store
+        .conversations()
+        .get(scenario.org, setup.conversation)
+        .expect("reads the handed conversation");
+    assert_eq!(handed.status, ConversationStatus::Open);
+    assert_eq!(
+        assignee_of(&scenario.store, scenario.org, setup.conversation),
+        None
+    );
+    assert!(!handed.assistant_after_first_message);
+    let body = text_event_to(&setup.instance, event_id, &setup.phone, QUESTION);
+    let (status, value) = server.webhook_to(&setup.instance, SECRET, body).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    wait("the conversation assistant answers", || {
+        scenario.outputs(OutboxState::Sent) >= 2
+            && turns_in(&scenario.store, scenario.org, setup.conversation)
+                .iter()
+                .any(|turn| turn.state == TurnState::Completed)
+    })
+    .await;
+    assert_eq!(server.llm_received(), 1, "one model call for the reply");
+    let turns = turns_in(&scenario.store, scenario.org, setup.conversation);
+    let completed = turns
+        .iter()
+        .find(|turn| turn.state == TurnState::Completed)
+        .expect("completed turn");
+    assert_eq!(completed.agent_id, Some(setup.assistant));
+    assert!(
+        scenario.stored_replies().iter().any(|text| text == REPLY),
+        "the conversation assistant replied"
+    );
+    server.disable().await;
+}
+
+#[tokio::test]
+async fn first_human_message_reaches_the_department_assistant_on_a_line_without_assistant() {
+    let (scenario, setup) = active_contact_setup(
+        "assistant-no-line-assistant",
+        LineAssistant::None,
+        "5511999990301",
+    )
+    .await;
+    let line = scenario
+        .store
+        .channel_integration(scenario.org, setup.line)
+        .expect("reads the line")
+        .expect("line exists");
+    assert!(!line.has_assistant);
+    assert_first_message_reaches_conversation_assistant(scenario, setup, "MSG-CTA15-NO-LINE").await;
+}
+
+#[tokio::test]
+async fn first_human_message_reaches_the_department_assistant_over_another_line_assistant() {
+    let (scenario, setup) = active_contact_setup(
+        "assistant-other-line",
+        LineAssistant::Other,
+        "5511999990302",
+    )
+    .await;
+    let line = scenario
+        .store
+        .channel_integration(scenario.org, setup.line)
+        .expect("reads the line")
+        .expect("line exists");
+    let line_agent = setup.line_agent.expect("line assistant");
+    assert_eq!(line.agent_id, line_agent);
+    assert_ne!(line.agent_id, setup.assistant);
+    assert_first_message_reaches_conversation_assistant(scenario, setup, "MSG-CTA15-OTHER-LINE")
+        .await;
+}
+
+#[tokio::test]
+async fn line_assistant_deactivated_before_send_still_uses_the_conversation_assistant() {
+    let (scenario, setup) = active_contact_setup(
+        "assistant-line-inactive",
+        LineAssistant::Inactive,
+        "5511999990303",
+    )
+    .await;
+    let line_agent = setup.line_agent.expect("line assistant");
+    let agent = scenario
+        .store
+        .agents()
+        .get(scenario.org, line_agent)
+        .expect("reads the line assistant");
+    assert_eq!(agent.status, Status::Inactive);
+    assert_first_message_reaches_conversation_assistant(scenario, setup, "MSG-CTA15-LINE-OFF")
+        .await;
+}
+
+#[tokio::test]
+async fn conversation_assistant_deactivated_before_send_keeps_the_human_in_charge() {
+    let (scenario, setup) = active_contact_setup(
+        "assistant-conversation-inactive",
+        LineAssistant::None,
+        "5511999990304",
+    )
+    .await;
+    deactivate_agent(&scenario.store, scenario.org, setup.assistant);
+    let channel = channel_for(&scenario, setup.line, &setup.instance);
+    let server = scenario
+        .start_with_channels(
+            vec![response(REPLY)],
+            true,
+            FlowOptions::default(),
+            vec![channel],
+        )
+        .await;
+    send_first_human_message(scenario.store.as_ref(), scenario.org, setup.conversation);
+    let kept = scenario
+        .store
+        .conversations()
+        .get(scenario.org, setup.conversation)
+        .expect("reads the conversation");
+    assert_eq!(kept.status, ConversationStatus::Transferred);
+    assert_eq!(
+        assignee_of(&scenario.store, scenario.org, setup.conversation).as_deref(),
+        Some("user:ana")
+    );
+    assert!(!kept.assistant_after_first_message);
+    wait("the human message goes out", || {
+        scenario.outputs(OutboxState::Sent) == 1
+    })
+    .await;
+    let body = text_event_to(
+        &setup.instance,
+        "MSG-CTA15-CONVERSATION-OFF",
+        &setup.phone,
+        QUESTION,
+    );
+    let (status, value) = server.webhook_to(&setup.instance, SECRET, body).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    wait("the customer message settles without a turn reply", || {
+        scenario.pending_inputs() == 0
+            && turns_in(&scenario.store, scenario.org, setup.conversation)
+                .iter()
+                .any(|turn| turn.state == TurnState::Skipped)
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(
+        server.llm_received(),
+        0,
+        "the inactive assistant is not called"
+    );
+    assert_eq!(
+        scenario.outputs(OutboxState::Sent),
+        1,
+        "only the human message went out"
+    );
+    let stored = scenario
+        .store
+        .conversations()
+        .get(scenario.org, setup.conversation)
+        .expect("reads the conversation");
+    assert_eq!(stored.status, ConversationStatus::Transferred);
+    assert_eq!(
+        assignee_of(&scenario.store, scenario.org, setup.conversation).as_deref(),
+        Some("user:ana")
     );
     server.disable().await;
 }
