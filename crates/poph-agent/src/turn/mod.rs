@@ -900,7 +900,10 @@ impl TurnEngine {
 
         let hot_agent = match self.config.load_verify(org, agent_id) {
             Ok(hot_agent) => hot_agent,
-            Err(AgentError::Domain(DomainError::AgentInactive { status, .. })) => {
+            Err(AgentError::Domain(DomainError::AgentInactive { status, .. }))
+            | Err(AgentError::Store(poph_store::StoreError::Domain(
+                DomainError::AgentInactive { status, .. },
+            ))) => {
                 let reason =
                     format!("inactive agent ({status}): message recorded and not answered");
                 return self.finish_skipped(
